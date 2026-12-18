@@ -100,12 +100,12 @@ describe("the MCP key", () => {
     expect(body.items.filter((e) => e.via === "mcp")).toEqual([]);
   });
 
-  it("lists exactly list_channels and create_media_upload for a client with the key", async () => {
+  it("lists exactly list_channels, create_media_upload and post_media for a client with the key", async () => {
     const client = await connectMcp();
 
     const tools = (await client.listTools()).tools.map((t) => t.name);
 
-    expect(tools.sort()).toEqual(["create_media_upload", "list_channels"]);
+    expect(tools.sort()).toEqual(["create_media_upload", "list_channels", "post_media"]);
   });
 });
 
@@ -208,6 +208,52 @@ describe("create_media_upload", () => {
 
     expect(response.status).toBe(400);
     expect(await world.env.DB.prepare("SELECT id FROM media WHERE id = ?").bind(upload.mediaId).first()).toBeNull();
+  });
+});
+
+describe("post_media", () => {
+  /** post_media's answer for this Channel and these fields, with a fresh upload. */
+  async function postMedia(channelId: string, fields: Record<string, unknown>) {
+    return callTool<McpResults["post_media"]>(await connectMcp(), "post_media", { mediaId: (await world.uploadVideo()).id, channelId, fields });
+  }
+
+  it("answers at once with the post id and uploading", async () => {
+    const answer = await postMedia(channel.id, { title: "Rye day" });
+
+    expect(answer).toEqual({ isError: false, value: { postId: expect.any(String), status: "uploading" } });
+    expect(world.countUploadStarts()).toBe(0);
+  });
+
+  it("answers the same Channel not found for an unknown Channel and a paused one", async () => {
+    await patchChannel(channel.id, { isPaused: true });
+
+    const unknown = await postMedia("ch_nope", { title: "Rye day" });
+    const paused = await postMedia(channel.id, { title: "Rye day" });
+
+    expect(unknown).toEqual({ isError: true, value: expect.stringContaining("Channel not found") });
+    expect(paused).toEqual(unknown);
+  });
+
+  it("names a missing mandatory field, and a field that isn't mandatory", async () => {
+    await patchChannel(channel.id, { fieldSettings: { mandatory: ["title", "tags"], defaults: {} } });
+
+    const missing = await postMedia(channel.id, { title: "Rye day" });
+    const extra = await postMedia(channel.id, { title: "Rye day", tags: "rye", privacy: "private" });
+
+    expect(missing).toEqual({ isError: true, value: expect.stringContaining("missing tags") });
+    expect(extra).toEqual({ isError: true, value: expect.stringContaining("not asked for privacy") });
+  });
+
+  it("refuses a field that breaks YouTube's rules, naming it", async () => {
+    const answer = await postMedia(channel.id, { title: "a".repeat(101) });
+
+    expect(answer).toEqual({ isError: true, value: expect.stringMatching(/^title: .*100 characters/) });
+  });
+
+  it("stores nothing for a refused post", async () => {
+    await postMedia(channel.id, {});
+
+    expect((await world.call<Page<unknown>>("GET", "/api/posts")).body.items).toEqual([]);
   });
 });
 

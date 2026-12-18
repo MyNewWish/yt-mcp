@@ -20,11 +20,13 @@ export interface RetryPolicy {
 /** The agreed policy: three automatic retries after 1, 5 and 20 minutes. */
 export const RETRY_POLICY = {
   autoRetryDelaysMs: [60_000, 300_000, 1_200_000],
-  maxStepsPerAttempt: 240,
+  // Each upload Step sends 32 MB: enough Steps for YouTube's largest video (256 GB).
+  maxStepsPerAttempt: 10_000,
   infraRetry: { baseMs: 30_000, maxMs: 1_800_000, maxFailureCount: 16 },
 } as const satisfies RetryPolicy;
 
 /** Warn this long before a login that can't refresh itself expires. */
 export const EXPIRY_WARNING_MS = 7 * 86_400_000;
-/** How long media is kept when a Post didn't fully publish, and when an upload was never attached. */
-export const MEDIA_RETENTION_MS = { failedPost: 30 * 86_400_000, unattached: 86_400_000 } as const;
+
+/** Media never posted is deleted this long after it was uploaded: the upload link's hour plus a day's grace. */
+export const UNPOSTED_MEDIA_RETENTION_MS = 25 * 3_600_000;

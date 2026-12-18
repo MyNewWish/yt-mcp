@@ -59,7 +59,7 @@ const BAD_VALUES: BadValueRow[] = [
   { name: "a short key on a fresh instance", change: (env) => (env.ENCRYPTION_KEY = "password"), variable: "ENCRYPTION_KEY", severity: "blocking", value: "password" },
   { name: "a missing MCP_KEY", change: (env) => (env.MCP_KEY = ""), variable: "MCP_KEY", severity: "blocking", value: null },
   { name: "a short MCP_KEY", change: (env) => (env.MCP_KEY = "short-mcp-key"), variable: "MCP_KEY", severity: "blocking", value: "short-mcp-key" },
-  ...(["DB", "MEDIA", "DELIVERY", "CONNECTION", "MAINTENANCE", "ASSETS"] as const).map(
+  ...(["DB", "MEDIA", "POST", "CONNECTION", "MAINTENANCE", "ASSETS"] as const).map(
     (binding): BadValueRow => ({
       name: `a missing ${binding} binding`,
       change: (env) => delete (env as Partial<Env>)[binding],

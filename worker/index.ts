@@ -12,7 +12,6 @@ import { attachActor } from "./activity/activity-log";
 import { channelRoutes } from "./api/channel-routes";
 import { connectionRoutes } from "./api/connection-routes";
 import { activityRoutes } from "./api/activity-routes";
-import { budgetRoutes } from "./api/budget-routes";
 import { connectCallbackRoutes } from "./api/connect-callback-routes";
 import { mediaApiRoutes, mediaLinkRoutes } from "./api/media-routes";
 import { notificationRoutes } from "./api/notification-routes";
@@ -34,7 +33,7 @@ import { handleMcp } from "./mcp/mcp-handler";
 import { isLocalRequest } from "./http/local-host";
 
 export { ConnectionObject } from "./scheduler/connection-object";
-export { DeliveryObject } from "./scheduler/delivery-object";
+export { PostObject } from "./scheduler/post-object";
 export { MaintenanceObject } from "./maintenance/maintenance-object";
 
 const app = new Hono<AppEnv>();
@@ -77,7 +76,6 @@ dashboard.route("/posts", postRoutes);
 dashboard.route("/settings", settingsRoutes);
 dashboard.route("/media", mediaApiRoutes);
 dashboard.route("/notifications", notificationRoutes);
-dashboard.route("/budgets", budgetRoutes);
 dashboard.route("/activity", activityRoutes);
 app.route("/api", dashboard);
 

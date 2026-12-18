@@ -99,22 +99,3 @@ export async function fillMissingThumbnail(media: Media): Promise<Media | null> 
     return null;
   }
 }
-
-/** "1 video", "3 images", "Text only". */
-export function describeMediaCount(media: Pick<Media, "kind">[]): string {
-  const videoCount = media.filter((m) => m.kind === "video").length;
-  const imageCount = media.length - videoCount;
-  const parts = [videoCount ? `${videoCount} video${videoCount === 1 ? "" : "s"}` : "", imageCount ? `${imageCount} image${imageCount === 1 ? "" : "s"}` : ""].filter(Boolean);
-  return parts.length ? parts.join(", ") : "Text only";
-}
-
-/** "38 MB", "640 KB". */
-export function formatSize(sizeBytes: number): string {
-  return sizeBytes >= 1_000_000 ? `${Math.round(sizeBytes / 100_000) / 10} MB` : `${Math.max(1, Math.round(sizeBytes / 1000))} KB`;
-}
-
-/** "0:48", "3:05". */
-export function formatDuration(durationMs: number): string {
-  const seconds = Math.round(durationMs / 1000);
-  return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
-}

@@ -2,7 +2,7 @@
 // Copyright (c) 2026 MyNewWish LLC <https://mynewwish.com>
 
 /** The readable prefix of each kind of id. */
-export const ID_PREFIXES = ["ch", "con", "post", "del", "med", "ntf", "evt"] as const;
+export const ID_PREFIXES = ["ch", "con", "post", "med", "ntf", "evt"] as const;
 /** The readable prefix of an id. */
 export type IdPrefix = (typeof ID_PREFIXES)[number];
 

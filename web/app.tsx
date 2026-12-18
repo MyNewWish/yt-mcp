@@ -14,7 +14,6 @@ import { Notice } from "./components/ui";
 import { ChannelSettingsPage } from "./pages/channel-settings-page";
 import { ChannelsPage } from "./pages/channels-page";
 import { ActivityPage } from "./pages/activity-page";
-import { ComposerPage, EditPostPage } from "./pages/composer-page";
 import { PostDetailPage } from "./pages/post-detail-page";
 import { PostsPage } from "./pages/posts-page";
 import { ConnectorSetupPage } from "./pages/connector-setup-page";
@@ -36,8 +35,6 @@ export function App() {
         <Route path="/" element={<Navigate to="/posts" replace />} />
         <Route path="/posts" element={<PostsPage />} />
         <Route path="/posts/:postId" element={<PostDetailPage />} />
-        <Route path="/compose" element={<ComposerPage />} />
-        <Route path="/posts/:postId/edit" element={<EditPostPage />} />
         <Route path="/connectors" element={<ConnectorsPage />} />
         <Route path="/connectors/:connectorId" element={<ConnectorSetupPage />} />
         <Route path="/channels" element={<ChannelsPage />} />

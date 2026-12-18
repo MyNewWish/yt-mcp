@@ -18,4 +18,10 @@ type ToolActivity<K extends McpToolName> = (input: McpInput<K>, result: McpResul
  * Every tool whose annotation isn't read-only. create_media_upload stores nothing itself: its entry,
  * media_upload, is recorded when the file arrives at the upload link, attributed to this client.
  */
-export const TOOL_ACTIVITY: { [K in McpToolName]?: ToolActivity<K> } = {};
+export const TOOL_ACTIVITY: { [K in McpToolName]?: ToolActivity<K> } = {
+  post_media: (input, result) => ({
+    action: "post_create",
+    target: { kind: "post", id: result && "postId" in result ? result.postId : undefined },
+    detail: { channelId: input.channelId, mediaId: input.mediaId },
+  }),
+};

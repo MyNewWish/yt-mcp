@@ -15,10 +15,7 @@ import type {
   ConnectionId,
   FieldSettings,
   ActivityEntryId,
-  BudgetCheck,
   BudgetStatus,
-  Delivery,
-  DeliveryId,
   JsonObject,
   Media,
   MediaId,
@@ -30,9 +27,8 @@ import type {
   PostId,
   PostStatus,
   ConnectorId,
-  Schedule,
 } from "./domain";
-import type { ComposerHints, ContentLimits, Field, FieldValues, RateLimit, SetupGuide } from "./connector-data";
+import type { ContentLimits, Field, FieldValues, RateLimit, SetupGuide } from "./connector-data";
 
 // ---------- errors ----------
 
@@ -130,16 +126,18 @@ export interface ChannelSummary extends Channel {
   budgets: BudgetStatus[];
 }
 
-/** One Post in a list. */
+/** One Post in a list, also what list_posted_media returns. */
 export interface PostSummary extends Post {
-  deliveries: Pick<Delivery, "id" | "channelId" | "connectorId" | "status" | "url">[];
-  thumbnailUrls: string[];
+  /** The Channel's label, or null once it was disconnected. */
+  channelLabel: string | null;
+  /** The field sent as the video's title. */
+  title: string;
 }
 
-/** One Post with everything about it. Also what MCP post tools return. */
+/** One Post with everything about it. */
 export interface PostDetail {
-  post: Post;
-  deliveries: Delivery[];
+  post: PostSummary;
+  /** The video and, when the fields name one, the thumbnail image. */
   media: Media[];
   events: PostEvent[];
 }
@@ -160,16 +158,6 @@ export interface Bootstrap {
   configurationProblems: ConfigurationProblem[];
 }
 
-/** What a caller sends to create a Post; also the fields a change may send. */
-export interface PostInput {
-  text: string;
-  textByConnector?: Partial<Record<ConnectorId, string>>;
-  channelIds: ChannelId[];
-  mediaIds?: MediaId[];
-  optionsByConnector?: Partial<Record<ConnectorId, JsonObject>>;
-  schedule: Schedule;
-}
-
 /** A page of a list. */
 export interface Page<T> {
   items: T[];
@@ -181,10 +169,8 @@ export interface Page<T> {
 /** Every action an Activity entry can record. */
 export const ACTIVITY_ACTIONS = [
   "post_create",
-  "post_update",
   "post_delete",
   "post_retry",
-  "post_duplicate",
   "channel_connect",
   "channel_update",
   "connection_remove",
@@ -322,29 +308,12 @@ export interface ApiRoutes {
   "PATCH /api/channels/:channelId": Route<{ params: { channelId: ChannelId }; body: { label?: string; isPaused?: boolean; fieldSettings?: FieldSettings }; res: ChannelSummary }>;
   "GET /api/connections": Route<{ res: Connection[] }>;
   "DELETE /api/connections/:connectionId": Route<{ params: { connectionId: ConnectionId }; res: NoContent }>;
-  /** Read when the Channel is picked in the composer. Error: needs_reconnect. */
-  "GET /api/channels/:channelId/composer-hints": Route<{ params: { channelId: ChannelId }; res: ComposerHints }>;
-
-  /** Whether Posts to these Channels at this time fit their Budgets, so the composer can warn first. */
-  "POST /api/budgets/check": Route<{ body: { channelIds: ChannelId[]; at: Millis }; res: BudgetCheck[] }>;
-
-  "GET /api/posts": Route<{
-    query: { status?: PostStatus; channelId?: ChannelId; connectorId?: ConnectorId; search?: string; cursor?: string; limit?: number };
-    res: Page<PostSummary>;
-  }>;
-  /** Errors: validation, connector_app_missing, needs_reconnect. */
-  "POST /api/posts": Route<{ body: PostInput; res: PostDetail }>;
+  "GET /api/posts": Route<{ query: { status?: PostStatus; channelId?: ChannelId; cursor?: string; limit?: number }; res: Page<PostSummary> }>;
   "GET /api/posts/:postId": Route<{ params: { postId: PostId }; res: PostDetail }>;
-  /** Only drafts and scheduled Posts. Error: conflict once publishing has started. */
-  "PATCH /api/posts/:postId": Route<{ params: { postId: PostId }; body: Partial<PostInput>; res: PostDetail }>;
+  /** Deletes the Post and its stored video, stopping an upload in progress. */
   "DELETE /api/posts/:postId": Route<{ params: { postId: PostId }; res: NoContent }>;
-  /**
-   * One manual attempt for each failed Delivery named (every failed one when omitted), with no
-   * automatic retries after it. Errors: conflict (not failed, or already running), needs_reconnect, media_deleted.
-   */
-  "POST /api/posts/:postId/retry": Route<{ params: { postId: PostId }; body: { deliveryIds?: DeliveryId[] }; res: PostDetail }>;
-  /** A new draft from an existing Post. Error: media_deleted when media is asked for but gone. */
-  "POST /api/posts/:postId/duplicate": Route<{ params: { postId: PostId }; body: { shouldCopyMedia: boolean }; res: PostDetail }>;
+  /** One manual attempt for a failed Post, with no automatic retries after it. Errors: conflict (not failed), needs_reconnect, media_deleted. */
+  "POST /api/posts/:postId/retry": Route<{ params: { postId: PostId }; res: PostDetail }>;
 
   /** Raw body upload; headers carry content-type, content-length and x-filename (percent-encoded). */
   "POST /api/media": Route<{ body: RawBytes; res: Media }>;

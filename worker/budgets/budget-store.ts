@@ -146,31 +146,31 @@ export async function findEarliestFit(db: D1Database, connector: AnyConnector, c
 }
 
 /** Reserves one post when an attempt starts; a statement for the claim's batch. */
-export function reservePost(db: D1Database, connectorId: ConnectorId, channelId: ChannelId, deliveryId: string, at: number): D1PreparedStatement {
+export function reservePost(db: D1Database, connectorId: ConnectorId, channelId: ChannelId, postId: string, at: number): D1PreparedStatement {
   return db
     .prepare(
-      `INSERT INTO budget_usage (connector_id, channel_id, delivery_id, action, amount, used_at)
-       SELECT ?1, ?2, ?3, 'post', 1, ?4 WHERE EXISTS (SELECT 1 FROM deliveries WHERE id = ?3 AND status = 'running' AND updated_at = ?4)`,
+      `INSERT INTO budget_usage (connector_id, channel_id, post_id, action, amount, used_at)
+       SELECT ?1, ?2, ?3, 'post', 1, ?4 WHERE EXISTS (SELECT 1 FROM posts WHERE id = ?3 AND status = 'running' AND updated_at = ?4)`,
     )
-    .bind(connectorId, channelId, deliveryId, at);
+    .bind(connectorId, channelId, postId, at);
 }
 
 /** Gives back a failed attempt's post; a statement for the outcome's batch. */
-export function releasePost(db: D1Database, deliveryId: string): D1PreparedStatement {
-  return db.prepare("DELETE FROM budget_usage WHERE delivery_id = ? AND action = 'post'").bind(deliveryId);
+export function releasePost(db: D1Database, postId: string): D1PreparedStatement {
+  return db.prepare("DELETE FROM budget_usage WHERE post_id = ? AND action = 'post'").bind(postId);
 }
 
 /** Records what a Step spent beyond the post itself (uploads, quota units); statements for the outcome's batch. */
-export function recordSpending(db: D1Database, connectorId: ConnectorId, channelId: ChannelId, deliveryId: string, spent: BudgetCost, at: number): D1PreparedStatement[] {
+export function recordSpending(db: D1Database, connectorId: ConnectorId, channelId: ChannelId, postId: string, spent: BudgetCost, at: number): D1PreparedStatement[] {
   return Object.entries(spent)
     .filter(([action, amount]) => action !== "post" && amount && amount > 0)
     .map(([action, amount]) =>
       db
         .prepare(
-          `INSERT INTO budget_usage (connector_id, channel_id, delivery_id, action, amount, used_at)
-           SELECT ?1, ?2, ?3, ?4, ?5, ?6 WHERE NOT EXISTS (SELECT 1 FROM budget_usage WHERE delivery_id = ?3 AND action = ?4 AND used_at = ?6)`,
+          `INSERT INTO budget_usage (connector_id, channel_id, post_id, action, amount, used_at)
+           SELECT ?1, ?2, ?3, ?4, ?5, ?6 WHERE NOT EXISTS (SELECT 1 FROM budget_usage WHERE post_id = ?3 AND action = ?4 AND used_at = ?6)`,
         )
-        .bind(connectorId, channelId, deliveryId, action, amount!, at),
+        .bind(connectorId, channelId, postId, action, amount!, at),
     );
 }
 
@@ -200,7 +200,7 @@ export async function refreshNetworkAllowance(db: D1Database, connector: AnyConn
   }
 }
 
-/** "hourly", "daily", or "posting" for other windows, for the reason a Delivery waits. */
+/** "hourly", "daily", or "posting" for other windows, for a reason a Post can't start. */
 export function describeLimitWindow(limit: RateLimit): string {
   if (limit.windowMs === 3_600_000) return "hourly";
   if (limit.windowMs === DAY_MS) return "daily";

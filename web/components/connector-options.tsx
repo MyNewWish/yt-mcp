@@ -42,32 +42,6 @@ export function listOptions(schema: JsonObject): [string, OptionSchema][] {
   return Object.entries((schema.properties ?? {}) as Record<string, OptionSchema>);
 }
 
-/** Required options still without a value, by their titles. */
-export function listMissingOptions(schema: JsonObject, values: JsonObject): string[] {
-  const required = Array.isArray(schema.required) ? (schema.required as string[]) : [];
-  return listOptions(schema)
-    .filter(([key]) => required.includes(key) && (values[key] === undefined || values[key] === ""))
-    .map(([key, option]) => option.title ?? key);
-}
-
-/** Hints of several Channels of one Connector, combined: only what every Channel allows. */
-export function mergeHints(all: ComposerHints[]): ComposerHints | null {
-  if (all.length === 0) return null;
-  const choicesByOption: Record<string, string[]> = {};
-  for (const hints of all) {
-    for (const [key, choices] of Object.entries(hints.choicesByOption)) {
-      choicesByOption[key] = choicesByOption[key] ? choicesByOption[key].filter((choice) => choices.includes(choice)) : choices;
-    }
-  }
-  const durations = all.map((h) => h.maxVideoDurationMs).filter((ms): ms is number => ms !== null);
-  return {
-    notices: [...new Set(all.flatMap((h) => h.notices))],
-    choicesByOption,
-    disabledOptions: [...new Set(all.flatMap((h) => h.disabledOptions))],
-    maxVideoDurationMs: durations.length ? Math.min(...durations) : null,
-  };
-}
-
 /** Picks an image for an option, uploading it as Media; the option holds its id. */
 function ImageOption({ label, mediaId, help, helpId, onChange }: { label: string; mediaId: string | undefined; help: React.ReactNode; helpId: string; onChange: (mediaId: string | undefined) => void }) {
   const [chosen, setChosen] = useState<Media | null>(null);

@@ -17,8 +17,6 @@ export type ChannelId = Id<"ChannelId">;
 export type ConnectionId = Id<"ConnectionId">;
 /** Identifies a Post. */
 export type PostId = Id<"PostId">;
-/** Identifies a Delivery. */
-export type DeliveryId = Id<"DeliveryId">;
 /** Identifies a Media file. */
 export type MediaId = Id<"MediaId">;
 /** Identifies a Notification. */
@@ -36,7 +34,7 @@ export type JsonObject = { [key: string]: JsonValue };
 
 // ---------- shared error traits ----------
 
-/** How a failure should be handled; shared by Delivery errors, Step results and ConnectorError. */
+/** How a failure should be handled; shared by Post errors, Step results and ConnectorError. */
 export interface ErrorTraits {
   /** False when another automatic attempt can't help (rejected content, expired login). */
   isRetryable: boolean;
@@ -148,86 +146,61 @@ export interface Media {
   thumbnailUrl: string | null;
   /** Signed and expiring; null once the file is deleted. */
   url: string | null;
-  postId: PostId | null;
   createdAt: Millis;
   deletedAt: Millis | null;
 }
 
-// ---------- posts and deliveries ----------
+// ---------- posts ----------
 
-/** Where a Post is in its life. */
-export const POST_STATUSES = ["draft", "scheduled", "publishing", "published", "partial", "failed"] as const;
-/** Where a Post is in its life. */
+/** Where a Post is, as clients see it. */
+export const POST_STATUSES = ["uploading", "done", "failed"] as const;
+/** Where a Post is, as clients see it. */
 export type PostStatus = (typeof POST_STATUSES)[number];
 
-/** Where a Delivery is in its life. "postponed" waits for a Budget to reset. */
-export const DELIVERY_STATUSES = ["pending", "running", "postponed", "published", "failed"] as const;
-/** Where a Delivery is in its life. */
-export type DeliveryStatus = (typeof DELIVERY_STATUSES)[number];
-
-/** When a Post should go out. */
-export type Schedule = { kind: "draft" } | { kind: "now" } | { kind: "at"; at: Millis };
-
-/** What the user writes once. */
-export interface Post {
-  id: PostId;
-  text: string;
-  /** Text used instead of `text` for one Connector. */
-  textByConnector: Partial<Record<ConnectorId, string>>;
-  /** Each Connector's options, validated by that Connector's options schema. */
-  optionsByConnector: Partial<Record<ConnectorId, JsonObject>>;
-  mediaIds: MediaId[];
-  status: PostStatus;
-  scheduledAt: Millis | null;
-  createdAt: Millis;
-  updatedAt: Millis;
-  publishedAt: Millis | null;
-  /** Set once the media files were deleted; re-publishing with media is then impossible. */
-  mediaDeletedAt: Millis | null;
-}
-
-/** Why a failed Delivery's Retry button is disabled. */
+/** Why a failed Post's Retry button is disabled. */
 export const RETRY_BLOCKS = ["needs_reconnect", "media_deleted", "connector_app_missing"] as const;
-/** Why a failed Delivery's Retry button is disabled. */
+/** Why a failed Post's Retry button is disabled. */
 export type RetryBlock = (typeof RETRY_BLOCKS)[number];
 
-/** A Delivery's last failure. */
-export interface DeliveryError extends ErrorTraits {
+/** A Post's last failure. */
+export interface PostError extends ErrorTraits {
   message: string;
 }
 
-/** One Post going to one Channel. */
-export interface Delivery {
-  id: DeliveryId;
-  postId: PostId;
+/** One video sent to one Channel, uploaded to YouTube immediately. */
+export interface Post {
+  id: PostId;
   channelId: ChannelId;
   connectorId: ConnectorId;
-  status: DeliveryStatus;
+  mediaId: MediaId;
+  /** What is sent to YouTube: the AI's mandatory fields over the Channel's defaults when it posted. */
+  fields: JsonObject;
+  status: PostStatus;
   /** Attempts made, including the first. */
   attemptCount: number;
   /** Automatic retries used, at most three; manual retries don't count. */
   autoRetryCount: number;
-  /** When the next Step runs; already includes any wait the network asked for. */
-  runAt: Millis;
-  /** Why it waits, when `status` is "postponed". */
-  postponedReason: string | null;
-  platformPostId: string | null;
+  /** YouTube's id of the video, once uploaded. */
+  videoId: string | null;
   url: string | null;
-  error: DeliveryError | null;
-  /** Set on a failed Delivery that can't be retried until the user fixes something. */
+  error: PostError | null;
+  /** Set on a failed Post that can't be retried until the user fixes something. */
   retryBlock: RetryBlock | null;
+  createdAt: Millis;
   updatedAt: Millis;
+  publishedAt: Millis | null;
+  /** Set once the video was deleted from yt-mcp; a retry then needs a new upload. */
+  mediaDeletedAt: Millis | null;
 }
 
 /** Kinds of entries in a Post's timeline. */
-export const POST_EVENT_TYPES = ["created", "scheduled", "publishing", "published", "postponed", "retry", "manual_retry", "failed", "media_deleted"] as const;
+export const POST_EVENT_TYPES = ["created", "retry", "manual_retry", "done", "failed", "media_deleted"] as const;
 /** Kinds of entries in a Post's timeline. */
 export type PostEventType = (typeof POST_EVENT_TYPES)[number];
 
 /** One entry in a Post's timeline. */
 export interface PostEvent {
   type: PostEventType;
-  deliveryId: DeliveryId | null;
   message: string | null;
   createdAt: Millis;
 }
@@ -268,7 +241,7 @@ export interface BudgetCheck {
 // ---------- notifications ----------
 
 /** What a Notification is about. */
-export const NOTIFICATION_KINDS = ["delivery_failed", "channel_needs_reconnect", "login_expiring", "key_mismatch"] as const;
+export const NOTIFICATION_KINDS = ["post_failed", "channel_needs_reconnect", "login_expiring", "key_mismatch"] as const;
 /** What a Notification is about. */
 export type NotificationKind = (typeof NOTIFICATION_KINDS)[number];
 
@@ -280,7 +253,6 @@ export interface Notification {
   /** Plain-words next step, e.g. "Reconnect the channel, then press Retry." */
   suggestion: string | null;
   postId: PostId | null;
-  deliveryId: DeliveryId | null;
   channelId: ChannelId | null;
   createdAt: Millis;
   readAt: Millis | null;

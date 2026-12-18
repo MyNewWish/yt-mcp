@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ActivityEntry, ApiError, ChannelSummary, ConnectorDetail, ConnectorSummary, PostDetail } from "../../shared/api";
 import type { Connection } from "../../shared/domain";
 import worker from "../index";
-import { createFakeContext, createFakeEnv, type FakeEnv } from "../testing/fake-env";
+import { createFakeContext, createFakeEnv, TEST_MCP_KEY, type FakeEnv } from "../testing/fake-env";
 import { createFakeNetwork, type FakeNetwork } from "../testing/fake-network";
 import { ORIGIN } from "../testing/api-client";
 import { createFakeYouTube, YOUTUBE_TOKEN, type FakeYouTube } from "../testing/fake-youtube";
@@ -203,7 +203,7 @@ describe("Connections", () => {
     const viaNone = await postTo(rye);
     const connections = await listConnections();
 
-    expect(viaOlder).toBe("published");
+    expect(viaOlder).toBe("done");
     expect(network.requests.filter((r) => r.method === "POST" && r.url.pathname.startsWith("/upload/")).map((r) => r.headers.get("authorization"))).toEqual(["Bearer ya29.first-2", "Bearer ya29.first", "Bearer ya29.first"]);
     expect(viaNone).toBe("failed");
     expect(connections.map((c) => c.status)).toEqual(["needs_reconnect", "needs_reconnect"]);
@@ -233,7 +233,7 @@ describe("Connections", () => {
     const status = await postTo(rye);
     vi.useRealTimers();
 
-    expect(status).toBe("published");
+    expect(status).toBe("done");
     expect((await listConnections()).map((c) => c.status)).toEqual(["needs_reconnect", "active"]);
     expect(network.requests.filter((r) => r.method === "POST" && r.url.pathname.startsWith("/upload/")).map((r) => r.headers.get("authorization"))).toEqual(["Bearer ya29.renewed"]);
   });
@@ -260,7 +260,7 @@ describe("Connections", () => {
     expect(env.DB.rows("SELECT * FROM connection_channels WHERE connection_id = ?", both.id)).toEqual([]);
   });
 
-  /** Posts a small video to a channel now and runs it; returns its Delivery's status. */
+  /** Posts a small video to a channel through post_media and runs it; returns the Post's status. */
   async function postTo(channel: ChannelSummary): Promise<string> {
     const size = 4096;
     const media = (await (
@@ -270,10 +270,20 @@ describe("Connections", () => {
         createFakeContext(),
       )
     ).json()) as { id: string };
-    const created = (await (await call("POST", "/api/posts", { text: "Rye", mediaIds: [media.id], channelIds: [channel.id], optionsByConnector: { youtube: { title: "Rye day" } }, schedule: { kind: "now" } })).json()) as PostDetail;
-    await env.DELIVERY.runAlarms();
-    const detail = (await (await call("GET", `/api/posts/${created.post.id}`)).json()) as PostDetail;
-    return detail.deliveries[0]!.status;
+    const answer = await worker.fetch(
+      new Request(`${ORIGIN}/mcp`, {
+        method: "POST",
+        headers: { authorization: `Bearer ${TEST_MCP_KEY}`, "content-type": "application/json", accept: "application/json, text/event-stream" },
+        body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "post_media", arguments: { mediaId: media.id, channelId: channel.id, fields: { title: "Rye day" } } } }),
+      }),
+      env,
+      createFakeContext(),
+    );
+    const text = await answer.text();
+    const { postId } = JSON.parse(JSON.parse(text.startsWith("{") ? text : /^data: (.*)$/m.exec(text)![1]!).result.content[0].text) as { postId: string };
+    await env.POST.runAlarms();
+    const detail = (await (await call("GET", `/api/posts/${postId}`)).json()) as PostDetail;
+    return detail.post.status;
   }
 });
 

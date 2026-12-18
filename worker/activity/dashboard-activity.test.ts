@@ -31,17 +31,17 @@ async function recordedBy(act: () => Promise<unknown>): Promise<ActivityEntry[]>
   return (await readActivity()).filter((e) => !before.has(e.id));
 }
 
-async function createDraft(): Promise<PostDetail> {
-  return (await world.postVideo([ana], { schedule: { kind: "draft" } })).body;
+async function createPost(): Promise<PostDetail> {
+  return world.postVideo(ana);
 }
 
-/** A Post whose one Delivery YouTube refused for good. */
+/** A Post YouTube refused for good. */
 async function createFailedPost(): Promise<PostDetail> {
   world.network.on(YOUTUBE_START_UPLOAD, () => Response.json({ error: { code: 400, message: "Invalid video", errors: [{ reason: "invalidVideoMetadata", message: "Invalid video" }] } }, { status: 400 }));
-  const { body } = await world.postVideo([ana]);
-  await world.env.DELIVERY.runAlarms({ until: Date.now() + 60_000 });
+  const { post } = await world.postVideo(ana);
+  await world.env.POST.runAlarms({ until: Date.now() + 60_000 });
   world.network.on(YOUTUBE_START_UPLOAD, world.youtube.routes[YOUTUBE_START_UPLOAD]!);
-  return world.readPost(body.post.id);
+  return world.readPost(post.id);
 }
 
 async function uploadImage(): Promise<Media> {
@@ -72,32 +72,18 @@ const nothing = async () => undefined;
 /**
  * Every state-changing dashboard route, each driven through the Worker. A new state-changing route
  * must be added here. Those that record nothing (spec "Not recorded"): POST /api/settings/test-email,
- * PUT /api/media/:mediaId/thumbnail, POST /api/notifications/mark-read and POST /api/budgets/check.
- * POST /api/connectors/:connectorId/connect only starts YouTube's sign-in, so it records nothing either;
+ * PUT /api/media/:mediaId/thumbnail and POST /api/notifications/mark-read. Posts are made by post_media,
+ * not from the dashboard. POST /api/connectors/:connectorId/connect only starts YouTube's sign-in, so it records nothing either;
  * the callback records the connect.
  */
 const RECORDED_ROUTES: RecordedRoute[] = [
-  recorded("POST /api/posts", () => world.uploadVideo(), async (video) => {
-    const at = Date.now() + 3_600_000;
-    const { body } = await world.postVideo([ana], { mediaIds: [video.id], schedule: { kind: "at", at } });
-    return { action: "post_create", target: { kind: "post", id: body.post.id, label: null }, detail: { mode: "at", scheduledAt: at, channelIds: [ana.id] } };
-  }),
-  recorded("PATCH /api/posts/:postId", createDraft, async (draft) => {
-    const at = Date.now() + 7_200_000;
-    await world.call("PATCH", `/api/posts/${draft.post.id}`, { text: "Rye is back, with seeds", schedule: { kind: "at", at } });
-    return { action: "post_update", target: { kind: "post", id: draft.post.id, label: null }, detail: { mode: "at", scheduledAt: at } };
-  }),
-  recorded("DELETE /api/posts/:postId", createDraft, async (draft) => {
-    await world.call("DELETE", `/api/posts/${draft.post.id}`);
-    return { action: "post_delete", target: { kind: "post", id: draft.post.id, label: null } };
+  recorded("DELETE /api/posts/:postId", createPost, async (created) => {
+    await world.call("DELETE", `/api/posts/${created.post.id}`);
+    return { action: "post_delete", target: { kind: "post", id: created.post.id, label: null } };
   }),
   recorded("POST /api/posts/:postId/retry", createFailedPost, async (failed) => {
-    await world.call("POST", `/api/posts/${failed.post.id}/retry`, {});
-    return { action: "post_retry", target: { kind: "post", id: failed.post.id, label: null }, detail: { deliveryIds: failed.deliveries.map((d) => d.id) } };
-  }),
-  recorded("POST /api/posts/:postId/duplicate", createDraft, async (draft) => {
-    const { body } = await world.call<PostDetail>("POST", `/api/posts/${draft.post.id}/duplicate`, {});
-    return { action: "post_duplicate", target: { kind: "post", id: body.post.id, label: null }, detail: { fromPostId: draft.post.id } };
+    await world.call("POST", `/api/posts/${failed.post.id}/retry`);
+    return { action: "post_retry", target: { kind: "post", id: failed.post.id, label: "Rye day" } };
   }),
   recorded("PATCH /api/channels/:channelId", nothing, async () => {
     await world.call("PATCH", `/api/channels/${ana.id}`, { label: "Ana's bakery" });
@@ -164,7 +150,7 @@ describe("dashboard actions", () => {
     const entries = await recordedBy(async () => {
       await world.call("PATCH", `/api/channels/${ana.id}`, { label: "" });
       await world.call("PATCH", "/api/settings", { timezone: "Mars/Olympus" });
-      await world.call("POST", "/api/posts", { text: "", channelIds: [], schedule: { kind: "now" } });
+      await world.call("POST", "/api/posts/post_missing/retry");
       await world.call("DELETE", "/api/posts/post_missing");
     });
 
@@ -172,8 +158,8 @@ describe("dashboard actions", () => {
   });
 
   it("says when an entry's Post, Channel or Connection no longer exists, so the page doesn't link to it", async () => {
-    const kept = await createDraft();
-    const deleted = await createDraft();
+    const kept = await createPost();
+    const deleted = await createPost();
     await world.call("DELETE", `/api/posts/${deleted.post.id}`);
     const [connection] = (await world.call<Connection[]>("GET", "/api/connections")).body;
     await world.call("DELETE", `/api/connections/${connection!.id}`);
@@ -188,11 +174,11 @@ describe("dashboard actions", () => {
     expect(isDeleted("connection", connection!.id)).toEqual([true]);
   });
 
-  it("records a Post published now with every Channel it went to", async () => {
+  it("records a Post made by post_media as the AI's, naming its Channel and video", async () => {
     const video = await world.uploadVideo();
 
-    const entries = await recordedBy(() => world.postVideo([ana, ben], { mediaIds: [video.id] }));
+    const entries = await recordedBy(() => world.postVideo(ana, { mediaId: video.id }));
 
-    expect(entries).toEqual([expect.objectContaining({ action: "post_create", detail: { mode: "now", channelIds: [ana.id, ben.id] } })]);
+    expect(entries).toEqual([expect.objectContaining({ action: "post_create", via: "mcp", detail: { channelId: ana.id, mediaId: video.id } })]);
   });
 });

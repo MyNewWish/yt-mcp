@@ -51,7 +51,7 @@ function TimeZoneCard() {
         Time zone
       </h2>
       <label className="flex flex-col gap-1.5 text-sm font-semibold">
-        Show and schedule times in
+        Show times in
         <select className={INPUT_CLASS} value={current} onChange={(e) => void change(e.target.value)}>
           {(zones.includes(current) ? zones : [current, ...zones]).map((zone) => (
             <option key={zone} value={zone}>

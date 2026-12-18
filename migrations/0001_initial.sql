@@ -61,61 +61,47 @@ CREATE TABLE channels (
   UNIQUE (connector_id, platform_user_id)
 );
 
--- What the user writes once. seq orders the list; id is what the API shows.
+-- One video sent to one Channel. seq orders the list; id is what the API shows. status is pending or
+-- running while it uploads, then done or failed. fields is what goes to YouTube; state is what the last
+-- Step saved for the next one (the resumable upload's session), so a restart resumes.
 CREATE TABLE posts (
   seq INTEGER PRIMARY KEY,
   id TEXT NOT NULL UNIQUE,
-  text TEXT NOT NULL,
-  text_by_connector TEXT NOT NULL,
-  options_by_connector TEXT NOT NULL,
-  media_ids TEXT NOT NULL,
+  channel_id TEXT NOT NULL,
+  connector_id TEXT NOT NULL,
+  media_id TEXT NOT NULL,
+  fields TEXT NOT NULL,
   status TEXT NOT NULL,
-  scheduled_at INTEGER,
+  attempt_count INTEGER NOT NULL,
+  auto_retry_count INTEGER NOT NULL,
+  is_manual_attempt INTEGER NOT NULL DEFAULT 0,
+  run_at INTEGER NOT NULL,
+  video_id TEXT,
+  url TEXT,
+  error TEXT,
+  retry_block TEXT,
+  state TEXT NOT NULL,
   created_at INTEGER NOT NULL,
   updated_at INTEGER NOT NULL,
   published_at INTEGER,
   media_deleted_at INTEGER
 );
-CREATE INDEX posts_status ON posts (status, seq);
-
--- One Post going to one Channel. state is what the last Step saved for the next one.
-CREATE TABLE deliveries (
-  id TEXT PRIMARY KEY,
-  post_id TEXT NOT NULL,
-  channel_id TEXT NOT NULL,
-  connector_id TEXT NOT NULL,
-  position INTEGER NOT NULL,
-  status TEXT NOT NULL,
-  attempt_count INTEGER NOT NULL,
-  auto_retry_count INTEGER NOT NULL,
-  run_at INTEGER NOT NULL,
-  postponed_reason TEXT,
-  platform_post_id TEXT,
-  url TEXT,
-  error TEXT,
-  retry_block TEXT,
-  state TEXT NOT NULL,
-  updated_at INTEGER NOT NULL,
-  published_at INTEGER,
-  is_manual_attempt INTEGER NOT NULL DEFAULT 0
-);
-CREATE INDEX deliveries_post ON deliveries (post_id, position);
-CREATE INDEX deliveries_channel ON deliveries (channel_id);
-CREATE INDEX deliveries_due ON deliveries (status, run_at);
+CREATE INDEX posts_channel ON posts (channel_id, seq);
+CREATE INDEX posts_media ON posts (media_id);
+CREATE INDEX posts_due ON posts (status, run_at);
 
 -- A Post's timeline.
 CREATE TABLE post_events (
   id INTEGER PRIMARY KEY,
   post_id TEXT NOT NULL,
-  delivery_id TEXT,
   type TEXT NOT NULL,
   message TEXT,
   created_at INTEGER NOT NULL
 );
 CREATE INDEX post_events_post ON post_events (post_id, id);
 
--- Uploaded videos and images. The file lives in R2 at r2_key until deleted_at; the browser-made
--- thumbnail (thumbnail_key) is kept for the life of the Post.
+-- Uploaded videos and images; Posts point at them. The file lives in R2 at r2_key until deleted_at;
+-- the browser-made thumbnail (thumbnail_key) is kept while a Post points at it.
 CREATE TABLE media (
   id TEXT PRIMARY KEY,
   r2_key TEXT NOT NULL,
@@ -126,12 +112,10 @@ CREATE TABLE media (
   width INTEGER,
   height INTEGER,
   thumbnail_key TEXT,
-  post_id TEXT,
   created_at INTEGER NOT NULL,
   deleted_at INTEGER
 );
-CREATE INDEX media_post ON media (post_id);
-CREATE INDEX media_unattached ON media (created_at) WHERE post_id IS NULL AND deleted_at IS NULL;
+CREATE INDEX media_stored ON media (created_at) WHERE deleted_at IS NULL;
 
 -- Messages to the user, shown in the dashboard.
 CREATE TABLE notifications (
@@ -141,7 +125,6 @@ CREATE TABLE notifications (
   message TEXT NOT NULL,
   suggestion TEXT,
   post_id TEXT,
-  delivery_id TEXT,
   channel_id TEXT,
   connection_id TEXT,
   created_at INTEGER NOT NULL,
@@ -155,7 +138,7 @@ CREATE TABLE budget_usage (
   seq INTEGER PRIMARY KEY AUTOINCREMENT,
   connector_id TEXT NOT NULL,
   channel_id TEXT NOT NULL,
-  delivery_id TEXT,
+  post_id TEXT,
   action TEXT NOT NULL,
   amount INTEGER NOT NULL,
   used_at INTEGER NOT NULL
@@ -172,13 +155,6 @@ CREATE TABLE network_allowances (
   reset_at INTEGER NOT NULL,
   read_at INTEGER NOT NULL,
   PRIMARY KEY (connector_id, channel_id, action)
-);
-
--- MCP create_post idempotency keys, kept a day. post_id is NULL while the first call is still creating the Post.
-CREATE TABLE mcp_idempotency_keys (
-  key TEXT PRIMARY KEY,
-  post_id TEXT,
-  created_at INTEGER NOT NULL
 );
 
 -- Activity: one row per action the dashboard or an AI client takes. Kept 90 days.

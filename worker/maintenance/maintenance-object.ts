@@ -12,9 +12,8 @@ import { checkConfiguration, logConfigurationProblems } from "../config/configur
 import { isKeyMismatch } from "../config/key-check";
 import { ensureMigrated } from "../db/migrate";
 import type { Env } from "../env";
-import { deleteExpiredIdempotencyKeys } from "../mcp/tool-handlers";
 import { sweepMedia } from "../media/media-cleanup";
-import { rearmLostDeliveries } from "../scheduler/run-delivery";
+import { rearmLostPosts } from "../scheduler/run-post";
 
 /** How often upkeep runs. */
 export const MAINTENANCE_INTERVAL_MS = 15 * 60_000;
@@ -30,9 +29,8 @@ export async function runMaintenance(env: Env, now: number): Promise<void> {
   if (problems.some((problem) => problem.variable === "DB")) return;
   // With a key that can't read saved logins, only the steps that decrypt are skipped.
   const canDecrypt = !problems.some(isKeyMismatch);
-  await deleteExpiredIdempotencyKeys(env.DB, now);
   await deleteOldActivity(env.DB, now);
-  if (canDecrypt) await rearmLostDeliveries(env, now);
+  if (canDecrypt) await rearmLostPosts(env, now);
   await sweepMedia(env, now);
   if (canDecrypt) await keepLoginsAlive(env, now);
 }

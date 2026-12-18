@@ -2,7 +2,7 @@
 // Copyright (c) 2026 MyNewWish LLC <https://mynewwish.com>
 
 /** Media in D1 and R2: storing uploads and thumbnails, describing them, and opening them for Steps. */
-import { MAX_THUMBNAIL_BYTES, MAX_UPLOAD_BYTES, MEDIA_TYPES, type Media, type MediaId, type MediaKind, type MediaType, type PostId } from "../../shared/domain";
+import { MAX_THUMBNAIL_BYTES, MAX_UPLOAD_BYTES, MEDIA_TYPES, type Media, type MediaId, type MediaKind, type MediaType } from "../../shared/domain";
 import type { Env } from "../env";
 import { createId } from "../ids";
 import type { MediaHandle } from "../connector";
@@ -19,7 +19,6 @@ export interface MediaRow {
   width: number | null;
   height: number | null;
   thumbnail_key: string | null;
-  post_id: string | null;
   created_at: number;
   deleted_at: number | null;
 }
@@ -85,7 +84,6 @@ export async function storeUpload(env: Env, body: ReadableStream, input: UploadI
     width: input.width,
     height: input.height,
     thumbnail_key: null,
-    post_id: null,
     created_at: Date.now(),
     deleted_at: null,
   };
@@ -108,22 +106,6 @@ export async function storeThumbnail(env: Env, mediaId: MediaId, type: string, b
   await env.MEDIA.put(key, bytes, { httpMetadata: { contentType: "image/webp" } });
   await env.DB.prepare("UPDATE media SET thumbnail_key = ? WHERE id = ?").bind(key, mediaId).run();
   return { ...row, thumbnail_key: key };
-}
-
-/** Copies a stored file and its thumbnail as a new upload, for a duplicated Post. */
-export async function copyMedia(env: Env, row: MediaRow): Promise<MediaRow> {
-  const object = await env.MEDIA.get(row.r2_key);
-  if (!object) throw new MediaRejectedError(`${row.filename} is missing from storage.`);
-  const copy = await storeUpload(env, object.body, {
-    type: row.type,
-    sizeBytes: row.size_bytes,
-    filename: row.filename,
-    durationMs: row.duration_ms,
-    width: row.width,
-    height: row.height,
-  });
-  const thumbnail = row.thumbnail_key ? await env.MEDIA.get(row.thumbnail_key) : null;
-  return thumbnail ? ((await storeThumbnail(env, copy.id as MediaId, "image/webp", await thumbnail.arrayBuffer())) ?? copy) : copy;
 }
 
 /** One media row, or null. */
@@ -153,7 +135,6 @@ export async function toMedia(env: Env, row: MediaRow, origin: string): Promise<
     height: row.height,
     thumbnailUrl: row.thumbnail_key ? await createMediaLink(env.ENCRYPTION_KEY, origin, id, "thumbnail") : null,
     url: row.deleted_at === null ? await createMediaLink(env.ENCRYPTION_KEY, origin, id, "media") : null,
-    postId: row.post_id as PostId | null,
     createdAt: row.created_at,
     deletedAt: row.deleted_at,
   };

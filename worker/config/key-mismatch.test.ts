@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 MyNewWish LLC <https://mynewwish.com>
 
-// A changed ENCRYPTION_KEY through the Worker (seam 1): the setup page, the API, a due Delivery and
+// A changed ENCRYPTION_KEY through the Worker (seam 1): the setup page, the API, an upload and
 // one Notification all say the key no longer matches, and restoring the key clears it.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ChannelSummary, ApiError, Page, SetupState } from "../../shared/api";
@@ -41,12 +41,6 @@ async function listNotifications(): Promise<Notification[]> {
   return (await world.call<Page<Notification>>("GET", "/api/notifications")).body.items;
 }
 
-/** Runs every alarm due up to `at`, moving the clock with them. */
-async function advanceTo(at: number): Promise<void> {
-  await world.env.DELIVERY.runAlarms({ until: at, setClock: (time) => vi.setSystemTime(Math.max(time, Date.now())) });
-  vi.setSystemTime(at);
-}
-
 /** Saves a login the way it would be before yt-mcp stored a key check. */
 async function seedSavedLogin(id: string, key: string): Promise<void> {
   await readSetup(); // migrates the database
@@ -84,20 +78,19 @@ describe("a changed ENCRYPTION_KEY", () => {
     expect(body.error.message).toMatch(/ENCRYPTION_KEY/);
   });
 
-  it("fails a due Delivery with that reason and raises exactly one Notification", async () => {
-    const at = Date.now() + 10 * MINUTE_MS;
-    const { body: created } = await world.postVideo([channel], { schedule: { kind: "at", at } });
+  it("fails an upload with that reason and raises exactly one Notification", async () => {
+    const { post } = await world.postVideo(channel);
     world.env.ENCRYPTION_KEY = OTHER_KEY;
 
     await readSetup();
     await world.call("GET", "/api/connectors/youtube");
-    await advanceTo(at + MINUTE_MS);
+    await world.env.POST.runAlarms();
     await readSetup();
     world.env.ENCRYPTION_KEY = originalKey;
-    const detail = await world.readPost(created.post.id);
+    const detail = await world.readPost(post.id);
 
-    expect(detail.deliveries[0]).toMatchObject({ status: "failed", error: expect.objectContaining({ message: expect.stringMatching(/ENCRYPTION_KEY/) }) });
-    expect(await listNotifications()).toEqual([expect.objectContaining({ kind: "key_mismatch", deliveryId: null })]);
+    expect(detail.post).toMatchObject({ status: "failed", error: expect.objectContaining({ message: expect.stringMatching(/ENCRYPTION_KEY/) }) });
+    expect(await listNotifications()).toEqual([expect.objectContaining({ kind: "key_mismatch", postId: null })]);
     expect(world.youtube.videos).toHaveLength(0);
   });
 

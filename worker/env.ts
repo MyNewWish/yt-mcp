@@ -6,15 +6,15 @@
  * environment): never from the repo or the database, and never changeable from inside the app.
  */
 import type { ConnectionObject } from "./scheduler/connection-object";
-import type { DeliveryObject } from "./scheduler/delivery-object";
+import type { PostObject } from "./scheduler/post-object";
 import type { MaintenanceObject } from "./maintenance/maintenance-object";
 
 export interface Env {
   DB: D1Database;
   /** Uploaded media and thumbnails. */
   MEDIA: R2Bucket;
-  /** One object per Delivery; its alarm is the schedule. */
-  DELIVERY: DurableObjectNamespace<DeliveryObject>;
+  /** One object per Post; its alarm runs the Post's Steps. */
+  POST: DurableObjectNamespace<PostObject>;
   /** One object per Channel; serialises token refreshes (rotating refresh tokens work only once). */
   CONNECTION: DurableObjectNamespace<ConnectionObject>;
   /** One object; its alarm runs upkeep every 15 minutes. */

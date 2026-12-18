@@ -1,16 +1,16 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 MyNewWish LLC <https://mynewwish.com>
 
-// When media is deleted, what stays behind, and posting again without it (spec "Media lifecycle", seam 1).
+// When stored videos are deleted: after their Posts are done, with a deleted Post, and when never posted (spec "Media cleanup", seam 1).
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { ChannelSummary, ApiError, PostDetail } from "../../shared/api";
+import type { ChannelSummary, PostDetail } from "../../shared/api";
 import type { Media } from "../../shared/domain";
 import { YOUTUBE_START_UPLOAD } from "../testing/fake-youtube";
 import { createPostingHarness, type PostingHarness } from "../testing/posting-harness";
 import { runUpkeep } from "../testing/run-upkeep";
 
-const HOUR_MS = 3_600_000;
-const DAY_MS = 24 * HOUR_MS;
+const MINUTE_MS = 60_000;
+const HOUR_MS = 60 * MINUTE_MS;
 
 let world: PostingHarness;
 let ana: ChannelSummary;
@@ -26,136 +26,119 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+/** Uploads a video with the small WebP preview the browser makes. */
 async function uploadVideo(): Promise<Media> {
   const media = await world.uploadVideo();
   const { body } = await world.call<Media>("PUT", `/api/media/${media.id}/thumbnail`, new Uint8Array(200), { "content-type": "image/webp" });
   return body;
 }
 
-async function post(channels: ChannelSummary[], media: Media[], schedule: object = { kind: "now" }): Promise<PostDetail> {
-  const { body } = await world.call<PostDetail>("POST", "/api/posts", {
-    text: "Rye is back",
-    channelIds: channels.map((a) => a.id),
-    mediaIds: media.map((m) => m.id),
-    optionsByConnector: { youtube: { title: "Rye day" } },
-    schedule,
-  });
-  if ((schedule as { kind: string }).kind === "now") await world.env.DELIVERY.runAlarms();
-  return world.readPost(body.post.id);
+async function uploadImage(): Promise<Media> {
+  return (await world.call<Media>("POST", "/api/media", new Uint8Array(1024), { "content-type": "image/jpeg", "content-length": "1024", "x-filename": "cover.jpg" })).body;
 }
 
-/** Makes YouTube refuse the second upload it is sent, for good; the others go through. */
-function refuseSecondUpload() {
+/** Runs every upload to its end, moving the clock with each alarm. */
+async function runUploads(): Promise<void> {
+  await world.env.POST.runAlarms({ setClock: (at) => vi.setSystemTime(Math.max(at, Date.now())) });
+}
+
+/** Makes YouTube refuse these uploads (counted from 1), for good; the others go through. */
+function refuseUploads(...numbers: number[]) {
   const startUpload = world.youtube.routes[YOUTUBE_START_UPLOAD]!;
   let count = 0;
   world.network.on(YOUTUBE_START_UPLOAD, (request) =>
-    ++count === 2 ? Response.json({ error: { code: 400, message: "Invalid video", errors: [{ reason: "invalidVideoMetadata", message: "Invalid video" }] } }, { status: 400 }) : startUpload(request),
+    numbers.includes(++count)
+      ? Response.json({ error: { code: 400, message: "Invalid video", errors: [{ reason: "invalidVideoMetadata", message: "Invalid video" }] } }, { status: 400 })
+      : startUpload(request),
   );
-}
-
-async function runCron(): Promise<void> {
-  await runUpkeep(world.env);
 }
 
 function storedKeys(): string[] {
   return [...world.env.MEDIA.objects.keys()];
 }
 
-describe("after every channel has the post", () => {
-  it("deletes the file but keeps the thumbnail and the networks' links", async () => {
-    const video = await uploadVideo();
+describe("a done Post", () => {
+  it("deletes its video, preview and thumbnail image, and keeps YouTube's link", async () => {
+    const [video, cover] = [await uploadVideo(), await uploadImage()];
+    await world.call("PATCH", `/api/channels/${ana.id}`, { fieldSettings: { mandatory: ["title", "thumbnailMediaId"], defaults: {} } });
+    const { post } = await world.postVideo(ana, { mediaId: video.id, fields: { title: "Rye day", thumbnailMediaId: cover.id } });
 
-    const detail = await post([ana, bo], [video]);
+    await runUploads();
+    const detail = await world.readPost(post.id);
 
-    expect(detail.post.status).toBe("published");
+    expect(detail.post.status).toBe("done");
+    expect(world.youtube.thumbnails).toHaveLength(1);
+    expect(detail.post.url).toMatch(/^https:\/\/www\.youtube\.com\/watch\?v=/);
     expect(detail.post.mediaDeletedAt).not.toBeNull();
-    expect(storedKeys()).toEqual([`thumbnails/${video.id}.webp`]);
-    expect(detail.media[0]).toMatchObject({ id: video.id, url: null, deletedAt: expect.any(Number), thumbnailUrl: expect.any(String) });
-    expect(detail.deliveries.every((d) => d.url?.startsWith("https://www.youtube.com/watch?v="))).toBe(true);
+    expect(storedKeys()).toEqual([]);
+    expect(detail.media.map((m) => [m.id, m.url, m.deletedAt !== null]).sort()).toEqual([[cover.id, null, true], [video.id, null, true]].sort());
     expect(detail.events.map((e) => e.type)).toContain("media_deleted");
   });
-});
 
-describe("when some channel failed", () => {
-  it("keeps the file for a retry, then deletes it after 30 days and says retrying is no longer possible", async () => {
-    refuseSecondUpload();
+  it("keeps a video two Posts use until both are done", async () => {
+    refuseUploads(1);
     const video = await uploadVideo();
-    const detail = await post([ana, bo], [video]);
-    const failed = detail.deliveries.find((d) => d.status === "failed")!;
+    const first = await world.postVideo(ana, { mediaId: video.id });
+    await world.postVideo(bo, { mediaId: video.id });
 
-    vi.setSystemTime(Date.now() + 29 * DAY_MS);
-    await runCron();
-    const kept = await world.readPost(detail.post.id);
-    vi.setSystemTime(Date.now() + 2 * DAY_MS);
-    await runCron();
-    const gone = await world.readPost(detail.post.id);
+    await runUploads();
+    const keptKeys = storedKeys().length;
+    await world.call("POST", `/api/posts/${first.post.id}/retry`);
+    await runUploads();
 
-    expect(kept.post.status).toBe("partial");
-    expect(kept.media[0]?.url).not.toBeNull();
-    expect(gone.media[0]?.url).toBeNull();
-    expect(storedKeys()).toEqual([`thumbnails/${video.id}.webp`]);
-    expect(gone.deliveries.find((d) => d.id === failed.id)?.retryBlock).toBe("media_deleted");
+    expect(keptKeys).toBe(2);
+    expect((await world.readPost(first.post.id)).post.status).toBe("done");
+    expect(storedKeys()).toEqual([]);
   });
 });
 
-describe("drafts, scheduled posts and stray uploads", () => {
-  it("keeps media of drafts and scheduled posts however long they wait", async () => {
-    const [forDraft, forLater] = [await uploadVideo(), await uploadVideo()];
-    await post([ana], [forDraft], { kind: "draft" });
-    await post([ana], [forLater], { kind: "at", at: Date.now() + 60 * DAY_MS });
+describe("a failed Post", () => {
+  it("keeps its video, so a dashboard retry needs no new upload", async () => {
+    refuseUploads(1);
+    const { post } = await world.postVideo(ana, { mediaId: (await uploadVideo()).id });
+    await runUploads();
+    const failed = await world.readPost(post.id);
 
-    vi.setSystemTime(Date.now() + 40 * DAY_MS);
-    await runCron();
+    vi.setSystemTime(Date.now() + 3 * 24 * HOUR_MS);
+    await runUpkeep(world.env);
+    const retry = await world.call<PostDetail>("POST", `/api/posts/${post.id}/retry`);
+    await runUploads();
 
-    expect(storedKeys()).toHaveLength(4);
+    expect(failed.post.status).toBe("failed");
+    expect(failed.media[0]?.url).not.toBeNull();
+    expect(retry.status).toBe(200);
+    expect((await world.readPost(post.id)).post.status).toBe("done");
+    expect(world.countUploadStarts()).toBe(2);
   });
 
-  it("deletes an upload never attached to a post after 24 hours", async () => {
+  it("deleted from the dashboard, removes its video unless another Post uses it", async () => {
+    refuseUploads(1, 2);
+    const video = await uploadVideo();
+    const first = await world.postVideo(ana, { mediaId: video.id });
+    const second = await world.postVideo(bo, { mediaId: video.id });
+    await runUploads();
+
+    await world.call("DELETE", `/api/posts/${first.post.id}`);
+    const keptKeys = storedKeys().length;
+    await world.call("DELETE", `/api/posts/${second.post.id}`);
+
+    expect(keptKeys).toBe(2);
+    expect(storedKeys()).toEqual([]);
+  });
+});
+
+describe("media never posted", () => {
+  it("is swept 25 hours after its upload, and not before", async () => {
+    const start = Date.now();
     await uploadVideo();
 
-    vi.setSystemTime(Date.now() + 23 * HOUR_MS);
-    await runCron();
+    vi.setSystemTime(start + 25 * HOUR_MS - MINUTE_MS);
+    await runUpkeep(world.env);
     const before = storedKeys().length;
-    vi.setSystemTime(Date.now() + 2 * HOUR_MS);
-    await runCron();
+    vi.setSystemTime(start + 25 * HOUR_MS + MINUTE_MS);
+    await runUpkeep(world.env);
 
     expect(before).toBe(2);
     expect(storedKeys()).toEqual([]);
-  });
-
-  it("deletes the files and thumbnails of a deleted post", async () => {
-    const video = await uploadVideo();
-    const draft = await post([ana], [video], { kind: "draft" });
-
-    await world.call("DELETE", `/api/posts/${draft.post.id}`);
-
-    expect(storedKeys()).toEqual([]);
-  });
-});
-
-describe("duplicating a post", () => {
-  it("makes a text-only draft once the media is gone", async () => {
-    const video = await uploadVideo();
-    const original = await post([ana], [video]);
-
-    const withMedia = await world.call<ApiError>("POST", `/api/posts/${original.post.id}/duplicate`, { shouldCopyMedia: true });
-    const textOnly = await world.call<PostDetail>("POST", `/api/posts/${original.post.id}/duplicate`, { shouldCopyMedia: false });
-
-    expect(withMedia.status).toBe(409);
-    expect(withMedia.body.error.code).toBe("media_deleted");
-    expect(textOnly.body.post).toMatchObject({ status: "draft", text: "Rye is back", mediaIds: [] });
-    expect(textOnly.body.deliveries.map((d) => d.channelId)).toEqual([ana.id]);
-  });
-
-  it("copies files that still exist, so each post owns its own", async () => {
-    const video = await uploadVideo();
-    const original = await post([ana], [video], { kind: "draft" });
-
-    const { body: copy } = await world.call<PostDetail>("POST", `/api/posts/${original.post.id}/duplicate`, { shouldCopyMedia: true });
-
-    expect(copy.media).toHaveLength(1);
-    expect(copy.media[0]?.id).not.toBe(video.id);
-    expect(copy.media[0]).toMatchObject({ filename: "rye.mp4", sizeBytes: 4096, thumbnailUrl: expect.any(String) });
-    expect(storedKeys()).toHaveLength(4);
   });
 });

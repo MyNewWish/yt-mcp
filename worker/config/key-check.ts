@@ -55,7 +55,6 @@ async function notifyKeyMismatch(env: Env): Promise<void> {
     message: KEY_MISMATCH_MESSAGE,
     suggestion: KEY_MISMATCH_FIX,
     postId: null,
-    deliveryId: null,
     channelId: null,
     at: now,
   }).run();

@@ -8,7 +8,7 @@
 import { DatabaseSync, type SQLInputValue } from "node:sqlite";
 import type { Env } from "../env";
 import { ConnectionObject } from "../scheduler/connection-object";
-import { DeliveryObject } from "../scheduler/delivery-object";
+import { PostObject } from "../scheduler/post-object";
 import { MaintenanceObject } from "../maintenance/maintenance-object";
 import { FakeDurableObjectNamespace } from "./fake-durable-objects";
 import { FakeR2Bucket } from "./fake-r2";
@@ -97,14 +97,14 @@ export class FakeD1 {
 }
 
 /** The Env tests get: real classes over in-memory bindings. */
-export type FakeEnv = Env & { DB: FakeD1; MEDIA: FakeR2Bucket; DELIVERY: FakeDurableObjectNamespace<DeliveryObject>; CONNECTION: FakeDurableObjectNamespace<ConnectionObject>; MAINTENANCE: FakeDurableObjectNamespace<MaintenanceObject> };
+export type FakeEnv = Env & { DB: FakeD1; MEDIA: FakeR2Bucket; POST: FakeDurableObjectNamespace<PostObject>; CONNECTION: FakeDurableObjectNamespace<ConnectionObject>; MAINTENANCE: FakeDurableObjectNamespace<MaintenanceObject> };
 
 /** An Env for tests, with a fresh empty database. */
 export function createFakeEnv(): FakeEnv {
   const env: FakeEnv = {
     DB: new FakeD1(),
     MEDIA: new FakeR2Bucket(),
-    DELIVERY: new FakeDurableObjectNamespace((state) => new DeliveryObject(state, env)),
+    POST: new FakeDurableObjectNamespace((state) => new PostObject(state, env)),
     CONNECTION: new FakeDurableObjectNamespace((state) => new ConnectionObject(state, env)),
     MAINTENANCE: new FakeDurableObjectNamespace((state) => new MaintenanceObject(state, env)),
     ASSETS: {} as Fetcher,

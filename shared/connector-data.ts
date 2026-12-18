@@ -84,7 +84,7 @@ export interface ContentLimits {
 
 // ---------- Budgets ----------
 
-/** A limit the network documents. The scheduler postpones a Delivery rather than exceed it. */
+/** A limit the network documents. A Post that would exceed it fails before starting. */
 export interface RateLimit {
   /** "channel": each Channel has its own allowance. "app": shared by every Channel of the Connector App. */
   scope: "channel" | "app";

@@ -166,8 +166,8 @@ export async function saveConnectedChannels(env: Env, connector: AnyConnector, c
       )
       .bind(connector.id, ids, connectionId),
     db.prepare("DELETE FROM connection_channels WHERE connection_id NOT IN (SELECT id FROM connections)"),
-    // Reachable again: their failed Deliveries can be retried.
-    db.prepare(`UPDATE deliveries SET retry_block = NULL WHERE retry_block = 'needs_reconnect' AND channel_id IN (${reached})`).bind(connector.id, ids),
+    // Reachable again: their failed Posts can be retried.
+    db.prepare(`UPDATE posts SET retry_block = NULL WHERE retry_block = 'needs_reconnect' AND channel_id IN (${reached})`).bind(connector.id, ids),
   ]);
   const { results } = await db.prepare(`${CHANNELS_WITH_CONNECTION} WHERE ch.id IN (${reached}) ORDER BY ch.created_at, ch.id`).bind(connector.id, ids).all<ChannelRow>();
   return results.map(toChannel);

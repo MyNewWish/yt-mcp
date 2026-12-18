@@ -9,31 +9,17 @@ import { buttonClass, Card, Notice, PageTitle, Pill } from "../components/ui";
 import { formatWhen } from "../format";
 import { useBootstrap } from "../session";
 
-/** Counts a list in a detail field, e.g. "3 channels". */
-function describeCount(value: unknown, unit: string): string {
-  const count = Array.isArray(value) ? value.length : 0;
-  return `${count} ${unit}${count === 1 ? "" : "s"}`;
-}
-
-/** A plain sentence for an entry, e.g. "Scheduled a Post for 3 channels". */
+/** A plain sentence for an entry, e.g. "Posted a video". */
 function describeEntry(entry: ActivityEntry): string {
   const detail = entry.detail ?? {};
   const label = entry.target?.label ? ` ${entry.target.label}` : "";
   switch (entry.action) {
-    case "post_create": {
-      const channels = describeCount(detail.channelIds, "channel");
-      if (detail.mode === "draft") return `Saved a draft Post for ${channels}`;
-      if (detail.mode === "now") return `Published a Post to ${channels}`;
-      return `Scheduled a Post for ${channels}`;
-    }
-    case "post_update":
-      return "Edited a Post";
+    case "post_create":
+      return "Posted a video";
     case "post_delete":
       return "Deleted a Post";
     case "post_retry":
-      return "Retried a Delivery";
-    case "post_duplicate":
-      return "Duplicated a Post";
+      return "Retried a Post";
     case "channel_connect":
       return `Connected Channel${label}`;
     case "channel_update":

@@ -1,11 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 MyNewWish LLC <https://mynewwish.com>
 
-// Rate-limit Budgets: postponing instead of failing (spec "Scheduling, retries and budgets", seam 1).
+// Rate-limit Budgets: a used-up quota fails the Post before it starts, saying when it resets (spec "Publishing", seam 1).
 // YouTube's Budgets are per App and reset at midnight Pacific; the tests shrink the daily uploads to 2.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ChannelSummary, PostDetail } from "../../shared/api";
-import type { BudgetCheck } from "../../shared/domain";
 import { youtubeConnector } from "../connectors/youtube/youtube";
 import { YOUTUBE_START_UPLOAD } from "../testing/fake-youtube";
 import { createPostingHarness, type PostingHarness } from "../testing/posting-harness";
@@ -35,14 +34,14 @@ afterEach(() => {
 });
 
 async function publishNow(title: string, channel = rye): Promise<PostDetail> {
-  const { body } = await world.postVideo([channel], { title });
+  const { post } = await world.postVideo(channel, { fields: { title } });
   // YouTube uploads in Steps: start the session, then send the video.
   await advanceTo(Date.now() + 30_000);
-  return world.readPost(body.post.id);
+  return world.readPost(post.id);
 }
 
 async function advanceTo(at: number): Promise<void> {
-  await world.env.DELIVERY.runAlarms({ until: at, setClock: (time) => vi.setSystemTime(Math.max(time, Date.now())) });
+  await world.env.POST.runAlarms({ until: at, setClock: (time) => vi.setSystemTime(Math.max(time, Date.now())) });
   vi.setSystemTime(at);
 }
 
@@ -53,24 +52,29 @@ async function listChannels(): Promise<ChannelSummary[]> {
 const listTitles = () => world.youtube.videos.map((v) => v.metadata.snippet.title);
 
 describe("YouTube's daily upload limit", () => {
-  it("postpones a post over the limit, says why, and publishes it after midnight Pacific; waiting isn't an attempt", async () => {
+  it("fails a post over the limit before starting, says when it resets, and uploads on Try again after the reset", async () => {
     await publishNow("one");
     vi.setSystemTime(START_AT + 5 * MINUTE_MS);
     await publishNow("two");
     vi.setSystemTime(START_AT + 10 * MINUTE_MS);
 
     const third = await publishNow("three");
-    await advanceTo(NEXT_RESET_AT - MINUTE_MS);
-    const stillWaiting = world.youtube.videos.length;
     await advanceTo(NEXT_RESET_AT + MINUTE_MS);
+    const stillFailed = await world.readPost(third.post.id);
+    const startsBeforeRetry = world.countUploadStarts();
+    const retried = await world.call<PostDetail>("POST", `/api/posts/${third.post.id}/retry`, {});
+    await advanceTo(Date.now() + MINUTE_MS);
     const done = await world.readPost(third.post.id);
 
-    expect(third.deliveries[0]).toMatchObject({ status: "postponed", attemptCount: 0, runAt: NEXT_RESET_AT });
-    expect(third.deliveries[0]?.postponedReason).toMatch(/YouTube.*limit/);
-    expect(third.events.map((e) => e.type)).toContain("postponed");
-    expect(stillWaiting).toBe(2);
-    expect(done.deliveries[0]).toMatchObject({ status: "published", attemptCount: 1 });
+    expect(third.post).toMatchObject({ status: "failed", attemptCount: 0, error: { message: expect.stringMatching(/YouTube.*limit.*used up.*resets at 2026-12-18 08:00 UTC/) } });
+    expect(third.events.map((e) => e.type)).toEqual(["created", "failed"]);
+    // Refused before starting: no upload session for the third video, and no automatic retry.
+    expect(stillFailed.post.status).toBe("failed");
+    expect(startsBeforeRetry).toBe(2);
+    expect(retried.status).toBe(200);
+    expect(done.post).toMatchObject({ status: "done", attemptCount: 1 });
     expect(listTitles()).toEqual(["one", "two", "three"]);
+    expect(world.countUploadStarts()).toBe(3);
   });
 
   it("gives back the allowance of an attempt that failed", async () => {
@@ -85,7 +89,7 @@ describe("YouTube's daily upload limit", () => {
 
     const accepted = await publishNow("accepted");
 
-    expect(accepted.post.status).toBe("published");
+    expect(accepted.post.status).toBe("done");
   });
 
   it("counts every channel against the one App allowance", async () => {
@@ -94,7 +98,8 @@ describe("YouTube's daily upload limit", () => {
 
     const fromCrumb = await publishNow("hello", crumb);
 
-    expect(fromCrumb.deliveries[0]).toMatchObject({ status: "postponed", runAt: NEXT_RESET_AT });
+    expect(fromCrumb.post).toMatchObject({ status: "failed", error: { message: expect.stringContaining("resets at 2026-12-18 08:00 UTC") } });
+    expect(world.countUploadStarts()).toBe(2);
   });
 
   it("shows the App's remaining allowance on each channel", async () => {
@@ -109,18 +114,6 @@ describe("YouTube's daily upload limit", () => {
     }
   });
 
-  it("tells the composer the uploads are used up, and when they come back", async () => {
-    await publishNow("one");
-    await publishNow("two");
-
-    const { body } = await world.call<BudgetCheck[]>("POST", "/api/budgets/check", { channelIds: [rye.id, crumb.id], at: Date.now() });
-
-    // The check weighs a "post" action, which YouTube doesn't spend, so isWithinBudget stays true; the upload status shows the wait.
-    expect(body.map((check) => [check.channelId, check.statuses.find((s) => s.action === "upload")])).toEqual([
-      [rye.id, expect.objectContaining({ remainingCount: 0, resetAt: NEXT_RESET_AT })],
-      [crumb.id, expect.objectContaining({ remainingCount: 0, resetAt: NEXT_RESET_AT })],
-    ]);
-  });
 
   it("knows Pacific midnight moves with daylight saving", async () => {
     vi.setSystemTime(Date.UTC(2026, 6, 1, 10));
@@ -130,6 +123,6 @@ describe("YouTube's daily upload limit", () => {
     const next = await publishNow("next");
 
     // 1 July is summer time in California: UTC−7.
-    expect(next.deliveries[0]?.runAt).toBe(Date.UTC(2026, 6, 2, 7));
+    expect(next.post.error?.message).toContain("resets at 2026-07-02 07:00 UTC");
   });
 });

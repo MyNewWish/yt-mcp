@@ -6,7 +6,7 @@
  * here: never listed, never postable, its Posts never listed.
  */
 import { z } from "zod";
-import type { FieldKey, JsonObject, MediaId } from "../../shared/domain";
+import type { FieldKey, JsonObject, JsonValue, MediaId } from "../../shared/domain";
 import type { Actor } from "../activity/activity-log";
 import { listChannels } from "../channels/channel-store";
 import type { AnyConnector } from "../connector";
@@ -14,6 +14,7 @@ import { findConnector } from "../connectors/registry";
 import type { Env } from "../env";
 import { createId } from "../ids";
 import { createUploadLink, UPLOAD_LINK_LIFETIME_MS, type UploadGrant } from "../media/media-links";
+import { postMedia, PostRejectedError } from "../posts/post-media";
 import type { McpChannel, McpInput, McpResults, McpToolName } from "./tools";
 
 /** A refusal the agent can act on, returned as a tool error rather than a protocol error. */
@@ -25,16 +26,6 @@ export interface ToolContext {
   origin: string;
   /** Who Activity entries are attributed to: this client. */
   readActor(): Promise<Actor>;
-  /** Notes that this call returned an earlier result rather than changing anything, so it records no Activity. */
-  markReplayed(): void;
-}
-
-/** How long a post_media idempotency key is remembered. */
-export const IDEMPOTENCY_KEY_LIFETIME_MS = 86_400_000;
-
-/** Forgets idempotency keys older than a day; run from the cron. */
-export async function deleteExpiredIdempotencyKeys(db: D1Database, now: number): Promise<void> {
-  await db.prepare("DELETE FROM mcp_idempotency_keys WHERE created_at <= ?").bind(now - IDEMPOTENCY_KEY_LIFETIME_MS).run();
 }
 
 /** A Channel's mandatory fields as JSON Schema: the Connector's own rules, and its text limit for the description. */
@@ -76,5 +67,16 @@ export const TOOL_HANDLERS: { [K in McpToolName]: (ctx: ToolContext, input: McpI
       headers: { "content-type": input.contentType, "content-length": String(input.sizeBytes) },
       expiresAt: grant.expiresAt,
     };
+  },
+  async post_media(ctx, input) {
+    try {
+      const { post } = await postMedia(ctx.env, { mediaId: input.mediaId, channelId: input.channelId, fields: input.fields as Record<string, JsonValue> }, ctx.origin);
+      return { postId: post.id, status: post.status };
+    } catch (error) {
+      if (!(error instanceof PostRejectedError)) throw error;
+      if (error.code === "needs_reconnect") return { needsBrowser: true, url: `${ctx.origin}/channels`, message: error.message };
+      if (error.code === "connector_app_missing") return { needsBrowser: true, url: `${ctx.origin}/connectors`, message: error.message };
+      throw new ToolError(error.message);
+    }
   },
 };

@@ -2,74 +2,97 @@
 // Copyright (c) 2026 MyNewWish LLC <https://mynewwish.com>
 
 /**
- * Deleting media so storage stays inside R2's free 10 GB: a Post's files once every Delivery has
- * published, or 30 days after the last attempt when some failed; uploads never attached after 24 hours.
- * Thumbnails stay for the life of the Post; Deliveries keep the networks' links as the record.
+ * Deleting stored files so the disk doesn't fill: a video (and its thumbnail image) once every Post
+ * using it is done, a failed Post's when the owner asks, and uploads never posted a day after their
+ * upload link expired. A video several Posts use stays while any of them still uploads or failed.
  */
-import type { PostId, PostStatus } from "../../shared/domain";
+import type { PostId } from "../../shared/domain";
 import type { Env } from "../env";
 import { addPostEvent } from "../posts/post-store";
-import { MEDIA_RETENTION_MS } from "../scheduler";
+import { UNPOSTED_MEDIA_RETENTION_MS } from "../scheduler";
 import type { MediaRow } from "./media-store";
 
-/** Posts cleaned per cron run, to stay well inside a Worker invocation's limits. */
-const MAX_POSTS_PER_RUN = 20;
-/** Stray uploads removed per cron run; R2 deletes up to 1,000 keys in one call. */
+/** Uploads removed per maintenance run; R2 deletes up to 1,000 keys in one call. */
 const MAX_UPLOADS_PER_RUN = 200;
 
-/** Deletes a Post's files (not thumbnails) and records it; does nothing when there are none left. */
-async function deletePostFiles(env: Env, postId: PostId, now: number): Promise<void> {
+/** The media ids a Post points at: its video and, when its fields name one, its thumbnail image. */
+const POST_MEDIA_IDS = "SELECT media_id FROM posts WHERE id = ?1 UNION SELECT json_extract(fields, '$.thumbnailMediaId') FROM posts WHERE id = ?1";
+/** Media a Post that isn't done still needs. */
+const NEEDED_MEDIA_IDS =
+  "SELECT media_id FROM posts WHERE status <> 'done' UNION SELECT json_extract(fields, '$.thumbnailMediaId') FROM posts WHERE status <> 'done' AND json_extract(fields, '$.thumbnailMediaId') IS NOT NULL";
+
+/** Deletes these files from R2 and marks them deleted, saying so on every Post that used them. */
+async function deleteFiles(env: Env, rows: MediaRow[], now: number): Promise<void> {
+  if (rows.length === 0) return;
+  const ids = JSON.stringify(rows.map((m) => m.id));
+  await env.MEDIA.delete(rows.flatMap((m) => [m.r2_key, ...(m.thumbnail_key ? [m.thumbnail_key] : [])]));
   const db = env.DB;
-  const { results } = await db.prepare("SELECT * FROM media WHERE post_id = ? AND deleted_at IS NULL").bind(postId).all<MediaRow>();
-  if (results.length > 0) await env.MEDIA.delete(results.map((m) => m.r2_key));
+  const { results: posts } = await db
+    .prepare("SELECT id FROM posts WHERE media_deleted_at IS NULL AND (media_id IN (SELECT value FROM json_each(?1)) OR json_extract(fields, '$.thumbnailMediaId') IN (SELECT value FROM json_each(?1)))")
+    .bind(ids)
+    .all<{ id: string }>();
   await db.batch([
-    db.prepare("UPDATE media SET deleted_at = ? WHERE post_id = ? AND deleted_at IS NULL").bind(now, postId),
-    db.prepare("UPDATE posts SET media_deleted_at = ? WHERE id = ? AND media_deleted_at IS NULL").bind(now, postId),
-    // A failed Delivery can't be retried without its files.
-    db.prepare("UPDATE deliveries SET retry_block = 'media_deleted' WHERE post_id = ? AND status = 'failed'").bind(postId),
-    addPostEvent(db, { postId, deliveryId: null, type: "media_deleted", message: "Media deleted from yt-mcp; the posts link to the copies on the networks", at: now }),
+    db.prepare("UPDATE media SET deleted_at = ? WHERE id IN (SELECT value FROM json_each(?)) AND deleted_at IS NULL").bind(now, ids),
+    ...posts.flatMap(({ id }) => [
+      db.prepare("UPDATE posts SET media_deleted_at = ?, retry_block = CASE WHEN status = 'failed' THEN 'media_deleted' ELSE retry_block END WHERE id = ?").bind(now, id),
+      addPostEvent(db, { postId: id as PostId, type: "media_deleted", message: "Video deleted from yt-mcp; the post links to YouTube's copy", at: now }),
+    ]),
   ]);
 }
 
-/** After a Delivery publishes: deletes the Post's files if every Delivery has now published. Never throws. */
-export async function deleteMediaIfPublished(env: Env, postId: PostId, now: number): Promise<void> {
+/** After a Post is done: deletes its files unless another Post still needs them. Never throws. */
+export async function deleteMediaIfDone(env: Env, postId: PostId, now: number): Promise<void> {
   try {
-    const post = await env.DB.prepare("SELECT status FROM posts WHERE id = ? AND media_ids <> '[]' AND media_deleted_at IS NULL").bind(postId).first<{ status: PostStatus }>();
-    if (post?.status === "published") await deletePostFiles(env, postId, now);
+    const { results } = await env.DB.prepare(`SELECT * FROM media WHERE id IN (${POST_MEDIA_IDS}) AND deleted_at IS NULL AND id NOT IN (${NEEDED_MEDIA_IDS})`)
+      .bind(postId)
+      .all<MediaRow>();
+    await deleteFiles(env, results, now);
   } catch (error) {
-    // The cron's sweep tries again.
+    // The maintenance sweep tries again.
     console.error(`Couldn't delete the media of post ${postId}:`, error);
   }
 }
 
-/** Deletes every file and thumbnail of a Post that is being deleted. */
-export async function deleteAllPostMedia(env: Env, postId: PostId): Promise<void> {
-  const { results } = await env.DB.prepare("SELECT * FROM media WHERE post_id = ?").bind(postId).all<MediaRow>();
-  await deleteObjectsAndRows(env, results);
+/** The owner's request for a failed Post: deletes its files unless another Post still uploads them. */
+export async function deleteFailedPostMedia(env: Env, postId: PostId, now: number): Promise<void> {
+  const { results } = await env.DB.prepare(
+    `SELECT * FROM media WHERE id IN (${POST_MEDIA_IDS}) AND deleted_at IS NULL
+       AND id NOT IN (SELECT media_id FROM posts WHERE status IN ('pending', 'running') UNION SELECT json_extract(fields, '$.thumbnailMediaId') FROM posts WHERE status IN ('pending', 'running') AND json_extract(fields, '$.thumbnailMediaId') IS NOT NULL)`,
+  )
+    .bind(postId)
+    .all<MediaRow>();
+  await deleteFiles(env, results, now);
 }
 
-async function deleteObjectsAndRows(env: Env, rows: MediaRow[]): Promise<void> {
-  if (rows.length === 0) return;
-  await env.MEDIA.delete(rows.flatMap((m) => [m.r2_key, ...(m.thumbnail_key ? [m.thumbnail_key] : [])]));
-  await env.DB.prepare(`DELETE FROM media WHERE id IN (SELECT value FROM json_each(?))`)
-    .bind(JSON.stringify(rows.map((m) => m.id)))
+/** After a Post was deleted: removes these files entirely, unless a remaining Post points at them. */
+export async function deleteUnusedMedia(env: Env, ids: readonly string[]): Promise<void> {
+  const { results } = await env.DB.prepare(
+    "SELECT * FROM media WHERE id IN (SELECT value FROM json_each(?)) AND id NOT IN (SELECT media_id FROM posts) AND id NOT IN (SELECT json_extract(fields, '$.thumbnailMediaId') FROM posts WHERE json_extract(fields, '$.thumbnailMediaId') IS NOT NULL)",
+  )
+    .bind(JSON.stringify(ids))
+    .all<MediaRow>();
+  if (results.length === 0) return;
+  await env.MEDIA.delete(results.flatMap((m) => [m.r2_key, ...(m.thumbnail_key ? [m.thumbnail_key] : [])]));
+  await env.DB.prepare("DELETE FROM media WHERE id IN (SELECT value FROM json_each(?))")
+    .bind(JSON.stringify(results.map((m) => m.id)))
     .run();
 }
 
-/** The cron's sweep: published Posts whose deletion failed, expired failed Posts, and stray uploads. */
+/** The maintenance sweep: files of done Posts whose deletion failed, and uploads never posted. */
 export async function sweepMedia(env: Env, now: number): Promise<void> {
-  const { results: posts } = await env.DB.prepare(
-    `SELECT id FROM posts
-     WHERE media_ids <> '[]' AND media_deleted_at IS NULL
-       AND (status = 'published' OR (status IN ('failed', 'partial') AND updated_at < ?))
-     ORDER BY updated_at LIMIT ?`,
+  const { results: done } = await env.DB.prepare(
+    `SELECT * FROM media WHERE deleted_at IS NULL AND id IN (SELECT media_id FROM posts WHERE status = 'done') AND id NOT IN (${NEEDED_MEDIA_IDS}) LIMIT ?`,
   )
-    .bind(now - MEDIA_RETENTION_MS.failedPost, MAX_POSTS_PER_RUN)
-    .all<{ id: string }>();
-  for (const { id } of posts) await deletePostFiles(env, id as PostId, now);
-
-  const { results: strays } = await env.DB.prepare("SELECT * FROM media WHERE post_id IS NULL AND created_at < ? ORDER BY created_at LIMIT ?")
-    .bind(now - MEDIA_RETENTION_MS.unattached, MAX_UPLOADS_PER_RUN)
+    .bind(MAX_UPLOADS_PER_RUN)
     .all<MediaRow>();
-  await deleteObjectsAndRows(env, strays);
+  await deleteFiles(env, done, now);
+
+  const { results: unposted } = await env.DB.prepare(
+    `SELECT * FROM media WHERE created_at < ? AND id NOT IN (SELECT media_id FROM posts)
+       AND id NOT IN (SELECT json_extract(fields, '$.thumbnailMediaId') FROM posts WHERE json_extract(fields, '$.thumbnailMediaId') IS NOT NULL)
+     ORDER BY created_at LIMIT ?`,
+  )
+    .bind(now - UNPOSTED_MEDIA_RETENTION_MS, MAX_UPLOADS_PER_RUN)
+    .all<MediaRow>();
+  await deleteUnusedMedia(env, unposted.map((m) => m.id));
 }

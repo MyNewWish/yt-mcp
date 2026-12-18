@@ -22,11 +22,11 @@
   "r2_buckets": [{ "binding": "MEDIA", "bucket_name": "yt-mcp-media" }],
   "durable_objects": {
     "bindings": [
-      { "name": "DELIVERY", "class_name": "DeliveryObject" },
+      { "name": "POST", "class_name": "PostObject" },
       { "name": "CONNECTION", "class_name": "ConnectionObject" },
       { "name": "MAINTENANCE", "class_name": "MaintenanceObject" }
     ]
   },
   // Free plan: Durable Objects must be SQLite-backed.
-  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["DeliveryObject", "ConnectionObject", "MaintenanceObject"] }]
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["PostObject", "ConnectionObject", "MaintenanceObject"] }]
 }

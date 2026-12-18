@@ -36,8 +36,8 @@ function buildNeedsReconnect(env: Env, connectionId: ConnectionId, message: stri
   return [
     // Before the update: notify only on the change from active.
     env.DB.prepare(
-      `INSERT INTO notifications (id, kind, message, suggestion, post_id, delivery_id, channel_id, connection_id, created_at)
-       SELECT ?1, 'channel_needs_reconnect', ?2, 'Open Channels and reconnect it.', NULL, NULL, NULL, ?3, ?4
+      `INSERT INTO notifications (id, kind, message, suggestion, post_id, channel_id, connection_id, created_at)
+       SELECT ?1, 'channel_needs_reconnect', ?2, 'Open Channels and reconnect it.', NULL, NULL, ?3, ?4
        WHERE EXISTS (SELECT 1 FROM connections WHERE id = ?3 AND status = 'active')`,
     ).bind(createId<NotificationId>("ntf"), message, connectionId, now),
     markConnectionNeedsReconnect(env.DB, connectionId),
@@ -131,8 +131,8 @@ async function warnOnce(env: Env, connector: AnyConnector, row: LoginRow, warnin
   const days = Math.max(1, Math.ceil((row.reconnect_at! - now) / DAY_MS));
   const name = await describeConnection(env, connector.name, row.id as ConnectionId);
   await env.DB.prepare(
-    `INSERT INTO notifications (id, kind, message, suggestion, post_id, delivery_id, channel_id, connection_id, created_at)
-     SELECT ?1, 'login_expiring', ?2, ?3, NULL, NULL, NULL, ?4, ?5
+    `INSERT INTO notifications (id, kind, message, suggestion, post_id, channel_id, connection_id, created_at)
+     SELECT ?1, 'login_expiring', ?2, ?3, NULL, NULL, ?4, ?5
      WHERE NOT EXISTS (SELECT 1 FROM notifications WHERE kind = 'login_expiring' AND connection_id = ?4 AND created_at >= ?6)`,
   )
     .bind(

@@ -21,12 +21,6 @@ export function formatWhen(at: number, timeZone: string, nowAt = Date.now()): st
   return `${date}, ${formatTime(at, timeZone)}`;
 }
 
-/** The first line of a post, cut to `maxLength` with an ellipsis. */
-export function summarizeText(text: string, maxLength = 44): string {
-  const firstLine = text.split("\n")[0] ?? "";
-  return firstLine.length > maxLength ? `${firstLine.slice(0, maxLength).trimEnd()}…` : firstLine;
-}
-
 /** "2 Dec" */
 export function formatDay(at: number, timeZone: string): string {
   return new Intl.DateTimeFormat("en-GB", { timeZone, day: "numeric", month: "short" }).format(at);

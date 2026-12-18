@@ -4,8 +4,9 @@
 // Renewing logins in the background, once at a time, and warning before ones that can't renew expire
 // (spec "Scheduling, retries and budgets" cron, stories 36–37; seam 1).
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { ChannelSummary, Page, PostDetail } from "../../shared/api";
+import type { ChannelSummary, Page } from "../../shared/api";
 import type { Notification } from "../../shared/domain";
+import { YOUTUBE_START_UPLOAD } from "../testing/fake-youtube";
 import { createPostingHarness, type PostingHarness } from "../testing/posting-harness";
 import { answerRenewingNetwork, renewingConnector, REVOKED_NAME_PREFIX, type RenewingNetwork } from "../testing/renewing-connector";
 import { runUpkeep } from "../testing/run-upkeep";
@@ -71,16 +72,16 @@ describe("renewing in the background", () => {
     expect(renewing.renewals).toEqual(["refresh-ana"]);
   });
 
-  it("renews before publishing with an expired login, and publishes with the new one", async () => {
-    await connect("ana");
+  it("renews before uploading with an expired login, and uploads with the new one", async () => {
+    const [channel] = await world.connectYouTube();
     vi.setSystemTime(Date.now() + 2 * 60 * MINUTE_MS);
-    const channel = (await world.call<ChannelSummary[]>("GET", "/api/channels")).body[0]!;
 
-    const { body } = await world.call<PostDetail>("POST", "/api/posts", { text: "hello", channelIds: [channel.id], schedule: { kind: "now" } });
-    await world.env.DELIVERY.runAlarms();
+    const { post } = await world.postVideo(channel!);
+    await world.env.POST.runAlarms();
+    const tokens = world.network.requests.filter((r) => `${r.method} ${r.url.origin}${r.url.pathname}` === YOUTUBE_START_UPLOAD).map((r) => r.headers.get("authorization"));
 
-    expect((await world.readPost(body.post.id)).post.status).toBe("published");
-    expect(renewing.posts).toEqual([{ text: "hello", token: "access-ana-1" }]);
+    expect((await world.readPost(post.id)).post.status).toBe("done");
+    expect(tokens).toEqual(["Bearer ya29.renewed"]);
   });
 
   it("asks for a reconnect when the network refuses the renewal, and says so once", async () => {

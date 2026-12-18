@@ -12,7 +12,6 @@ const MINUTE_MS = 60_000;
 
 let world: PostingHarness;
 let rye: ChannelSummary;
-let crumb: ChannelSummary;
 /** What YouTube answers to each upload start, in order; once used up, it accepts. */
 let answers: ("busy" | "refuse" | "logged_out")[];
 
@@ -21,7 +20,7 @@ const googleError = (status: number, reason: string, message: string) => Respons
 beforeEach(async () => {
   vi.useFakeTimers({ toFake: ["Date"] });
   world = await createPostingHarness();
-  [rye, crumb] = (await world.connectYouTube()) as [ChannelSummary, ChannelSummary];
+  [rye] = (await world.connectYouTube()) as [ChannelSummary];
   answers = [];
   const startUpload = world.youtube.routes[YOUTUBE_START_UPLOAD]!;
   world.network.on(YOUTUBE_START_UPLOAD, async (request) => {
@@ -37,13 +36,13 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-async function publishNow(channels: ChannelSummary[] = [rye]): Promise<PostDetail> {
-  return (await world.postVideo(channels, { text: "Rye is back" })).body;
+function publishNow(): Promise<PostDetail> {
+  return world.postVideo(rye, { fields: { title: "Rye is back" } });
 }
 
 /** Runs every alarm due up to `at`, moving the clock with them, and leaves the clock at `at`. */
 async function advanceTo(at: number): Promise<void> {
-  await world.env.DELIVERY.runAlarms({ until: at, setClock: (time) => vi.setSystemTime(Math.max(time, Date.now())) });
+  await world.env.POST.runAlarms({ until: at, setClock: (time) => vi.setSystemTime(Math.max(time, Date.now())) });
   vi.setSystemTime(at);
 }
 
@@ -69,24 +68,23 @@ describe("automatic retries", () => {
     const detail = await world.readPost(created.post.id);
 
     expect([afterFirst, afterSecond, world.countUploadStarts()]).toEqual([1, 2, 4]);
-    expect(detail.post.status).toBe("failed");
-    expect(detail.deliveries[0]).toMatchObject({ status: "failed", attemptCount: 4, autoRetryCount: 3 });
+    expect(detail.post).toMatchObject({ status: "failed", attemptCount: 4, autoRetryCount: 3 });
     expect(detail.events.filter((e) => e.type === "retry").map((e) => e.message)).toEqual([
       expect.stringContaining("retrying in 1 min"),
       expect.stringContaining("retrying in 5 min"),
       expect.stringContaining("retrying in 20 min"),
     ]);
-    expect(await listNotifications()).toEqual([expect.objectContaining({ kind: "delivery_failed", postId: created.post.id, deliveryId: detail.deliveries[0]?.id, readAt: null })]);
+    expect(await listNotifications()).toEqual([expect.objectContaining({ kind: "post_failed", postId: created.post.id, readAt: null })]);
     expect(await readUnreadCount()).toBe(1);
   });
 
-  it("publishes on a retry when the network recovers, without notifying anyone", async () => {
+  it("uploads on a retry when the network recovers, without notifying anyone", async () => {
     answers = ["busy"];
     const created = await publishNow();
 
     await advanceTo(Date.now() + 10 * MINUTE_MS);
 
-    expect((await world.readPost(created.post.id)).post.status).toBe("published");
+    expect((await world.readPost(created.post.id)).post.status).toBe("done");
     expect(world.youtube.videos).toHaveLength(1);
     expect(await listNotifications()).toEqual([]);
   });
@@ -98,7 +96,7 @@ describe("automatic retries", () => {
     await advanceTo(Date.now() + 60 * MINUTE_MS);
 
     expect(world.countUploadStarts()).toBe(1);
-    expect((await world.readPost(created.post.id)).deliveries[0]).toMatchObject({ status: "failed", autoRetryCount: 0 });
+    expect((await world.readPost(created.post.id)).post).toMatchObject({ status: "failed", autoRetryCount: 0 });
     expect(await listNotifications()).toHaveLength(1);
   });
 });
@@ -123,32 +121,21 @@ describe("the Retry button", () => {
     expect(retried.status).toBe(200);
     expect(again.status).toBe(409);
     expect(world.countUploadStarts()).toBe(2);
-    expect(detail.deliveries[0]).toMatchObject({ status: "failed", attemptCount: 2 });
+    expect(detail.post).toMatchObject({ status: "failed", attemptCount: 2 });
     expect(detail.events.map((e) => e.type)).toContain("manual_retry");
     expect(await listNotifications()).toHaveLength(1);
   });
 
-  it("publishes when the retry succeeds", async () => {
+  it("uploads when the retry succeeds", async () => {
     const failed = await failForGood();
 
-    await world.call("POST", `/api/posts/${failed.post.id}/retry`, { deliveryIds: [failed.deliveries[0]!.id] });
+    await world.call("POST", `/api/posts/${failed.post.id}/retry`, {});
     await advanceTo(Date.now() + MINUTE_MS);
 
-    expect((await world.readPost(failed.post.id)).post.status).toBe("published");
+    expect((await world.readPost(failed.post.id)).post.status).toBe("done");
     expect(world.youtube.videos).toHaveLength(1);
   });
 
-  it("retries every failed Delivery of a post at once", async () => {
-    answers = ["refuse", "refuse"];
-    const created = await publishNow([rye, crumb]);
-    await advanceTo(Date.now() + MINUTE_MS);
-
-    await world.call("POST", `/api/posts/${created.post.id}/retry`, {});
-    await advanceTo(Date.now() + MINUTE_MS);
-
-    expect((await world.readPost(created.post.id)).post.status).toBe("published");
-    expect(world.youtube.videos).toHaveLength(2);
-  });
 
   it("refuses until a dead login is reconnected", async () => {
     const failed = await failForGood();
@@ -165,13 +152,13 @@ describe("the Retry button", () => {
     answers = ["logged_out"];
     const created = await publishNow();
     await advanceTo(Date.now() + MINUTE_MS);
-    const blocked = (await world.readPost(created.post.id)).deliveries[0];
+    const blocked = (await world.readPost(created.post.id)).post;
 
     await world.connectYouTube();
-    const unblocked = (await world.readPost(created.post.id)).deliveries[0];
+    const unblocked = (await world.readPost(created.post.id)).post;
 
     expect(blocked).toMatchObject({ status: "failed", retryBlock: "needs_reconnect" });
-    expect(unblocked?.retryBlock).toBeNull();
+    expect(unblocked.retryBlock).toBeNull();
   });
 });
 

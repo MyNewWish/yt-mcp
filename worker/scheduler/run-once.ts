@@ -3,7 +3,7 @@
 
 /**
  * The never-post-twice guard for networks that can't be asked whether a post already exists: a call
- * is marked as started in the Delivery's own storage before it is sent, and its answer saved after.
+ * is marked as started in the Post's own storage before it is sent, and its answer saved after.
  * A Step repeated after a crash gets the saved answer, or, if the crash came mid-call, an error that
  * asks the user to check, never a second send.
  */
@@ -13,7 +13,7 @@ import { ConnectorError, type RunOnce } from "../connector";
 /** A guarded call as stored: started, or finished with its answer. */
 export type GuardedCall = { isFinished: false } | { isFinished: true; value: JsonValue };
 
-/** Where guarded calls are kept: the Delivery's own storage, emptied when it is armed again (Retry). */
+/** Where guarded calls are kept: the Post's own storage, emptied when it is armed again (Retry). */
 export interface GuardedCallStore {
   load(key: string): Promise<GuardedCall | undefined>;
   save(key: string, call: GuardedCall): Promise<void>;
@@ -46,7 +46,7 @@ export function createRunOnce(store: GuardedCallStore, connectorName: string): R
   };
 }
 
-/** A store in memory, for tests and contexts outside a Delivery. */
+/** A store in memory, for tests and contexts outside a Post. */
 export function createMemoryCallStore(): GuardedCallStore {
   const calls = new Map<string, GuardedCall>();
   return {

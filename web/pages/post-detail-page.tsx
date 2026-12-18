@@ -1,28 +1,46 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 MyNewWish LLC <https://mynewwish.com>
 
-/** One Post: where it went, what happened, and its history (design: PostDetail). */
+/** One Post: what was sent to YouTube, what happened, and its history (design: PostDetail). */
 import { useEffect, useState, type ReactNode } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 import type { PostDetail } from "../../shared/api";
-import type { Delivery, DeliveryId, PostId } from "../../shared/domain";
+import { FIELD_KEYS, type JsonValue, type PostEventType, type PostId, type RetryBlock } from "../../shared/domain";
 import { callApi, readFormError, useApi } from "../api";
 import { BackLinkPage } from "../components/back-link-page";
+import { listOptions } from "../components/connector-options";
 import { MediaTile } from "../components/media-tile";
-import { DeliveryStatusPill } from "../components/post-status";
-import { buttonClass, Card, Notice, Pill } from "../components/ui";
-import { formatTime, formatWhen, summarizeText } from "../format";
-import { describeMediaCount, fillMissingThumbnail } from "../media";
+import { PostStatusPill } from "../components/post-status";
+import { buttonClass, Card, Notice } from "../components/ui";
+import { formatTime, formatWhen } from "../format";
+import { fillMissingThumbnail } from "../media";
 import { useBootstrap } from "../session";
 
-/** How often the page checks on a Post that is still posting. */
+/** How often the page checks on a Post that is still uploading. */
 const REFRESH_MS = 3000;
+
+/** Why Try again is disabled, in plain words. */
+const RETRY_BLOCK_REASONS: Record<RetryBlock, string> = {
+  needs_reconnect: "The channel must be reconnected before this can be tried again.",
+  media_deleted: "The video was deleted from yt-mcp. Upload it again and post it anew.",
+  connector_app_missing: "The YouTube Connector App isn't set up. Set it up, then try again.",
+};
+
+/** Timeline entries, in plain words. */
+const EVENT_LABELS: Record<PostEventType, string> = {
+  created: "Posted by an AI client",
+  retry: "Tried again automatically",
+  manual_retry: "Tried again from the dashboard",
+  done: "Uploaded to YouTube",
+  failed: "Failed",
+  media_deleted: "Video deleted from yt-mcp",
+};
 
 /** The post detail page. */
 export function PostDetailPage() {
   const postId = (useParams().postId ?? "") as PostId;
   const detail = useApi("GET /api/posts/:postId", { params: { postId } }, postId);
-  const isPosting = detail.data?.post.status === "publishing";
+  const isUploading = detail.data?.post.status === "uploading";
   const reload = detail.reload;
   const missingThumbnailIds = detail.data?.media.filter((m) => !m.thumbnailUrl && m.url).map((m) => m.id).join(",") ?? "";
   // Media uploaded through MCP has no thumbnail yet: make it here, while the file still exists.
@@ -35,10 +53,10 @@ export function PostDetailPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [missingThumbnailIds]);
   useEffect(() => {
-    if (!isPosting) return;
+    if (!isUploading) return;
     const timer = setInterval(reload, REFRESH_MS);
     return () => clearInterval(timer);
-  }, [isPosting, reload]);
+  }, [isUploading, reload]);
 
   if (detail.error) {
     return (
@@ -61,20 +79,31 @@ function Page({ children }: { children: ReactNode }) {
   );
 }
 
+/** A sent field's value in words, using the Connector's choice labels. */
+function describeValue(value: JsonValue | undefined, labels: Record<string, string> | undefined): string {
+  if (value === undefined || value === null || value === "") return "Not set";
+  if (typeof value === "boolean") return value ? "Yes" : "No";
+  if (typeof value === "string") return labels?.[value] ?? value;
+  return JSON.stringify(value);
+}
+
 function PostView({ detail, onChange }: { detail: PostDetail; onChange: () => void }) {
   const { bootstrap } = useBootstrap();
   const navigate = useNavigate();
-  const { post, deliveries, events } = detail;
+  const { post, events } = detail;
   const [retryError, setRetryError] = useState<string | null>(null);
   const [isRetrying, setIsRetrying] = useState(false);
-  const retryableCount = deliveries.filter((d) => d.status === "failed" && !d.retryBlock).length;
+  const { timezone } = bootstrap.settings;
+  const options = Object.fromEntries(listOptions(bootstrap.connectors.find((c) => c.id === post.connectorId)?.optionsSchema ?? {}));
+  const video = detail.media.find((m) => m.id === post.mediaId);
+  const thumbnail = detail.media.find((m) => m.id !== post.mediaId);
+  const isVideoDeleted = Boolean(post.mediaDeletedAt ?? video?.deletedAt);
 
-  /** One attempt for the given failed Deliveries, or every failed one. */
-  async function retry(deliveryIds?: DeliveryId[]) {
+  async function retry() {
     setRetryError(null);
     setIsRetrying(true);
     try {
-      await callApi("POST /api/posts/:postId/retry", { params: { postId: post.id }, body: deliveryIds ? { deliveryIds } : {} });
+      await callApi("POST /api/posts/:postId/retry", { params: { postId: post.id } });
     } catch (caught) {
       setRetryError(readFormError(caught).message);
     } finally {
@@ -82,50 +111,39 @@ function PostView({ detail, onChange }: { detail: PostDetail; onChange: () => vo
       onChange();
     }
   }
-  const { timezone } = bootstrap.settings;
-  const publishedCount = deliveries.filter((d) => d.status === "published").length;
-  const headline =
-    post.status === "publishing"
-      ? `Posting now · ${publishedCount} of ${deliveries.length} channels so far`
-      : post.status === "scheduled" && post.scheduledAt
-        ? `Scheduled for ${formatWhen(post.scheduledAt, timezone)} · ${deliveries.length} channel${deliveries.length === 1 ? "" : "s"}`
-        : post.status === "draft"
-          ? "Draft · not scheduled"
-          : post.publishedAt
-        ? `Posted ${formatWhen(post.publishedAt, timezone).replace(/^Today,/, "today at").replace(/^Yesterday,/, "yesterday at")} · ${publishedCount} of ${deliveries.length} channels`
-        : `Created ${formatWhen(post.createdAt, timezone)}`;
-
-  async function duplicate() {
-    const isMediaGone = detail.media.some((m) => m.deletedAt !== null);
-    if (isMediaGone && !window.confirm("The files were deleted from yt-mcp after posting. Make a draft with the text and channels only? You can attach the files again.")) return;
-    const copy = await callApi("POST /api/posts/:postId/duplicate", { params: { postId: post.id }, body: { shouldCopyMedia: !isMediaGone } });
-    await navigate(`/posts/${copy.post.id}/edit`);
-  }
 
   async function remove() {
-    const isLive = publishedCount > 0;
-    const question = isLive ? "Delete this post from yt-mcp? It stays on the networks where it was posted." : "Delete this post?";
+    const question = post.status === "done" ? "Delete this post from yt-mcp? The video stays on YouTube." : "Delete this post?";
     if (!window.confirm(question)) return;
     await callApi("DELETE /api/posts/:postId", { params: { postId: post.id } });
     await navigate("/posts");
   }
 
+  const headline =
+    post.status === "done" && post.publishedAt
+      ? `Posted ${formatWhen(post.publishedAt, timezone)}`
+      : post.status === "uploading"
+        ? "Uploading to YouTube now"
+        : post.autoRetryCount > 0
+          ? `Failed after ${post.autoRetryCount} automatic ${post.autoRetryCount === 1 ? "try" : "tries"}`
+          : "Failed";
+
   return (
     <Page>
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div className="flex flex-col gap-1.5">
-          <h1 className="font-display text-[28px] font-bold">{summarizeText(post.text) || "Untitled draft"}</h1>
-          <span className="text-muted text-[15px]">{headline}</span>
+          <h1 className="font-display text-[28px] font-bold">{post.title}</h1>
+          <span className="text-muted text-[15px]">
+            {post.channelLabel ?? "Disconnected channel"} · {headline}
+          </span>
         </div>
-        <div className="flex gap-2">
-          {post.status === "draft" || post.status === "scheduled" ? (
-            <Link to={`/posts/${post.id}/edit`} className={buttonClass()}>
-              Edit
-            </Link>
+        <div className="flex flex-wrap items-center gap-2">
+          <PostStatusPill status={post.status} />
+          {post.status === "done" && post.url ? (
+            <a href={post.url} target="_blank" rel="noreferrer" className={buttonClass()}>
+              View on YouTube ↗
+            </a>
           ) : null}
-          <button type="button" className={buttonClass()} onClick={() => void duplicate()}>
-            Duplicate
-          </button>
           <button type="button" className={buttonClass("danger")} onClick={() => void remove()}>
             Delete
           </button>
@@ -133,43 +151,63 @@ function PostView({ detail, onChange }: { detail: PostDetail; onChange: () => vo
       </div>
       <div className="flex flex-wrap items-start gap-5">
         <div className="flex min-w-0 flex-[999_1_560px] flex-col gap-5">
-          <Card>
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <h2 className="font-display text-lg font-bold">Deliveries</h2>
-              {retryableCount > 1 ? (
-                <button type="button" className={buttonClass()} disabled={isRetrying} onClick={() => void retry()}>
-                  Retry all failed
-                </button>
+          {post.status === "failed" ? (
+            <Card>
+              <h2 className="font-display text-lg font-bold">What went wrong</h2>
+              {post.error ? (
+                <p className="m-0 text-sm">
+                  YouTube said: <i>“{post.error.message}”</i>
+                </p>
               ) : null}
-            </div>
-            {retryError ? (
-              <Notice tone="bad" role="alert">
-                {retryError}
-              </Notice>
-            ) : null}
-            <div className="flex flex-col">
-              {deliveries.map((delivery) => (
-                <DeliveryLine key={delivery.id} delivery={delivery} isRetrying={isRetrying} onRetry={() => void retry([delivery.id])} />
+              {post.retryBlock ? <p className="text-muted m-0 text-sm">{RETRY_BLOCK_REASONS[post.retryBlock]}</p> : null}
+              {retryError ? (
+                <Notice tone="bad" role="alert">
+                  {retryError}
+                </Notice>
+              ) : null}
+              <div className="flex flex-wrap gap-2">
+                <button type="button" className={buttonClass("primary")} disabled={isRetrying || post.retryBlock !== null} onClick={() => void retry()}>
+                  Try again
+                </button>
+                {post.retryBlock === "needs_reconnect" || post.retryBlock === "connector_app_missing" ? (
+                  <Link to={`/connectors/${post.connectorId}`} className={buttonClass()}>
+                    {post.retryBlock === "needs_reconnect" ? "Reconnect" : "Set up YouTube"}
+                  </Link>
+                ) : null}
+              </div>
+            </Card>
+          ) : null}
+          <Card>
+            <h2 className="font-display text-lg font-bold">Sent to YouTube</h2>
+            <dl className="m-0 grid grid-cols-[max-content_1fr] gap-x-5 gap-y-2.5 text-sm">
+              {FIELD_KEYS.filter((key) => key !== "thumbnailMediaId").map((key) => (
+                <div key={key} className="contents">
+                  <dt className="text-muted font-semibold">{options[key]?.title ?? (key === "description" ? "Description" : key)}</dt>
+                  <dd className="m-0 whitespace-pre-wrap">{describeValue(post.fields[key], options[key]?.["x-labels"])}</dd>
+                </div>
               ))}
-            </div>
+            </dl>
           </Card>
           <Card>
-            <h2 className="font-display text-lg font-bold">Content</h2>
-            {post.text ? <p className="m-0 text-[15px] leading-relaxed whitespace-pre-wrap">{post.text}</p> : null}
-            {detail.media.length > 0 ? (
-              <div className="flex flex-col gap-2.5">
-                <div className="flex flex-wrap gap-2">
-                  {detail.media.map((item) => (
-                    <MediaTile key={item.id} media={item} size={88} />
-                  ))}
+            <h2 className="font-display text-lg font-bold">Media</h2>
+            <div className="flex flex-wrap gap-4">
+              {video ? (
+                <div className="flex flex-col gap-1.5">
+                  <MediaTile media={video} size={88} />
+                  <span className="text-muted text-[13px]">Video · {video.filename}</span>
                 </div>
-                <span className="text-muted text-[13px]">
-                  {describeMediaCount(detail.media)} ·{" "}
-                  {post.mediaDeletedAt || detail.media.every((m) => m.deletedAt)
-                    ? "deleted from yt-mcp after posting; the posts above link to the copies"
-                    : "kept until every channel has the post, then deleted"}
-                </span>
-              </div>
+              ) : null}
+              {thumbnail ? (
+                <div className="flex flex-col gap-1.5">
+                  <MediaTile media={thumbnail} size={88} />
+                  <span className="text-muted text-[13px]">Thumbnail · {thumbnail.filename}</span>
+                </div>
+              ) : null}
+            </div>
+            {isVideoDeleted ? (
+              <span className="text-muted text-[13px]">
+                The video was deleted from yt-mcp{post.mediaDeletedAt ? ` ${formatWhen(post.mediaDeletedAt, timezone)}` : ""}.
+              </span>
             ) : null}
           </Card>
         </div>
@@ -179,7 +217,8 @@ function PostView({ detail, onChange }: { detail: PostDetail; onChange: () => vo
             <ol className="m-0 flex list-none flex-col gap-2.5 p-0 text-sm leading-normal">
               {[...events].reverse().map((event, index) => (
                 <li key={index}>
-                  <b>{formatTime(event.createdAt, timezone)}</b> {event.message ?? event.type}
+                  <b>{formatTime(event.createdAt, timezone)}</b> {EVENT_LABELS[event.type]}
+                  {event.message ? `: ${event.message}` : ""}
                 </li>
               ))}
             </ol>
@@ -187,69 +226,5 @@ function PostView({ detail, onChange }: { detail: PostDetail; onChange: () => vo
         </aside>
       </div>
     </Page>
-  );
-}
-
-function DeliveryLine({ delivery, isRetrying, onRetry }: { delivery: Delivery; isRetrying: boolean; onRetry: () => void }) {
-  const { bootstrap } = useBootstrap();
-  const { timezone } = bootstrap.settings;
-  const connector = bootstrap.connectors.find((p) => p.id === delivery.connectorId);
-  const channel = bootstrap.channels.find((a) => a.id === delivery.channelId);
-  const name = connector?.name ?? delivery.connectorId;
-  const isMediaGone = delivery.status === "failed" && delivery.retryBlock === "media_deleted";
-  const line = isMediaGone
-    ? "Can't retry"
-    : delivery.status === "published"
-      ? `Posted ${formatTime(delivery.updatedAt, timezone)}`
-      : delivery.status === "failed"
-        ? delivery.retryBlock === "needs_reconnect"
-          ? "Can't retry yet"
-          : delivery.autoRetryCount > 0
-            ? `Failed after ${delivery.autoRetryCount} automatic ${delivery.autoRetryCount === 1 ? "try" : "tries"}`
-            : "Failed"
-        : delivery.status === "pending" && delivery.error
-          ? `Failed; trying again at ${formatTime(delivery.runAt, timezone)}`
-        : delivery.status === "postponed"
-          ? (delivery.postponedReason ?? "Waiting for a limit to reset")
-          : delivery.status === "running"
-            ? "Posting now"
-            : "Waiting to start";
-  return (
-    <div className="border-line flex flex-wrap items-center gap-x-4 gap-y-2 border-t py-3.5 first:border-t-0 first:pt-0">
-      <span className="flex flex-[1_1_220px] flex-col gap-0.5">
-        <b>
-          {name} · {channel?.label ?? "Disconnected channel"}
-        </b>
-        <span className="text-muted text-[13px]">{line}</span>
-      </span>
-      {isMediaGone ? <Pill tone="warn">Media deleted</Pill> : <DeliveryStatusPill status={delivery.status} />}
-      {delivery.status === "published" && delivery.url ? (
-        <a href={delivery.url} target="_blank" rel="noreferrer" className="text-accent text-sm font-semibold">
-          View on {name} ↗
-        </a>
-      ) : null}
-      {delivery.status === "failed" && delivery.error ? (
-        <div className="flex basis-full flex-wrap items-center gap-3">
-          <span className="text-muted flex-[1_1_300px] text-sm">
-            {isMediaGone ? (
-              "The files were deleted from yt-mcp after the other channels posted it. Duplicate the post and add the files again."
-            ) : (
-              <>
-                {name} said: <i>“{delivery.error.message}”</i>
-              </>
-            )}
-          </span>
-          {delivery.retryBlock === "needs_reconnect" ? (
-            <Link to={`/connectors/${delivery.connectorId}`} className={buttonClass()}>
-              Reconnect
-            </Link>
-          ) : !delivery.retryBlock ? (
-            <button type="button" className={buttonClass()} disabled={isRetrying} onClick={onRetry}>
-              Try again
-            </button>
-          ) : null}
-        </div>
-      ) : null}
-    </div>
   );
 }

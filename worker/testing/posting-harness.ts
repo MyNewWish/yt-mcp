@@ -5,18 +5,21 @@
 import { vi } from "vitest";
 import type { ChannelSummary, PostDetail } from "../../shared/api";
 import type { Media } from "../../shared/domain";
-import { createDashboardCaller, type ApiCaller } from "./api-client";
-import { createFakeEnv, type FakeEnv } from "./fake-env";
+import worker from "../index";
+import { createDashboardCaller, ORIGIN, type ApiCaller } from "./api-client";
+import { createFakeContext, createFakeEnv, TEST_MCP_KEY, type FakeEnv } from "./fake-env";
 import { createFakeNetwork, type FakeNetwork } from "./fake-network";
 import { createFakeYouTube, YOUTUBE_START_UPLOAD, type FakeYouTube } from "./fake-youtube";
 
-/** What a test may set on a posted video. */
+/** What a test may set on a posted video; by default a fresh upload titled "Rye day". */
 export interface VideoPostInput {
-  text?: string;
-  title?: string;
-  schedule?: { kind: "now" } | { kind: "draft" } | { kind: "at"; at: number };
-  mediaIds?: string[];
+  mediaId?: string;
+  /** Exactly the Channel's mandatory fields; { title } by default. */
+  fields?: Record<string, unknown>;
 }
+
+/** An MCP tool's answer: its JSON result, or the error text the agent sees. */
+export type ToolAnswer<T> = { isError: false; value: T } | { isError: true; value: string };
 
 /** A ready test world. Call `vi.unstubAllGlobals()` after each test. */
 export interface PostingHarness {
@@ -28,8 +31,10 @@ export interface PostingHarness {
   connectYouTube(): Promise<ChannelSummary[]>;
   /** Uploads a small video. */
   uploadVideo(sizeBytes?: number): Promise<Media>;
-  /** Posts a freshly uploaded video (unless mediaIds are given) to these channels, now unless scheduled otherwise. */
-  postVideo(channels: ChannelSummary[], input?: VideoPostInput): Promise<{ status: number; body: PostDetail }>;
+  /** Calls an MCP tool as Claude Code would, with the MCP key. */
+  callTool<T>(name: string, args: Record<string, unknown>): Promise<ToolAnswer<T>>;
+  /** Posts a video to one Channel through post_media; fails the test if it's refused. */
+  postVideo(channel: ChannelSummary, input?: VideoPostInput): Promise<PostDetail>;
   readPost(id: string): Promise<PostDetail>;
   /** Upload sessions started at YouTube: one per video sent. */
   countUploadStarts(): number;
@@ -43,6 +48,22 @@ export async function createPostingHarness(): Promise<PostingHarness> {
   const call = createDashboardCaller(env);
   const youtube = createFakeYouTube();
   for (const [route, handler] of Object.entries(youtube.routes)) network.on(route, handler);
+  const callTool = async <T,>(name: string, args: Record<string, unknown>): Promise<ToolAnswer<T>> => {
+    const response = await worker.fetch(
+      new Request(`${ORIGIN}/mcp`, {
+        method: "POST",
+        headers: { authorization: `Bearer ${TEST_MCP_KEY}`, "content-type": "application/json", accept: "application/json, text/event-stream", "user-agent": "claude-code/2.1.0 (cli)" },
+        body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } }),
+      }),
+      env,
+      createFakeContext(),
+    );
+    const text = await response.text();
+    const json = JSON.parse(text.startsWith("{") ? text : /^data: (.*)$/m.exec(text)![1]!) as { result?: { isError?: boolean; content: { text: string }[] }; error?: { message: string } };
+    if (!json.result) return { isError: true, value: json.error?.message ?? text };
+    const body = json.result.content[0]?.text ?? "";
+    return json.result.isError ? { isError: true, value: body } : { isError: false, value: JSON.parse(body) as T };
+  };
   const uploadVideo = async (sizeBytes = 4096) =>
     (await call<Media>("POST", "/api/media", new Uint8Array(sizeBytes), { "content-type": "video/mp4", "content-length": String(sizeBytes), "x-filename": "rye.mp4" })).body;
   return {
@@ -57,15 +78,12 @@ export async function createPostingHarness(): Promise<PostingHarness> {
       return (await call<ChannelSummary[]>("GET", "/api/channels")).body.filter((a) => a.connectorId === "youtube");
     },
     uploadVideo,
-    async postVideo(channels, input = {}) {
-      const mediaIds = input.mediaIds ?? [(await uploadVideo()).id];
-      return call<PostDetail>("POST", "/api/posts", {
-        text: input.text ?? "How we shape rye",
-        mediaIds,
-        channelIds: channels.map((a) => a.id),
-        optionsByConnector: { youtube: { title: input.title ?? "Rye day" } },
-        schedule: input.schedule ?? { kind: "now" },
-      });
+    callTool,
+    async postVideo(channel, input = {}) {
+      const mediaId = input.mediaId ?? (await uploadVideo()).id;
+      const answer = await callTool<{ postId: string }>("post_media", { mediaId, channelId: channel.id, fields: input.fields ?? { title: "Rye day" } });
+      if (answer.isError || !("postId" in answer.value)) throw new Error(`post_media refused: ${JSON.stringify(answer.value)}`);
+      return (await call<PostDetail>("GET", `/api/posts/${answer.value.postId}`)).body;
     },
     async readPost(id) {
       return (await call<PostDetail>("GET", `/api/posts/${id}`)).body;

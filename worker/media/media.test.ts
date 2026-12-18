@@ -3,14 +3,12 @@
 
 // Uploading media, serving it by signed link, thumbnails, and posting a video to YouTube (spec, seam 1).
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { ChannelSummary, ApiError, Page, PostDetail, PostSummary, Settings } from "../../shared/api";
+import type { ChannelSummary, ApiError, Page, PostSummary } from "../../shared/api";
 import type { Media } from "../../shared/domain";
 import worker from "../index";
 import { createFakeContext } from "../testing/fake-env";
 import { createPostingHarness, type PostingHarness } from "../testing/posting-harness";
 import { ORIGIN } from "../testing/api-client";
-
-const YOUTUBE_OPTIONS = { youtube: { title: "Rye day" } };
 
 let world: PostingHarness;
 let ana: ChannelSummary;
@@ -60,7 +58,6 @@ describe("uploading", () => {
       sizeBytes: 2048,
       width: 1080,
       height: 1350,
-      postId: null,
       thumbnailUrl: null,
     });
     expect(media.url).toMatch(new RegExp(`^${ORIGIN}/media/${media.id}\\?`));
@@ -148,13 +145,13 @@ describe("thumbnails", () => {
   it("refuses an oversized thumbnail from its declared length, and one for a file already deleted", async () => {
     const media = await uploadMedia("video/mp4");
     const tooLarge = await world.call<ApiError>("PUT", `/api/media/${media.id}/thumbnail`, createBytes(10), { "content-type": "image/webp", "content-length": String(50 * 1024 * 1024) });
-    const { body: post } = await world.call<PostDetail>("POST", "/api/posts", { text: "hi", channelIds: [ana.id], mediaIds: [media.id], optionsByConnector: YOUTUBE_OPTIONS, schedule: { kind: "now" } });
-    await world.env.DELIVERY.runAlarms();
+    const { post } = await world.postVideo(ana, { mediaId: media.id });
+    await world.env.POST.runAlarms();
 
     const late = await world.call<ApiError>("PUT", `/api/media/${media.id}/thumbnail`, createBytes(100), { "content-type": "image/webp" });
 
     expect(tooLarge.status).toBe(400);
-    expect((await world.readPost(post.post.id)).media[0]?.deletedAt).not.toBeNull();
+    expect((await world.readPost(post.id)).media[0]?.deletedAt).not.toBeNull();
     expect(late.body.error.code).toBe("media_deleted");
   });
 
@@ -170,86 +167,42 @@ describe("thumbnails", () => {
 });
 
 describe("posting a video to YouTube", () => {
-  it("publishes a video and lists it, with its thumbnail, with the post", async () => {
+  it("publishes a video and lists the post", async () => {
     const video = await uploadMedia("video/mp4", 8192, { "x-duration-ms": "30000" });
-    await world.call("PUT", `/api/media/${video.id}/thumbnail`, createBytes(500), { "content-type": "image/webp" });
 
-    const { body: created } = await world.call<PostDetail>("POST", "/api/posts", {
-      text: "",
-      channelIds: [ana.id],
-      mediaIds: [video.id],
-      optionsByConnector: YOUTUBE_OPTIONS,
-      schedule: { kind: "now" },
-    });
-    await world.env.DELIVERY.runAlarms();
-    const detail = await world.readPost(created.post.id);
+    const { post } = await world.postVideo(ana, { mediaId: video.id });
+    await world.env.POST.runAlarms();
+    const detail = await world.readPost(post.id);
     const list = (await world.call<Page<PostSummary>>("GET", "/api/posts")).body;
 
-    expect(detail.post.status).toBe("published");
+    expect(detail.post).toMatchObject({ status: "done", mediaId: video.id });
     expect(world.youtube.videos).toHaveLength(1);
     expect(world.youtube.videos[0]?.metadata.snippet).toMatchObject({ title: "Rye day" });
-    expect(detail.media.map((m) => [m.id, m.postId])).toEqual([[video.id, created.post.id]]);
-    expect(list.items[0]?.thumbnailUrls).toHaveLength(1);
+    expect(detail.media.map((m) => m.id)).toEqual([video.id]);
+    expect(list.items.map((p) => [p.id, p.title, p.channelLabel])).toEqual([[post.id, "Rye day", ana.label]]);
   });
 
   it("checks media against YouTube's rules before accepting the post", async () => {
     const image = await uploadMedia("image/jpeg");
-    const videos = [await uploadMedia("video/mp4"), await uploadMedia("video/mp4")];
-    const post = (mediaIds: string[]) =>
-      world.call<ApiError>("POST", "/api/posts", { text: "hi", channelIds: [ana.id], mediaIds, optionsByConnector: YOUTUBE_OPTIONS, schedule: { kind: "now" } });
+    const post = (mediaId: string) => world.callTool("post_media", { mediaId, channelId: ana.id, fields: { title: "Rye day" } });
 
-    const tooMany = await post(videos.map((m) => m.id));
-    const mixed = await post([image.id, videos[0]!.id]);
-    const imageOnly = await post([image.id]);
-    const unknown = await post(["med_nope"]);
+    const imageOnly = await post(image.id);
+    const unknown = await post("med_nope");
 
-    expect(tooMany.body.error).toMatchObject({ code: "validation", field: "mediaIds" });
-    expect(mixed.body.error).toMatchObject({ code: "validation", field: "mediaIds" });
-    expect(imageOnly.body.error).toMatchObject({ code: "validation" });
-    expect(unknown.body.error).toMatchObject({ code: "validation", field: "mediaIds" });
-  });
-
-  it("lists pages of posts carrying more files than one D1 query may bind", async () => {
-    for (let postNumber = 0; postNumber < 6; postNumber++) {
-      const files = await Promise.all(Array.from({ length: 20 }, () => uploadMedia("video/mp4", 16)));
-      await world.call("POST", "/api/posts", { text: `draft ${postNumber}`, channelIds: [ana.id], mediaIds: files.map((m) => m.id), schedule: { kind: "draft" } });
-    }
-
-    const { status, body } = await world.call<Page<PostSummary>>("GET", "/api/posts");
-
-    expect(status).toBe(200);
-    expect(body.items).toHaveLength(6);
-  });
-
-  it("fails the Delivery rather than post without a file that went missing", async () => {
-    const video = await uploadMedia("video/mp4");
-    const { body: created } = await world.call<PostDetail>("POST", "/api/posts", {
-      text: "With a loaf",
-      channelIds: [ana.id],
-      mediaIds: [video.id],
-      optionsByConnector: YOUTUBE_OPTIONS,
-      schedule: { kind: "now" },
-    });
-    // As if the stray-upload sweep removed it between the check and the save.
-    await world.env.DB.prepare("DELETE FROM media WHERE id = ?").bind(video.id).run();
-
-    await world.env.DELIVERY.runAlarms();
-
-    expect((await world.readPost(created.post.id)).post.status).toBe("failed");
+    expect(imageOnly.isError).toBe(true);
+    expect(unknown).toMatchObject({ isError: true, value: expect.stringContaining("No such media") });
     expect(world.youtube.videos).toEqual([]);
   });
 
-  it("won't attach one upload to two posts", async () => {
+  it("fails the Post rather than upload without a file that went missing", async () => {
     const video = await uploadMedia("video/mp4");
-    await world.call("POST", "/api/posts", { text: "first", channelIds: [ana.id], mediaIds: [video.id], schedule: { kind: "draft" } });
+    const { post } = await world.postVideo(ana, { mediaId: video.id });
+    // As if the unposted-media sweep removed it between the check and the save.
+    await world.env.DB.prepare("DELETE FROM media WHERE id = ?").bind(video.id).run();
 
-    const second = await world.call<ApiError>("POST", "/api/posts", {
-      text: "second",
-      channelIds: [ana.id],
-      mediaIds: [video.id],
-      schedule: { kind: "draft" },
-    });
+    await world.env.POST.runAlarms();
 
-    expect(second.body.error).toMatchObject({ code: "validation", field: "mediaIds" });
+    expect((await world.readPost(post.id)).post.status).toBe("failed");
+    expect(world.youtube.videos).toEqual([]);
   });
 });
