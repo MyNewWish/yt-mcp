@@ -20,18 +20,3 @@ export function formatWhen(at: number, timeZone: string, nowAt = Date.now()): st
   const date = new Intl.DateTimeFormat("en-GB", { timeZone, weekday: "short", day: "numeric", month: "short" }).format(at).replace(",", "");
   return `${date}, ${formatTime(at, timeZone)}`;
 }
-
-/** "2 Dec" */
-export function formatDay(at: number, timeZone: string): string {
-  return new Intl.DateTimeFormat("en-GB", { timeZone, day: "numeric", month: "short" }).format(at);
-}
-
-/** "just now", "5 minutes ago", "2 hours ago", "9 days ago". */
-export function formatAgo(at: number, nowAt = Date.now()): string {
-  const minutes = Math.floor((nowAt - at) / 60_000);
-  const say = (count: number, unit: string) => `${count} ${unit}${count === 1 ? "" : "s"} ago`;
-  if (minutes < 1) return "just now";
-  if (minutes < 60) return say(minutes, "minute");
-  if (minutes < 48 * 60) return say(Math.floor(minutes / 60), "hour");
-  return say(Math.floor(minutes / (24 * 60)), "day");
-}

@@ -192,3 +192,33 @@ it("resumes an upload interrupted midway after its Durable Object restarts", asy
   expect(fakeYouTube.videos).toHaveLength(1);
   expect((await world.readPost(created.post.id)).post.status).toBe("done");
 });
+
+it("goes on from where the upload stopped when the owner presses Try again", async () => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  const large = await upload("video/mp4", "long.mp4", 20 * MB);
+  const send = fakeYouTube.routes[YOUTUBE_UPLOAD]!;
+  let isLinkDown = false;
+  world.network.on(YOUTUBE_UPLOAD, async (request) => {
+    const isChunk = !request.headers.get("content-range")?.startsWith("bytes */");
+    // After the first chunk the link drops for good: every later chunk is lost.
+    if (isChunk && isLinkDown) return new Response("bad gateway", { status: 502 });
+    const answer = await send(request);
+    if (isChunk) isLinkDown = true;
+    return answer;
+  });
+  const created = await world.postVideo(channel, { mediaId: large.id });
+  const setClock = (at: number) => vi.setSystemTime(Math.max(at, Date.now()));
+  await world.env.POST.runAlarms({ setClock });
+  const failed = await world.readPost(created.post.id);
+
+  isLinkDown = false;
+  world.network.on(YOUTUBE_UPLOAD, send);
+  const sentBefore = listChunkStarts().length;
+  await world.call("POST", `/api/posts/${created.post.id}/retry`);
+  await world.env.POST.runAlarms({ setClock });
+
+  expect(failed.post.status).toBe("failed");
+  expect(listChunkStarts().slice(sentBefore)).not.toContain(0);
+  expect(world.countUploadStarts()).toBe(1);
+  expect((await world.readPost(created.post.id)).post.status).toBe("done");
+});

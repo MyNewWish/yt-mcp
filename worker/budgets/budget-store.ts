@@ -9,7 +9,7 @@
 import type { ChannelId, BudgetAction, BudgetCost, BudgetStatus, ConnectorId } from "../../shared/domain";
 import type { RateLimit } from "../../shared/connector-data";
 import { findStartOfDay } from "../../shared/wall-time";
-import type { AnyConnector, ConnectorContext } from "../connector";
+import type { AnyConnector } from "../connector";
 
 const DAY_MS = 86_400_000;
 /** Where "pacific_midnight" limits reset (YouTube's quota). */
@@ -172,32 +172,6 @@ export function recordSpending(db: D1Database, connectorId: ConnectorId, channel
         )
         .bind(connectorId, channelId, postId, action, amount!, at),
     );
-}
-
-/**
- * Reads the network's live allowance (Instagram, Threads) when the cached one has reset or was never
- * read: at most once per window. A failed read keeps the cache and doesn't block posting.
- */
-export async function refreshNetworkAllowance(db: D1Database, connector: AnyConnector, ctx: ConnectorContext, at: number): Promise<void> {
-  if (!connector.readAllowance) return;
-  const cached = await listAllowances(db, connector.id, ctx.channel.id);
-  if (cached.length > 0 && cached.every((row) => row.reset_at > at)) return;
-  try {
-    const allowances = await connector.readAllowance(ctx);
-    await db.batch(
-      allowances.map((a) =>
-        db
-          .prepare(
-            `INSERT INTO network_allowances (connector_id, channel_id, action, limit_count, remaining_count, reset_at, read_at) VALUES (?, ?, ?, ?, ?, ?, ?)
-             ON CONFLICT (connector_id, channel_id, action) DO UPDATE SET limit_count = excluded.limit_count, remaining_count = excluded.remaining_count,
-               reset_at = excluded.reset_at, read_at = excluded.read_at`,
-          )
-          .bind(connector.id, ctx.channel.id, a.action, a.limit, a.remainingCount, a.resetAt, at),
-      ),
-    );
-  } catch (error) {
-    console.error(`Couldn't read ${connector.name}'s live limits:`, error);
-  }
 }
 
 /** "hourly", "daily", or "posting" for other windows, for a reason a Post can't start. */

@@ -74,7 +74,7 @@ export const TOOL_HANDLERS: { [K in McpToolName]: (ctx: ToolContext, input: McpI
   },
   async post_media(ctx, input) {
     try {
-      const { post } = await postMedia(ctx.env, { mediaId: input.mediaId, channelId: input.channelId, fields: input.fields as Record<string, JsonValue> }, ctx.origin);
+      const { post } = await postMedia(ctx.env, { mediaId: input.mediaId as MediaId, channelId: input.channelId as ChannelId, fields: input.fields as Record<string, JsonValue> }, ctx.origin);
       return { postId: post.id, status: post.status };
     } catch (error) {
       if (!(error instanceof PostRejectedError)) throw error;

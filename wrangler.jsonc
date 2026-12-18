@@ -3,9 +3,6 @@
   "name": "yt-mcp",
   "main": "worker/index.ts",
   "compatibility_date": "2026-12-01",
-  "workers_dev": true,
-  // Keep variables added in the dashboard: without this, every deploy deletes the Text ones.
-  "keep_vars": true,
   "build": { "command": "npm run build" },
   "assets": {
     "directory": "./dist",
@@ -19,7 +16,7 @@
   "observability": { "enabled": true },
   // Read from .dev.vars, or from the process environment (as in Docker), and nothing else from it.
   "secrets": { "required": ["ENCRYPTION_KEY", "MCP_KEY"] },
-  // No ids: wrangler creates the database, bucket and namespace on the first deploy.
+  // Local only (`wrangler dev --persist-to`): no ids, nothing is ever created on Cloudflare.
   "d1_databases": [{ "binding": "DB", "database_name": "yt-mcp", "migrations_dir": "migrations" }],
   "r2_buckets": [{ "binding": "MEDIA", "bucket_name": "yt-mcp-media" }],
   "durable_objects": {
@@ -29,6 +26,5 @@
       { "name": "MAINTENANCE", "class_name": "MaintenanceObject" }
     ]
   },
-  // Free plan: Durable Objects must be SQLite-backed.
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["PostObject", "ConnectionObject", "MaintenanceObject"] }]
 }

@@ -3,7 +3,6 @@
 
 /** Small helpers every Connector uses to read network answers. */
 import type { JsonObject, Millis } from "../../shared/domain";
-import type { Fetch } from "../connector";
 
 /** How long the network asks us to wait, from Retry-After (seconds or a date) or RateLimit-Reset (epoch seconds). */
 export function readRetryAfterMs(response: Response, now: Millis = Date.now()): Millis | null {
@@ -23,17 +22,4 @@ export function readRetryAfterMs(response: Response, now: Millis = Date.now()): 
 export interface JsonAnswer {
   response: Response;
   data: JsonObject;
-}
-
-/** Calls the network and reads the JSON body, never throwing on a bad body. */
-export async function fetchJson(fetch: Fetch, url: string, init: RequestInit = {}): Promise<JsonAnswer> {
-  const response = await fetch(url, init);
-  const data = (await response.json().catch(() => ({}))) as JsonObject;
-  return { response, data };
-}
-
-/** A string field of a JSON object, or null. */
-export function readString(data: JsonObject, key: string): string | null {
-  const value = data[key];
-  return typeof value === "string" ? value : null;
 }

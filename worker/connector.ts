@@ -210,11 +210,3 @@ export function defineConnector<Options extends z.ZodObject>(connector: Connecto
 export function toOptionsJsonSchema(connector: AnyConnector): JsonObject {
   return z.toJSONSchema(connector.options, { io: "input" }) as JsonObject;
 }
-
-/** Options that hold the id of an uploaded file, marked `.meta({ "x-media": "image" })` in the schema. */
-export function listOptionMediaKeys(connector: AnyConnector): string[] {
-  const properties = (toOptionsJsonSchema(connector).properties ?? {}) as Record<string, JsonObject>;
-  return Object.entries(properties)
-    .filter(([, schema]) => typeof schema["x-media"] === "string")
-    .map(([key]) => key);
-}

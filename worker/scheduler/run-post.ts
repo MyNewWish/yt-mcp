@@ -219,7 +219,7 @@ async function recordOutcome(env: Env, post: PostRow, { result, at, target, isKe
       await db.batch([
         ...(result.needsReconnect && connectionId ? [markConnectionNeedsReconnect(db, connectionId)] : []),
         db
-          .prepare(`UPDATE posts SET status = 'failed', error = ?, retry_block = ?, state = '{}', updated_at = ? WHERE id = ? AND ${isActive}`)
+          .prepare(`UPDATE posts SET status = 'failed', error = ?, retry_block = ?, updated_at = ? WHERE id = ? AND ${isActive}`)
           .bind(JSON.stringify(error), result.needsReconnect ? "needs_reconnect" : null, at, postId),
         addPostEvent(db, { postId, type: "failed", message: failedMessage, at }),
         releasePost(db, postId),
@@ -247,7 +247,7 @@ async function recordOutcome(env: Env, post: PostRow, { result, at, target, isKe
 export async function abandonPost(env: Env, postId: PostId, message: string): Promise<void> {
   const now = Date.now();
   const error: PostError = { message, isRetryable: true, needsReconnect: false, retryAfterMs: null };
-  const row = await env.DB.prepare("UPDATE posts SET status = 'failed', error = ?, state = '{}', updated_at = ? WHERE id = ? AND status IN ('pending', 'running') RETURNING channel_id")
+  const row = await env.DB.prepare("UPDATE posts SET status = 'failed', error = ?, updated_at = ? WHERE id = ? AND status IN ('pending', 'running') RETURNING channel_id")
     .bind(JSON.stringify(error), now, postId)
     .first<{ channel_id: string }>();
   if (!row) return;
@@ -302,7 +302,7 @@ export async function stopChannelPosts(env: Env, channelId: ChannelId, message: 
   const now = Date.now();
   const error: PostError = { message, isRetryable: false, needsReconnect: true, retryAfterMs: null };
   const { results } = await env.DB.prepare(
-    `UPDATE posts SET status = 'failed', error = ?, retry_block = 'needs_reconnect', state = '{}', updated_at = ?
+    `UPDATE posts SET status = 'failed', error = ?, retry_block = 'needs_reconnect', updated_at = ?
      WHERE channel_id = ? AND status IN ('pending', 'running') RETURNING id`,
   )
     .bind(JSON.stringify(error), now, channelId)

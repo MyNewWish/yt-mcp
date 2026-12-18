@@ -8,7 +8,7 @@
  */
 import type { ApiErrorCode, PostDetail } from "../../shared/api";
 import { findMediaProblems } from "../../shared/check-media";
-import type { ChannelId, JsonObject, JsonValue, PostId } from "../../shared/domain";
+import type { ChannelId, JsonObject, JsonValue, MediaId, PostId } from "../../shared/domain";
 import { findChannel } from "../channels/channel-store";
 import { readConnectorApp } from "../channels/connector-app-store";
 import { checkFieldValue } from "../channels/field-settings";
@@ -32,8 +32,8 @@ export class PostRejectedError extends Error {
 
 /** What post_media is given. */
 export interface PostMediaInput {
-  mediaId: string;
-  channelId: string;
+  mediaId: MediaId;
+  channelId: ChannelId;
   fields: Record<string, JsonValue>;
 }
 
@@ -42,7 +42,7 @@ const CHANNEL_NOT_FOUND = "Channel not found. Use list_channels for the channels
 
 /** Checks and stores a Post, and starts its upload. Throws PostRejectedError. */
 export async function postMedia(env: Env, input: PostMediaInput, origin: string): Promise<PostDetail> {
-  const channel = await findChannel(env.DB, input.channelId as ChannelId);
+  const channel = await findChannel(env.DB, input.channelId);
   const connector = channel ? findConnector(channel.connectorId) : null;
   if (!channel || !connector || channel.isPaused) throw new PostRejectedError("not_found", CHANNEL_NOT_FOUND, "channelId");
 

@@ -68,7 +68,7 @@ export function buildMcpTools() {
       title: "Post a video to a channel",
       description:
         "Uploads an uploaded video (mediaId from create_media_upload) to one YouTube channel right away, and returns at once with the post's id and status uploading; list_posted_media shows how it goes. " +
-        "fields must hold exactly the fields list_channels gives for that channel; the channel's owner set the rest. Post the same mediaId again to upload it to another channel.",
+        "fields must hold exactly the fields list_channels gives for that channel; the channel's owner set the rest. Post the same mediaId again to upload it to another channel, before the first post is done: the file is deleted once every post using it is done.",
       input: z.object({
         mediaId: idSchema,
         channelId: idSchema,

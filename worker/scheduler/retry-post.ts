@@ -3,7 +3,8 @@
 
 /**
  * The Retry button: exactly one attempt for a failed Post, with no automatic retries and no
- * notification after it. Refused unless it failed, while the Channel needs reconnecting, and once its
+ * notification after it. It goes on from the saved upload state: the Connector checks that YouTube's
+ * session still exists and starts a new one if not. Refused unless it failed, while the Channel needs reconnecting, and once its
  * video was deleted.
  */
 import type { PostDetail } from "../../shared/api";
@@ -30,7 +31,7 @@ export async function retryPost(env: Env, postId: PostId, origin: string): Promi
   const now = Date.now();
   const [started] = await env.DB.batch([
     env.DB.prepare(
-      `UPDATE posts SET status = 'pending', is_manual_attempt = 1, retry_block = NULL, error = NULL, run_at = ?, state = '{}', updated_at = ?
+      `UPDATE posts SET status = 'pending', is_manual_attempt = 1, retry_block = NULL, error = NULL, run_at = ?, updated_at = ?
        WHERE id = ? AND status = 'failed'`,
     ).bind(now, now, postId),
     addPostEvent(env.DB, { postId, type: "manual_retry", message: `Trying ${channel.label} again`, at: now }),

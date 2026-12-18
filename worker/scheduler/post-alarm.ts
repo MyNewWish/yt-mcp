@@ -2,7 +2,7 @@
 // Copyright (c) 2026 MyNewWish LLC <https://mynewwish.com>
 
 /** Setting and stopping a Post's alarm from outside its Durable Object. */
-import type { PostId } from "../../shared/domain";
+import type { Millis, PostId } from "../../shared/domain";
 import type { Env } from "../env";
 import type { PostObject } from "./post-object";
 
@@ -11,7 +11,7 @@ function getPostObject(env: Env, postId: PostId): DurableObjectStub<PostObject> 
 }
 
 /** Sets a Post to run at `runAt`. */
-export async function armPost(env: Env, postId: PostId, runAt: number): Promise<void> {
+export async function armPost(env: Env, postId: PostId, runAt: Millis): Promise<void> {
   await getPostObject(env, postId).arm(postId, runAt);
 }
 
