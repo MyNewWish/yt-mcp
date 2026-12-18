@@ -33,6 +33,6 @@ export function describeLimits(content: ContentLimits, rateLimits: RateLimit[]):
       (limit) =>
         `${limit.limit.toLocaleString("en-US")} ${ACTION_UNITS[limit.action]} ${describeWindow(limit.windowMs)}${limit.scope === "channel" ? " per channel" : " for your app"}.`,
     ),
-    "yt-mcp waits rather than go over, and tells you why.",
+    "A post that would go over fails before it starts and says when the limit resets.",
   ];
 }

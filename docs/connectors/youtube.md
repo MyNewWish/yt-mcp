@@ -46,7 +46,7 @@ https://<your-yt-mcp>/oauth/youtube/callback
 - One video.
 - 100 uploads a day for your app.
 - 10,000 API quota units a day for your app.
-- yt-mcp waits rather than go over, and tells you why.
+- A post that would go over fails before it starts and says when the limit resets.
 
 ## Good to know
 
