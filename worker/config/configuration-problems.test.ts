@@ -8,16 +8,12 @@ import type { Bootstrap, ConfigurationProblem, SetupState } from "../../shared/a
 import { encryptJson } from "../crypto";
 import type { Env } from "../env";
 import worker from "../index";
-import { createSignedInCaller } from "../testing/api-client";
+import { createDashboardCaller, ORIGIN } from "../testing/api-client";
 import { createFakeContext, createFakeEnv, type FakeEnv } from "../testing/fake-env";
-import { createFakeNetwork, type FakeNetwork } from "../testing/fake-network";
-import { ORIGIN, withGitHubSignIn } from "../testing/sign-in";
-
-let network: FakeNetwork;
+import { createFakeNetwork } from "../testing/fake-network";
 
 beforeEach(() => {
-  network = createFakeNetwork();
-  vi.stubGlobal("fetch", network.fetch);
+  vi.stubGlobal("fetch", createFakeNetwork().fetch);
   vi.spyOn(console, "error").mockImplementation(() => {});
   vi.spyOn(console, "warn").mockImplementation(() => {});
 });
@@ -26,9 +22,9 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-/** A working instance: GitHub sign-in, an allowlist and a strong key. */
+/** A working instance: every binding, a strong ENCRYPTION_KEY and a strong MCP_KEY. */
 function createWorkingEnv(): FakeEnv {
-  return withGitHubSignIn(createFakeEnv());
+  return createFakeEnv();
 }
 
 async function readSetup(env: Env): Promise<SetupState> {
@@ -37,7 +33,7 @@ async function readSetup(env: Env): Promise<SetupState> {
 }
 
 async function readBootstrapProblems(env: Env): Promise<ConfigurationProblem[]> {
-  const call = await createSignedInCaller(env, network);
+  const call = createDashboardCaller(env);
   return (await call<Bootstrap>("GET", "/api/bootstrap")).body.configurationProblems;
 }
 
@@ -60,44 +56,11 @@ interface BadValueRow {
 }
 
 const BAD_VALUES: BadValueRow[] = [
-  { name: "an empty allowlist", change: (env) => (env.ALLOWED_EMAILS = ""), variable: "ALLOWED_EMAILS", severity: "blocking", value: null },
-  {
-    name: "an allowlist separated by semicolons",
-    change: (env) => (env.ALLOWED_EMAILS = "owner@example.com;friend@example.com"),
-    variable: "ALLOWED_EMAILS",
-    severity: "blocking",
-    value: "friend@example.com",
-  },
-  {
-    name: "an allowlist separated by new lines",
-    change: (env) => (env.ALLOWED_EMAILS = "owner@example.com\nfriend@example.com"),
-    variable: "ALLOWED_EMAILS",
-    severity: "blocking",
-    value: "friend@example.com",
-  },
-  {
-    name: "an allowlist entry that isn't an email address",
-    change: (env) => (env.ALLOWED_EMAILS = "owner@example.com, friend-at-example"),
-    variable: "ALLOWED_EMAILS",
-    severity: "blocking",
-    value: "friend-at-example",
-  },
   { name: "a missing key", change: (env) => (env.ENCRYPTION_KEY = ""), variable: "ENCRYPTION_KEY", severity: "blocking", value: null },
   { name: "a short key on a fresh instance", change: (env) => (env.ENCRYPTION_KEY = "password"), variable: "ENCRYPTION_KEY", severity: "blocking", value: "password" },
-  { name: "a GitHub id without its secret", change: (env) => delete env.AUTH_GITHUB_SECRET, variable: "AUTH_GITHUB_SECRET", severity: "blocking", value: "gh-client" },
-  { name: "a GitHub secret without its id", change: (env) => delete env.AUTH_GITHUB_ID, variable: "AUTH_GITHUB_ID", severity: "blocking", value: "gh-secret" },
-  { name: "a Google id without its secret", change: (env) => Object.assign(env, { AUTH_GOOGLE_ID: "google-client" }), variable: "AUTH_GOOGLE_SECRET", severity: "warning", value: "google-client" },
-  {
-    name: "no sign-in app at all",
-    change: (env) => {
-      delete env.AUTH_GITHUB_ID;
-      delete env.AUTH_GITHUB_SECRET;
-    },
-    variable: "AUTH_GITHUB_* or AUTH_GOOGLE_*",
-    severity: "blocking",
-    value: null,
-  },
-  ...(["DB", "MEDIA", "OAUTH_KV", "DELIVERY", "ACCOUNT", "MAINTENANCE", "ASSETS"] as const).map(
+  { name: "a missing MCP_KEY", change: (env) => (env.MCP_KEY = ""), variable: "MCP_KEY", severity: "blocking", value: null },
+  { name: "a short MCP_KEY", change: (env) => (env.MCP_KEY = "short-mcp-key"), variable: "MCP_KEY", severity: "blocking", value: "short-mcp-key" },
+  ...(["DB", "MEDIA", "DELIVERY", "ACCOUNT", "MAINTENANCE", "ASSETS"] as const).map(
     (binding): BadValueRow => ({
       name: `a missing ${binding} binding`,
       change: (env) => delete (env as Partial<Env>)[binding],
@@ -122,21 +85,10 @@ describe("each bad value", () => {
     if (value) expect(`${problem?.message} ${problem?.fix}`).not.toContain(value);
   });
 
-  it("keeps sign-in off while a blocking problem remains", async () => {
-    const env = createWorkingEnv();
-    env.ALLOWED_EMAILS = "owner@example.com;friend@example.com";
-
-    const setup = await readSetup(env);
-    const start = await worker.fetch(new Request(`${ORIGIN}/auth/github/start`), env, createFakeContext());
-
-    expect(setup.isSignInConfigured).toBe(false);
-    expect(start.headers.get("location")).toBe("/");
-  });
-
   it("reports nothing for a working instance", async () => {
     const env = createWorkingEnv();
 
-    expect(await readSetup(env)).toMatchObject({ isSignInConfigured: true, configurationProblems: [] });
+    expect(await readSetup(env)).toMatchObject({ isReady: true, configurationProblems: [] });
     expect(await readBootstrapProblems(env)).toEqual([]);
   });
 });
@@ -148,25 +100,18 @@ describe("a weak ENCRYPTION_KEY", () => {
 
     const setup = await readSetup(env);
 
-    expect(setup.isSignInConfigured).toBe(false);
+    expect(setup.isReady).toBe(false);
     expect(setup.configurationProblems).toEqual([expect.objectContaining({ variable: "ENCRYPTION_KEY", severity: "blocking" })]);
   });
 
-  it("lets a fresh deploy start with no ALLOWED_EMAILS or ENCRYPTION_KEY: locked, with both named and a key offered", async () => {
+  it("lets a fresh start run with no ENCRYPTION_KEY or MCP_KEY: not ready, with both named and both keys offered", async () => {
     const env = createFakeEnv();
-    Object.assign(env, { ALLOWED_EMAILS: undefined, ENCRYPTION_KEY: undefined });
+    Object.assign(env, { ENCRYPTION_KEY: undefined, MCP_KEY: undefined });
 
     const setup = await readSetup(env);
-    const session = await worker.fetch(new Request(`${ORIGIN}/api/session`), env, createFakeContext());
-    const signIn = await worker.fetch(new Request(`${ORIGIN}/auth/github/start`, { redirect: "manual" }), env, createFakeContext());
 
-    expect(setup.isSignInConfigured).toBe(false);
-    expect(setup.needsEncryptionKey).toBe(true);
-    expect(setup.configurationProblems.map((problem) => problem.code)).toEqual(
-      expect.arrayContaining(["allowlist_missing", "encryption_key_missing", "sign_in_app_missing"]),
-    );
-    expect(await session.json()).toMatchObject({ isSignedIn: false });
-    expect(signIn.headers.get("location")).toBe("/");
+    expect(setup).toMatchObject({ isReady: false, needsEncryptionKey: true, needsMcpKey: true });
+    expect(setup.configurationProblems.map((problem) => problem.code)).toEqual(expect.arrayContaining(["encryption_key_missing", "mcp_key_missing"]));
   });
 
   it("asks the setup page to offer a new key when the key is missing or weak on a fresh instance", async () => {
@@ -188,14 +133,51 @@ describe("a weak ENCRYPTION_KEY", () => {
     const setup = await readSetup(env);
     const problems = await readBootstrapProblems(env);
 
-    expect(setup.isSignInConfigured).toBe(true);
+    expect(setup.isReady).toBe(true);
     expect(problems).toEqual([expect.objectContaining({ variable: "ENCRYPTION_KEY", severity: "warning" })]);
     expect(problems[0]?.fix).toMatch(/reconnect/i);
   });
 });
 
+describe("MCP_KEY", () => {
+  it.each([
+    ["missing", "", "mcp_key_missing"],
+    ["shorter than 32 characters", "short-mcp-key", "mcp_key_weak"],
+  ])("when %s, is blocking and asks the setup page for a key, without repeating it", async (_, key, code) => {
+    const env = createWorkingEnv();
+    env.MCP_KEY = key;
+
+    const setup = await readSetup(env);
+
+    expect(setup).toMatchObject({ isReady: false, needsMcpKey: true, needsEncryptionKey: false });
+    expect(setup.configurationProblems).toEqual([expect.objectContaining({ code, variable: "MCP_KEY", severity: "blocking" })]);
+    if (key) expect(JSON.stringify(setup)).not.toContain(key);
+  });
+
+  it("asks for no key when it's strong", async () => {
+    expect((await readSetup(createWorkingEnv())).needsMcpKey).toBe(false);
+  });
+});
+
+describe("while a blocking problem remains", () => {
+  it("refuses the dashboard API and MCP, but still answers the setup state", async () => {
+    const env = createWorkingEnv();
+    delete (env as Partial<FakeEnv>).ENCRYPTION_KEY;
+    const call = createDashboardCaller(env);
+
+    const bootstrap = await call<{ error: { code: string } }>("GET", "/api/bootstrap");
+    const mcp = await worker.fetch(new Request(`${ORIGIN}/mcp`, { method: "POST", headers: { authorization: `Bearer ${env.MCP_KEY}` } }), env, createFakeContext());
+    const setup = await readSetup(env);
+
+    expect(bootstrap.status).toBe(503);
+    expect(bootstrap.body.error.code).toBe("not_configured");
+    expect(mcp.status).toBe(503);
+    expect(setup.isReady).toBe(false);
+  });
+});
+
 describe("privacy", () => {
-  it("shows warnings to signed-in users only, never on the public setup response", async () => {
+  it("shows warnings in the bootstrap only, never on the setup response", async () => {
     const env = createWorkingEnv();
     env.ENCRYPTION_KEY = "short-key";
     await seedAccountFromOlderVersion(env);

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 MyNewWish LLC <https://mynewwish.com>
 
-/** The dashboard banner listing configuration warnings, for signed-in users only. */
+/** The dashboard banner listing configuration warnings. */
 import { useState } from "react";
 import type { ConfigurationProblem } from "../../shared/api";
 import { SOURCE_REPO_URL } from "./footer";

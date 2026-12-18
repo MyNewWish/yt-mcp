@@ -128,7 +128,7 @@ async function attemptStep(env: Env, delivery: DeliveryRow, stepNumber: number, 
   const mediaRows = await listMediaRows(env.DB, mediaIds);
   if (mediaRows.length !== mediaIds.length) return fail("One of the post's files is missing from yt-mcp. Duplicate the post and attach the files again.");
   if (mediaRows.some((m) => m.deleted_at !== null)) return fail("The post's media was deleted, so it can't be posted again. Duplicate the post and attach the files again.");
-  // Networks that fetch media themselves need a public address: the one recorded from signed-in visits.
+  // Networks that fetch media themselves need a public address: the one recorded from dashboard visits.
   const media = await createMediaHandles(env, mediaRows, (await readSetting(env.DB, "instance_url")) ?? "");
   const options = (JSON.parse(post.options_by_provider) as Record<string, JsonObject>)[connector.id] ?? {};
   // Files options point at (YouTube's thumbnail), by option key.

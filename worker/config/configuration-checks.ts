@@ -6,24 +6,20 @@
  * check turns the Env into configuration problems; a message names the variable and never its value.
  */
 import {
-  CLOUDFLARE_SECRETS_PATH,
   MIN_ENCRYPTION_KEY_LENGTH,
-  SIGN_IN_APPS,
   type ConfigurationProblem,
   type ConfigurationProblemCode,
 } from "../../shared/api";
 import { findEncryptedSample } from "../accounts/encrypted-sample";
 import type { Env } from "../env";
 import { checkKeyMatch } from "./key-check";
+import { createErrorResponse } from "../http/errors";
 
 /** Bindings the Worker can't run without, as named in wrangler.jsonc. */
-const REQUIRED_BINDINGS = ["DB", "MEDIA", "OAUTH_KV", "DELIVERY", "ACCOUNT", "MAINTENANCE", "ASSETS"] as const;
+const REQUIRED_BINDINGS = ["DB", "MEDIA", "DELIVERY", "ACCOUNT", "MAINTENANCE", "ASSETS"] as const;
 
-/** Where secrets are set in the Cloudflare dashboard, as the start of a fix. */
-const SECRETS_PAGE = `In the Cloudflare dashboard, open ${CLOUDFLARE_SECRETS_PATH}`;
-
-/** Deliberately loose: something@something.something. */
-const EMAIL_PATTERN = /^[^\s@,;]+@[^\s@,;]+\.[^\s@,;]+$/;
+/** Where secrets are set, as the start of a fix. */
+const SECRETS_PAGE = "Open `.dev.vars` (or the container's environment)";
 
 /** One check: the problems it finds, if any. */
 type ConfigurationCheck = (env: Env) => ConfigurationProblem[] | Promise<ConfigurationProblem[]>;
@@ -34,35 +30,6 @@ type ProblemBuilder = (code: ConfigurationProblemCode, variable: string, message
 const buildBlockingProblem: ProblemBuilder = (code, variable, message, fix) => ({ code, variable, severity: "blocking", message, fix });
 
 const buildWarning: ProblemBuilder = (code, variable, message, fix) => ({ code, variable, severity: "warning", message, fix });
-
-/** Problems with a comma-separated email list: wrong separators, or entries that aren't addresses (named by position). */
-function checkEmailList(variable: string, text: string, buildProblem: ProblemBuilder): ConfigurationProblem[] {
-  if (/[;\n\r]/.test(text)) {
-    return [
-      buildProblem("email_list_invalid", variable, `${variable} is separated by semicolons or new lines, so it reads as one address.`, `${SECRETS_PAGE} and separate the addresses in ${variable} with commas.`),
-    ];
-  }
-  const entries = text.split(",").map((entry) => entry.trim());
-  return entries.flatMap((entry, index) =>
-    entry && !EMAIL_PATTERN.test(entry)
-      ? [buildProblem("email_list_invalid", variable, `Entry ${index + 1} of ${variable} isn't an email address.`, `${SECRETS_PAGE} and correct entry ${index + 1} of ${variable}.`)]
-      : [],
-  );
-}
-
-const checkAllowlist: ConfigurationCheck = (env) => {
-  if (!env.ALLOWED_EMAILS?.trim()) {
-    return [
-      buildBlockingProblem(
-        "allowlist_missing",
-        "ALLOWED_EMAILS",
-        "ALLOWED_EMAILS isn't set, so nobody can sign in.",
-        `${SECRETS_PAGE} and add ALLOWED_EMAILS: the addresses that may sign in, separated by commas.`,
-      ),
-    ];
-  }
-  return checkEmailList("ALLOWED_EMAILS", env.ALLOWED_EMAILS, buildBlockingProblem);
-};
 
 const checkEncryptionKey: ConfigurationCheck = async (env) => {
   const makeKey = "Make one with `npm run generate-key` or use the key offered on the setup page";
@@ -91,40 +58,22 @@ const checkEncryptionKey: ConfigurationCheck = async (env) => {
   ];
 };
 
-const checkSignInApps: ConfigurationCheck = (env) => {
-  const apps = Object.values(SIGN_IN_APPS);
-  const isSet = (name: (typeof apps)[number]["idVariable" | "secretVariable"]) => Boolean(env[name]);
-  const hasCompleteApp = apps.some((app) => isSet(app.idVariable) && isSet(app.secretVariable));
-  const halfSetApps = apps.filter((app) => isSet(app.idVariable) !== isSet(app.secretVariable));
-  if (!hasCompleteApp && halfSetApps.length === 0) {
-    return [
-      buildBlockingProblem(
-        "sign_in_app_missing",
-        "AUTH_GITHUB_* or AUTH_GOOGLE_*",
-        "No sign-in app is set, so nobody can sign in.",
-        `Create a GitHub or Google sign-in app as shown on the setup page, then ${SECRETS_PAGE} and add AUTH_GITHUB_ID and AUTH_GITHUB_SECRET, or AUTH_GOOGLE_ID and AUTH_GOOGLE_SECRET.`,
-      ),
-    ];
+const checkMcpKey: ConfigurationCheck = (env) => {
+  const makeKey = "Make one with `npm run generate-key` or use the key offered on the setup page";
+  if (!env.MCP_KEY) {
+    return [buildBlockingProblem("mcp_key_missing", "MCP_KEY", "MCP_KEY isn't set. AI clients send it to use the MCP endpoint.", `${makeKey}, then ${SECRETS_PAGE} and add it as MCP_KEY.`)];
   }
-  const buildProblem = hasCompleteApp ? buildWarning : buildBlockingProblem;
-  return halfSetApps.map((app) => {
-    const [present, missing] = isSet(app.idVariable) ? [app.idVariable, app.secretVariable] : [app.secretVariable, app.idVariable];
-    return buildProblem(
-      "sign_in_app_incomplete",
-      missing,
-      `${present} is set but ${missing} isn't, so the ${app.name} sign-in button is hidden.`,
-      `${SECRETS_PAGE} and add ${missing} from your ${app.name} sign-in app, or remove ${present}.`,
-    );
-  });
+  if (env.MCP_KEY.length >= MIN_ENCRYPTION_KEY_LENGTH) return [];
+  return [buildBlockingProblem("mcp_key_weak", "MCP_KEY", `MCP_KEY is shorter than ${MIN_ENCRYPTION_KEY_LENGTH} characters, so it's easy to guess.`, `${makeKey}, then ${SECRETS_PAGE} and replace MCP_KEY.`)];
 };
 
 const checkBindings: ConfigurationCheck = (env) =>
   REQUIRED_BINDINGS.filter((name) => !env[name]).map((name) =>
-    buildBlockingProblem("binding_missing", name, `The ${name} binding is missing, so yt-mcp can't run.`, `Restore the ${name} binding in wrangler.jsonc as in the repository's copy, and deploy again.`),
+    buildBlockingProblem("binding_missing", name, `The ${name} binding is missing, so yt-mcp can't run.`, `Restore the ${name} binding in wrangler.jsonc as in the repository's copy, and start yt-mcp again.`),
   );
 
 /** Every check, in the order problems are listed. Add a check here for each new variable or binding. */
-const CONFIGURATION_CHECKS: ConfigurationCheck[] = [checkBindings, checkAllowlist, checkEncryptionKey, checkKeyMatch, checkSignInApps];
+const CONFIGURATION_CHECKS: ConfigurationCheck[] = [checkBindings, checkEncryptionKey, checkKeyMatch, checkMcpKey];
 
 /** Every configuration problem with this Env. */
 export async function checkConfiguration(env: Env): Promise<ConfigurationProblem[]> {
@@ -150,4 +99,16 @@ export async function readConfigurationProblems(env: Env): Promise<Configuration
   const problems = await checkConfiguration(env);
   logConfigurationProblems(problems);
   return problems;
+}
+
+/**
+ * Refuses a request while a blocking problem remains: without sign-in, the setup page is the only thing
+ * yt-mcp shows until its configuration works. The setup state itself always answers.
+ */
+export async function refuseUntilConfigured(env: Env): Promise<Response | null> {
+  const blocking = (await readConfigurationProblems(env)).filter((problem) => problem.severity === "blocking");
+  if (blocking.length === 0) return null;
+  const mismatch = blocking.find((problem) => problem.code === "key_mismatch");
+  if (mismatch) return createErrorResponse("key_mismatch", `${mismatch.message} ${mismatch.fix}`);
+  return createErrorResponse("not_configured", `yt-mcp isn't set up yet: ${blocking.map((problem) => problem.variable).join(", ")}. Open the dashboard to see what to fix.`);
 }

@@ -2,10 +2,9 @@
 // Copyright (c) 2026 MyNewWish LLC <https://mynewwish.com>
 
 /**
- * The Worker's bindings and deploy-time configuration. Secrets live in Cloudflare only: never in the
- * repo or the database, and never changeable from inside the app.
+ * The Worker's bindings and configuration. Secrets come from `.dev.vars` (or the container's
+ * environment): never from the repo or the database, and never changeable from inside the app.
  */
-import type { OAuthHelpers } from "@cloudflare/workers-oauth-provider";
 import type { AccountObject } from "./scheduler/account-object";
 import type { DeliveryObject } from "./scheduler/delivery-object";
 import type { MaintenanceObject } from "./maintenance/maintenance-object";
@@ -14,8 +13,6 @@ export interface Env {
   DB: D1Database;
   /** Uploaded media and thumbnails. */
   MEDIA: R2Bucket;
-  /** workers-oauth-provider storage for MCP clients, grants and tokens. Nothing else writes here (Free: 1,000 writes/day). */
-  OAUTH_KV: KVNamespace;
   /** One object per Delivery; its alarm is the schedule. */
   DELIVERY: DurableObjectNamespace<DeliveryObject>;
   /** One object per Account; serialises token refreshes (rotating refresh tokens work only once). */
@@ -23,16 +20,9 @@ export interface Env {
   /** One object; its alarm runs upkeep every 15 minutes. */
   MAINTENANCE: DurableObjectNamespace<MaintenanceObject>;
   ASSETS: Fetcher;
-  /** Set by workers-oauth-provider on requests it hands to the app: the MCP authorisation helpers. */
-  OAUTH_PROVIDER?: OAuthHelpers;
 
-  /** Comma-separated sign-in allowlist, compared case-insensitively. */
-  ALLOWED_EMAILS: string;
   /** Encrypts tokens and Connector App secrets; signs media and upload URLs. Never replaced by setup. */
   ENCRYPTION_KEY: string;
-  /** Sign-in apps. At least one pair must be set before anyone can sign in. */
-  AUTH_GITHUB_ID?: string;
-  AUTH_GITHUB_SECRET?: string;
-  AUTH_GOOGLE_ID?: string;
-  AUTH_GOOGLE_SECRET?: string;
+  /** The MCP endpoint's bearer key; at least 32 characters. */
+  MCP_KEY: string;
 }

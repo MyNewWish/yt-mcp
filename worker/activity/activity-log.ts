@@ -2,8 +2,8 @@
 // Copyright (c) 2026 MyNewWish LLC <https://mynewwish.com>
 
 /**
- * The Activity log in D1: recording what a person or their AI client did, and listing a person's own
- * entries. Nothing else writes to the activity table.
+ * The Activity log in D1: recording what the dashboard or an AI client did, and listing it. Nothing
+ * else writes to the activity table.
  */
 import type { MiddlewareHandler } from "hono";
 import type { ActivityAction, ActivityEntry, ActivityOutcome, ActivitySource, ActivityTarget, ActivityTargetKind, ActivityVia, Page } from "../../shared/api";
@@ -18,10 +18,7 @@ const PAGE_SIZE = 50;
 const MAX_USER_AGENT_LENGTH = 200;
 
 /** Who did an action and how it arrived: the same for every entry one request writes. */
-export interface Actor extends ActivitySource {
-  /** Lowercased. */
-  email: string;
-}
+export type Actor = ActivitySource;
 
 /** What an action did, for record. */
 export interface ActivityInput {
@@ -39,7 +36,6 @@ export interface ActivityInput {
 interface ActivityRow {
   id: number;
   at: number;
-  email: string;
   via: ActivityVia;
   client_id: string | null;
   client_name: string | null;
@@ -58,13 +54,12 @@ interface ActivityRow {
 }
 
 /**
- * The actor for a request that came from a browser or an AI client: the IP, country and user agent come
- * from Cloudflare's request headers. For MCP, pass the OAuth client.
+ * The actor for a request that came from the dashboard or an AI client: the IP, country and user agent
+ * come from the request's headers. For MCP, pass the client.
  */
-export function buildActor(request: Request, email: string, client: { clientId: string; clientName: string | null } | null = null): Actor {
+export function buildActor(request: Request, client: { clientId: string; clientName: string | null } | null = null): Actor {
   const cf = (request as { cf?: { country?: unknown } }).cf;
   return {
-    email: email.trim().toLowerCase(),
     via: client ? "mcp" : "dashboard",
     clientId: client?.clientId ?? null,
     clientName: client?.clientName ?? null,
@@ -74,10 +69,10 @@ export function buildActor(request: Request, email: string, client: { clientId: 
   };
 }
 
-/** Middleware for signed-in routes, after requireSession: sets `actor` from the session's email. */
+/** Middleware for dashboard routes: sets `actor` to the dashboard. */
 export function attachActor(): MiddlewareHandler<AppEnv> {
   return async (c, next) => {
-    c.set("actor", buildActor(c.req.raw, c.get("email")));
+    c.set("actor", buildActor(c.req.raw));
     await next();
   };
 }
@@ -95,7 +90,7 @@ export async function recordActivity(db: D1Database, actor: Actor, input: Activi
       )
       .bind(
         now,
-        actor.email,
+        "",
         actor.via,
         actor.clientId,
         actor.clientName,
@@ -142,8 +137,8 @@ function toActivityEntry(row: ActivityRow): ActivityEntry {
   };
 }
 
-/** One email's own entries, newest first, a page at a time; the cursor is opaque to callers. */
-export async function listActivity(db: D1Database, email: string, cursor: string | undefined): Promise<Page<ActivityEntry>> {
+/** Every entry, newest first, a page at a time; the cursor is opaque to callers. */
+export async function listActivity(db: D1Database, cursor: string | undefined): Promise<Page<ActivityEntry>> {
   const beforeId = cursor ? Number(cursor) : Number.MAX_SAFE_INTEGER;
   const { results } = await db
     .prepare(
@@ -152,9 +147,9 @@ export async function listActivity(db: D1Database, email: string, cursor: string
          WHEN target_kind = 'post' THEN NOT EXISTS (SELECT 1 FROM posts WHERE posts.id = activity.target_id)
          WHEN target_kind = 'account' THEN NOT EXISTS (SELECT 1 FROM accounts WHERE accounts.id = activity.target_id)
          ELSE 0 END AS is_target_deleted
-       FROM activity WHERE email = ? AND id < ? ORDER BY id DESC LIMIT ?`,
+       FROM activity WHERE id < ? ORDER BY id DESC LIMIT ?`,
     )
-    .bind(email.toLowerCase(), Number.isFinite(beforeId) ? beforeId : Number.MAX_SAFE_INTEGER, PAGE_SIZE + 1)
+    .bind(Number.isFinite(beforeId) ? beforeId : Number.MAX_SAFE_INTEGER, PAGE_SIZE + 1)
     .all<ActivityRow>();
   const rows = results.slice(0, PAGE_SIZE);
   return { items: rows.map(toActivityEntry), nextCursor: results.length > PAGE_SIZE ? String(rows.at(-1)!.id) : null };

@@ -1,19 +1,20 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 MyNewWish LLC <https://mynewwish.com>
 
-// The remote MCP server through the Worker (seam 1): an MCP client registers, the owner approves it
-// in the dashboard, and the client schedules posts with the tools until it is revoked.
+// The MCP server through the Worker (seam 1): a client holding MCP_KEY schedules posts with the tools,
+// and its Activity entries name it by its User-Agent.
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { AccountSummary, ActivityEntry, McpClient, Page, PostDetail } from "../../shared/api";
-import { createPkceChallenge, createRandomToken } from "../crypto";
+import type { AccountSummary, ActivityEntry, Page, PostDetail } from "../../shared/api";
 import worker from "../index";
-import { createFakeContext } from "../testing/fake-env";
+import { ORIGIN } from "../testing/api-client";
+import { createFakeContext, TEST_MCP_KEY } from "../testing/fake-env";
 import { YOUTUBE_START_UPLOAD } from "../testing/fake-youtube";
 import { createPostingHarness, type PostingHarness } from "../testing/posting-harness";
-import { ORIGIN, signIn } from "../testing/sign-in";
 
-const REDIRECT_URI = "http://127.0.0.1:33418/callback";
+/** The User-Agent the test client sends, and the client name Activity takes from it. */
+const USER_AGENT = "claude-code/2.1.0 (cli)";
+const CLIENT_NAME = "claude-code/2.1.0";
 
 let world: PostingHarness;
 let channels: AccountSummary[];
@@ -32,60 +33,16 @@ async function uploadVideoId(): Promise<string> {
 }
 afterEach(() => vi.unstubAllGlobals());
 
-/** A request to the Worker as a browser or client would send it. */
-function send(path: string, init: RequestInit = {}): Promise<Response> {
+/** A request to the Worker as a client would send it. */
+async function send(path: string, init: RequestInit = {}): Promise<Response> {
   return worker.fetch(new Request(`${ORIGIN}${path}`, init), world.env, createFakeContext());
 }
 
-function readCookies(response: Response): string {
-  return response.headers.getSetCookie().map((cookie) => cookie.split(";")[0]).join("; ");
-}
-
-/** Registers a client, has the owner approve it in the dashboard, and returns its tokens. */
-async function authorizeClient(name = "Claude"): Promise<{ accessToken: string; refreshToken: string; clientId: string }> {
-  const registration = await send("/oauth/register", {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({ client_name: name, redirect_uris: [REDIRECT_URI], token_endpoint_auth_method: "none", grant_types: ["authorization_code", "refresh_token"] }),
-  });
-  const { client_id: clientId } = (await registration.json()) as { client_id: string };
-  const verifier = createRandomToken();
-  const query = new URLSearchParams({
-    response_type: "code",
-    client_id: clientId,
-    redirect_uri: REDIRECT_URI,
-    code_challenge: await createPkceChallenge(verifier),
-    code_challenge_method: "S256",
-    state: "st4te",
-    resource: `${ORIGIN}/mcp`,
-  });
-  const authorize = await send(`/authorize?${query}`);
-  const page = new URL(authorize.headers.get("location")!, ORIGIN);
-  const { cookie } = await signIn(world.env, world.network, { provider: "github", email: "owner@example.com" });
-  const consent = await send("/api/mcp-consent", {
-    method: "POST",
-    headers: { "content-type": "application/json", origin: ORIGIN, cookie: `${cookie}; ${readCookies(authorize)}` },
-    body: JSON.stringify({ handle: page.searchParams.get("handle"), decision: "approve" }),
-  });
-  const { redirectTo } = (await consent.json()) as { redirectTo: string };
-  const back = new URL(redirectTo);
-  const token = await send("/oauth/token", {
-    method: "POST",
-    headers: { "content-type": "application/x-www-form-urlencoded" },
-    body: new URLSearchParams({ grant_type: "authorization_code", code: back.searchParams.get("code")!, redirect_uri: REDIRECT_URI, client_id: clientId, code_verifier: verifier, resource: `${ORIGIN}/mcp` }),
-  });
-  const tokens = (await token.json()) as { access_token: string; refresh_token: string };
-  expect(back.searchParams.get("state")).toBe("st4te");
-  // The code travels in a URL: it mustn't carry the owner's email.
-  expect(redirectTo).not.toContain("example.com");
-  return { accessToken: tokens.access_token, refreshToken: tokens.refresh_token, clientId };
-}
-
-/** An MCP client using the token, talking to the Worker in-process. */
-async function connectMcp(accessToken: string): Promise<Client> {
+/** An MCP client sending MCP_KEY and this User-Agent, talking to the Worker in-process. */
+async function connectMcp(userAgent = USER_AGENT): Promise<Client> {
   const transport = new StreamableHTTPClientTransport(new URL(`${ORIGIN}/mcp`), {
-    fetch: (input, init) => worker.fetch(new Request(input, init), world.env, createFakeContext()),
-    requestInit: { headers: { authorization: `Bearer ${accessToken}` } },
+    fetch: async (input, init) => worker.fetch(new Request(input, init), world.env, createFakeContext()),
+    requestInit: { headers: { authorization: `Bearer ${TEST_MCP_KEY}`, "user-agent": userAgent } },
   });
   const client = new Client({ name: "test-agent", version: "1.0.0" });
   await client.connect(transport);
@@ -98,61 +55,43 @@ async function callTool<T>(client: Client, name: string, args: Record<string, un
   return { isError: result.isError === true, value: result.isError ? text : (JSON.parse(text) as T) };
 }
 
-describe("authorising a client", () => {
-  it("tells an unauthorised client where to sign in", async () => {
-    const response = await send("/mcp", { method: "POST", headers: { "content-type": "application/json" }, body: "{}" });
-    const metadata = (await (await send("/.well-known/oauth-protected-resource/mcp")).json()) as { authorization_servers: string[] };
-    const server = (await (await send("/.well-known/oauth-authorization-server")).json()) as Record<string, unknown>;
+/** One JSON-RPC request to /mcp with this Authorization header (none when null). */
+function postMcp(authorization: string | null, body: unknown): Promise<Response> {
+  return send("/mcp", {
+    method: "POST",
+    headers: { "content-type": "application/json", accept: "application/json, text/event-stream", ...(authorization === null ? {} : { authorization }) },
+    body: JSON.stringify(body),
+  });
+}
+
+describe("the MCP key", () => {
+  const DELETE_CALL = { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "delete_post", arguments: { postId: "post_gone" } } };
+
+  it.each([
+    ["no key", null],
+    ["a wrong key", "Bearer not-the-key"],
+    ["a key that isn't Bearer", `Basic ${TEST_MCP_KEY}`],
+  ])("refuses %s and runs no tool", async (_case, authorization) => {
+    const response = await postMcp(authorization, DELETE_CALL);
+    const { body } = await world.call<Page<ActivityEntry>>("GET", "/api/activity");
 
     expect(response.status).toBe(401);
-    expect(response.headers.get("www-authenticate")).toContain(`${ORIGIN}/.well-known/oauth-protected-resource/mcp`);
-    expect(metadata.authorization_servers).toEqual([ORIGIN]);
-    expect(server).toMatchObject({ authorization_endpoint: `${ORIGIN}/authorize`, registration_endpoint: `${ORIGIN}/oauth/register`, code_challenge_methods_supported: ["S256"] });
+    expect(((await response.json()) as { error: { code: string } }).error.code).toBe("unauthenticated");
+    expect(body.items.filter((e) => e.via === "mcp")).toEqual([]);
   });
 
-  it("sends the browser to the dashboard's approval page with what the page must show", async () => {
-    const registration = await send("/oauth/register", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ client_name: "Cursor <b>", redirect_uris: [REDIRECT_URI], token_endpoint_auth_method: "none" }),
-    });
-    const { client_id } = (await registration.json()) as { client_id: string };
-    const query = new URLSearchParams({ response_type: "code", client_id, redirect_uri: REDIRECT_URI, code_challenge: "x".repeat(43), code_challenge_method: "S256", state: "s" });
+  it("lists the tools for a client with the key", async () => {
+    const client = await connectMcp();
 
-    const response = await send(`/authorize?${query}`);
-    const page = new URL(response.headers.get("location")!, ORIGIN);
-    const shown = JSON.parse(Buffer.from(page.searchParams.get("client")!, "base64url").toString());
+    const tools = (await client.listTools()).tools.map((t) => t.name);
 
-    expect(response.status).toBe(302);
-    expect(page.pathname).toBe("/connect-client");
-    expect(shown).toEqual({ clientName: "Cursor <b>", clientDomain: null, redirectHost: "127.0.0.1", isLoopback: true });
-    expect(response.headers.getSetCookie().join()).toContain("__Host-");
-  });
-
-  it("won't approve without the browser that opened the page", async () => {
-    const { cookie } = await signIn(world.env, world.network, { provider: "github", email: "owner@example.com" });
-    const registration = await send("/oauth/register", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ client_name: "X", redirect_uris: [REDIRECT_URI], token_endpoint_auth_method: "none" }) });
-    const { client_id } = (await registration.json()) as { client_id: string };
-    const authorize = await send(`/authorize?${new URLSearchParams({ response_type: "code", client_id, redirect_uri: REDIRECT_URI, code_challenge: "x".repeat(43), code_challenge_method: "S256" })}`);
-    const handle = new URL(authorize.headers.get("location")!, ORIGIN).searchParams.get("handle");
-
-    // Signed in, but without the consent cookie /authorize set.
-    const consent = await send("/api/mcp-consent", { method: "POST", headers: { "content-type": "application/json", origin: ORIGIN, cookie }, body: JSON.stringify({ handle, decision: "approve" }) });
-
-    expect(consent.status).toBe(400);
-  });
-
-  it("needs a signed-in owner to approve", async () => {
-    const consent = await send("/api/mcp-consent", { method: "POST", headers: { "content-type": "application/json", origin: ORIGIN }, body: JSON.stringify({ handle: "h", decision: "approve" }) });
-
-    expect(consent.status).toBe(401);
+    expect(tools).toEqual(expect.arrayContaining(["list_accounts", "create_post", "create_media_upload"]));
   });
 });
 
 describe("the tools", () => {
-  it("lets an approved client schedule a post the dashboard then shows", async () => {
-    const { accessToken } = await authorizeClient();
-    const client = await connectMcp(accessToken);
+  it("lets a client with the key schedule a post the dashboard then shows", async () => {
+    const client = await connectMcp();
 
     const tools = (await client.listTools()).tools.map((t) => t.name);
     const accounts = await callTool<AccountSummary[]>(client, "list_accounts");
@@ -175,7 +114,7 @@ describe("the tools", () => {
   });
 
   it("publishes once for a repeated idempotency key", async () => {
-    const client = await connectMcp((await authorizeClient()).accessToken);
+    const client = await connectMcp();
     const input = { text: "Once only", accountIds: [account.id], mediaIds: [await uploadVideoId()], optionsByConnector: YOUTUBE_OPTIONS, schedule: { kind: "now" }, idempotencyKey: "agent-42" };
 
     const first = await callTool<PostDetail>(client, "create_post", input);
@@ -187,7 +126,7 @@ describe("the tools", () => {
   });
 
   it("explains refusals the agent can fix, and frees the key for the fixed call", async () => {
-    const client = await connectMcp((await authorizeClient()).accessToken);
+    const client = await connectMcp();
 
     const mediaIds = [await uploadVideoId()];
 
@@ -200,7 +139,7 @@ describe("the tools", () => {
 
   it("sends the agent to the dashboard when an account must be reconnected", async () => {
     await world.env.DB.prepare("UPDATE accounts SET status = 'needs_reconnect'").run();
-    const client = await connectMcp((await authorizeClient()).accessToken);
+    const client = await connectMcp();
 
     const result = await callTool(client, "create_post", { text: "Hi", accountIds: [account.id], mediaIds: [await uploadVideoId()], optionsByConnector: YOUTUBE_OPTIONS, schedule: { kind: "now" } });
 
@@ -208,7 +147,7 @@ describe("the tools", () => {
   });
 
   it("uploads media through a single-use URL and posts it", async () => {
-    const client = await connectMcp((await authorizeClient()).accessToken);
+    const client = await connectMcp();
     const bytes = new Uint8Array(2048).fill(1);
 
     const upload = (await callTool<{ mediaId: string; uploadUrl: string; headers: Record<string, string> }>(client, "create_media_upload", { filename: "rye.mp4", contentType: "video/mp4", sizeBytes: bytes.length })).value as {
@@ -229,42 +168,15 @@ describe("the tools", () => {
   });
 });
 
-describe("approved clients", () => {
-  it("are listed in Settings, and refused once revoked", async () => {
-    const { accessToken } = await authorizeClient("Claude");
-    const client = await connectMcp(accessToken);
-    await callTool(client, "list_accounts");
-
-    const listed = (await world.call<McpClient[]>("GET", "/api/mcp-clients")).body;
-    const revoke = await world.call("DELETE", `/api/mcp-clients/${listed[0]!.id}`);
-    const after = await send("/mcp", { method: "POST", headers: { authorization: `Bearer ${accessToken}`, "content-type": "application/json", accept: "application/json, text/event-stream" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }) });
-
-    expect(listed).toEqual([expect.objectContaining({ name: "Claude", authorizedByEmail: "owner@example.com", lastUsedAt: expect.any(Number) })]);
-    expect(revoke.status).toBe(204);
-    expect(after.status).toBe(401);
-    expect((await world.call<McpClient[]>("GET", "/api/mcp-clients")).body).toEqual([]);
-  });
-
-  it("are refused when their owner's email leaves the allowlist", async () => {
-    const { accessToken } = await authorizeClient();
-    world.env.ALLOWED_EMAILS = "someone-else@example.com";
-
-    const response = await send("/mcp", { method: "POST", headers: { authorization: `Bearer ${accessToken}`, "content-type": "application/json", accept: "application/json, text/event-stream" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }) });
-
-    expect(response.status).toBe(403);
-  });
-});
-
 describe("Activity", () => {
-  /** The owner's entries that came through MCP, oldest first. */
+  /** The entries that came through MCP, oldest first. */
   async function readMcpActivity(): Promise<ActivityEntry[]> {
     const { body } = await world.call<Page<ActivityEntry>>("GET", "/api/activity");
     return body.items.filter((e) => e.via === "mcp").reverse();
   }
 
-  it("records a state-changing tool call under the owner's email with the client's name", async () => {
-    const { accessToken, clientId } = await authorizeClient("Claude");
-    const client = await connectMcp(accessToken);
+  it("records a state-changing tool call under the client its User-Agent names", async () => {
+    const client = await connectMcp();
 
     const created = await callTool<PostDetail>(client, "create_post", { text: "Rye", accountIds: [account.id], schedule: { kind: "draft" } });
     const entries = await readMcpActivity();
@@ -273,8 +185,8 @@ describe("Activity", () => {
       expect.objectContaining({
         action: "post_create",
         via: "mcp",
-        clientId,
-        clientName: "Claude",
+        clientId: CLIENT_NAME,
+        clientName: CLIENT_NAME,
         target: { kind: "post", id: (created.value as PostDetail).post.id, label: null },
         detail: { mode: "draft", accountIds: [account.id] },
         outcome: "ok",
@@ -283,7 +195,7 @@ describe("Activity", () => {
   });
 
   it("records a replayed create_post with the same idempotency key once", async () => {
-    const client = await connectMcp((await authorizeClient()).accessToken);
+    const client = await connectMcp();
     const input = { text: "Rye", accountIds: [account.id], schedule: { kind: "draft" }, idempotencyKey: "rye-1" };
 
     const first = await callTool<PostDetail>(client, "create_post", input);
@@ -298,7 +210,7 @@ describe("Activity", () => {
     const { body: failed } = await world.postVideo([account]);
     await world.env.DELIVERY.runAlarms({ until: Date.now() + 60_000 });
     world.network.on(YOUTUBE_START_UPLOAD, world.youtube.routes[YOUTUBE_START_UPLOAD]!);
-    const client = await connectMcp((await authorizeClient()).accessToken);
+    const client = await connectMcp();
 
     await callTool(client, "retry_delivery", { postId: failed.post.id });
 
@@ -306,7 +218,7 @@ describe("Activity", () => {
   });
 
   it("records nothing for read-only tools", async () => {
-    const client = await connectMcp((await authorizeClient()).accessToken);
+    const client = await connectMcp();
 
     await callTool(client, "list_connectors");
     await callTool(client, "list_accounts");
@@ -317,13 +229,13 @@ describe("Activity", () => {
   });
 
   it("records a refused change as failed, with the reason the agent was given", async () => {
-    const client = await connectMcp((await authorizeClient("Cursor")).accessToken);
+    const client = await connectMcp("cursor/1.4 (darwin)");
 
     const refused = await callTool(client, "create_post", { text: "x".repeat(5001), accountIds: [account.id], mediaIds: [await uploadVideoId()], optionsByConnector: YOUTUBE_OPTIONS, schedule: { kind: "now" } });
     const missing = await callTool(client, "delete_post", { postId: "post_gone" });
 
     expect(await readMcpActivity()).toEqual([
-      expect.objectContaining({ action: "post_create", clientName: "Cursor", target: { kind: "post", id: null, label: null }, detail: { mode: "now", accountIds: [account.id] }, outcome: "failed", failure: refused.value }),
+      expect.objectContaining({ action: "post_create", clientId: "cursor/1.4", clientName: "cursor/1.4", target: { kind: "post", id: null, label: null }, detail: { mode: "now", accountIds: [account.id] }, outcome: "failed", failure: refused.value }),
       expect.objectContaining({ action: "post_delete", target: { kind: "post", id: "post_gone", label: null }, outcome: "failed", failure: missing.value }),
     ]);
     expect(refused.value).toContain("5,000");
@@ -331,7 +243,7 @@ describe("Activity", () => {
 
   it("records a change that needs the dashboard as failed, with what the agent was told", async () => {
     await world.env.DB.prepare("UPDATE accounts SET status = 'needs_reconnect'").run();
-    const client = await connectMcp((await authorizeClient()).accessToken);
+    const client = await connectMcp();
 
     const result = await callTool<{ message: string }>(client, "create_post", { text: "Hi", accountIds: [account.id], mediaIds: [await uploadVideoId()], optionsByConnector: YOUTUBE_OPTIONS, schedule: { kind: "now" } });
 
@@ -389,8 +301,7 @@ describe("Activity", () => {
   }
 
   it("records exactly one entry for every tool that isn't read-only", async () => {
-    const { accessToken, clientId } = await authorizeClient("Claude");
-    const client = await connectMcp(accessToken);
+    const client = await connectMcp();
     const stateChanging = (await client.listTools()).tools.filter((t) => t.annotations?.readOnlyHint !== true).map((t) => t.name);
 
     expect(Object.keys(STATE_CHANGING_CALLS).sort()).toEqual(stateChanging.sort());
@@ -399,30 +310,28 @@ describe("Activity", () => {
       const targetId = await STATE_CHANGING_CALLS[name]!.call(client);
       const added = (await readMcpActivity()).slice(before);
 
-      expect(added, name).toEqual([expect.objectContaining({ action: STATE_CHANGING_CALLS[name]!.action, target: expect.objectContaining({ id: targetId }), via: "mcp", clientId, clientName: "Claude" })]);
+      expect(added, name).toEqual([expect.objectContaining({ action: STATE_CHANGING_CALLS[name]!.action, target: expect.objectContaining({ id: targetId }), via: "mcp", clientId: CLIENT_NAME, clientName: CLIENT_NAME })]);
     }
   });
 
   it("attributes an upload through the upload URL to the client that asked for it", async () => {
-    const { accessToken, clientId } = await authorizeClient("Claude");
-    const client = await connectMcp(accessToken);
+    const client = await connectMcp();
 
     const { mediaId, response } = await uploadMedia(client);
 
     expect(response.status).toBe(200);
     expect(await readMcpActivity()).toEqual([
-      expect.objectContaining({ action: "media_upload", via: "mcp", clientId, clientName: "Claude", target: { kind: "media", id: mediaId, label: null }, detail: { type: "image/png", sizeBytes: 2048 }, ip: "198.51.100.4", outcome: "ok" }),
+      expect.objectContaining({ action: "media_upload", via: "mcp", clientId: CLIENT_NAME, clientName: CLIENT_NAME, target: { kind: "media", id: mediaId, label: null }, detail: { type: "image/png", sizeBytes: 2048 }, ip: "198.51.100.4", outcome: "ok" }),
     ]);
   });
 
   it("refuses an upload URL whose client was changed", async () => {
-    const { accessToken, clientId } = await authorizeClient("Claude");
-    const client = await connectMcp(accessToken);
+    const client = await connectMcp();
     const upload = (await callTool<{ uploadUrl: string; headers: Record<string, string> }>(client, "create_media_upload", { filename: "a.png", contentType: "image/png", sizeBytes: 4 })).value as {
       uploadUrl: string;
       headers: Record<string, string>;
     };
-    const url = upload.uploadUrl.replace(encodeURIComponent(clientId), "someone-else");
+    const url = upload.uploadUrl.replace(encodeURIComponent(CLIENT_NAME), "someone-else");
 
     const response = await worker.fetch(new Request(url, { method: "PUT", headers: upload.headers, body: new Uint8Array(4) }), world.env, createFakeContext());
 

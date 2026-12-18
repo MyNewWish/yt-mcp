@@ -3,39 +3,19 @@
 
 /** Settings (design: Settings). */
 import { useState } from "react";
-import { type McpClient } from "../../shared/api";
-import { callApi, readFormError, useApi } from "../api";
-import { formatAgo, formatDay, formatTime } from "../format";
+import { callApi, readFormError } from "../api";
 import { INPUT_CLASS } from "../components/field-input";
-import { buttonClass, Card, Code, Notice, PageTitle, Pill } from "../components/ui";
+import { Card, Code, Notice, PageTitle } from "../components/ui";
 import { formatZoneOffset } from "../../shared/wall-time";
 import { useBootstrap } from "../session";
 
 /** The Settings page. */
 export function SettingsPage() {
-  const { bootstrap } = useBootstrap();
-  const [isSigningOut, setIsSigningOut] = useState(false);
-  const signOut = async () => {
-    setIsSigningOut(true);
-    await callApi("POST /api/session/sign-out").catch(() => null);
-    window.location.assign("/sign-in");
-  };
   return (
     <div className="mx-auto flex w-full max-w-[820px] flex-col gap-5 px-6 pt-8 pb-14">
       <PageTitle title="Settings" />
       <TimeZoneCard />
       <McpClientsCard />
-      <Card>
-        <h2 className="font-display text-lg font-bold">You</h2>
-        <div className="flex flex-wrap items-center gap-3.5">
-          <span className="flex-[1_1_260px] text-sm">
-            Signed in as <b>{bootstrap.user.email}</b>
-          </span>
-          <button type="button" className={buttonClass()} onClick={() => void signOut()} disabled={isSigningOut}>
-            Sign out
-          </button>
-        </div>
-      </Card>
     </div>
   );
 }
@@ -90,57 +70,19 @@ function TimeZoneCard() {
   );
 }
 
-/** AI apps (MCP clients) the user approved, with Revoke. */
+/** How an AI client connects: the endpoint and the key it sends. */
 function McpClientsCard() {
-  const { bootstrap } = useBootstrap();
-  const clients = useApi("GET /api/mcp-clients");
-  const [error, setError] = useState<string | null>(null);
-  const [revokingId, setRevokingId] = useState<string | null>(null);
   const mcpUrl = `${window.location.origin}/mcp`;
-
-  async function revoke(client: McpClient) {
-    setError(null);
-    setRevokingId(client.id);
-    try {
-      await callApi("DELETE /api/mcp-clients/:mcpClientId", { params: { mcpClientId: client.id } });
-      clients.reload();
-    } catch (caught) {
-      setError(readFormError(caught).message);
-    } finally {
-      setRevokingId(null);
-    }
-  }
-
   return (
     <Card>
       <h2 id="mcp" className="font-display text-lg font-bold">
         AI assistants (MCP)
       </h2>
-      <p className="m-0 text-sm">
-        Add <Code>{mcpUrl}</Code> to Claude, Cursor or another MCP client. It asks you to sign in here and approve it.
+      <p className="m-0 text-sm leading-relaxed">
+        Add <Code>{mcpUrl}</Code> to Claude Code, Claude Desktop or another MCP client as a Streamable HTTP server, with the header{" "}
+        <Code>Authorization: Bearer &lt;MCP_KEY&gt;</Code>. From a container, use <Code>host.docker.internal</Code> instead of{" "}
+        <Code>localhost</Code>. Each client shows on the Activity page under its own name.
       </p>
-      {clients.error ? <Notice tone="bad">{clients.error.message}</Notice> : null}
-      {clients.data?.length === 0 ? <p className="text-muted m-0 text-sm">No apps approved yet.</p> : null}
-      {clients.data?.map((client) => (
-        <div key={client.id} className="border-line flex flex-wrap items-center gap-3 border-t pt-3">
-          <span className="flex flex-[1_1_260px] flex-col text-sm">
-            <b>{client.name}</b>
-            <span className="text-muted text-[13px]">
-              Approved {formatDay(client.createdAt, bootstrap.settings.timezone)}
-              {client.lastUsedAt ? ` · last used ${formatAgo(client.lastUsedAt)}` : " · not used yet"}
-              {client.authorizedByEmail !== bootstrap.user.email ? ` · by ${client.authorizedByEmail}` : ""}
-            </span>
-          </span>
-          <button type="button" className={buttonClass()} disabled={revokingId === client.id} onClick={() => void revoke(client)}>
-            Revoke
-          </button>
-        </div>
-      ))}
-      {error ? (
-        <Notice tone="bad" role="alert">
-          {error}
-        </Notice>
-      ) : null}
     </Card>
   );
 }

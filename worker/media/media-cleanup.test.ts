@@ -88,8 +88,6 @@ describe("when some account failed", () => {
     const kept = await world.readPost(detail.post.id);
     vi.setSystemTime(Date.now() + 2 * DAY_MS);
     await runCron();
-    // Sign-ins last 30 days too.
-    await world.signInAgain();
     const gone = await world.readPost(detail.post.id);
 
     expect(kept.post.status).toBe("partial");

@@ -38,9 +38,8 @@ async function connect(name: string, canRenew = true): Promise<AccountSummary> {
   return body.accounts[0]!;
 }
 
-/** Runs the cron, signing in again so the test can look afterwards however far the clock moved. */
+/** Runs the cron. */
 async function runCron(): Promise<void> {
-  await world.signInAgain();
   await runUpkeep(world.env);
 }
 

@@ -10,6 +10,7 @@ import mediaSql from "../migrations/0005_media.sql";
 import retriesSql from "../migrations/0006_retries.sql";
 import budgetsSql from "../migrations/0007_budgets.sql";
 import mcpSql from "../migrations/0008_mcp.sql";
+import { createDashboardCaller, ORIGIN } from "./testing/api-client";
 import { createFakeContext, createFakeEnv, type FakeD1 } from "./testing/fake-env";
 import { runUpkeep } from "./testing/run-upkeep";
 
@@ -20,7 +21,7 @@ async function loadWorker() {
 }
 
 function buildRequest(path: string): Request {
-  return new Request(`https://yt-mcp.example.workers.dev${path}`);
+  return new Request(`${ORIGIN}${path}`);
 }
 
 function readAppliedMigrations(db: FakeD1): string[] {
@@ -96,7 +97,7 @@ describe("the Worker", () => {
     await worker.fetch(buildRequest("/api/setup"), env, createFakeContext());
     env.DB.failNext = /d1_migrations/;
 
-    const response = await worker.fetch(buildRequest("/api/session"), env, createFakeContext());
+    const response = await worker.fetch(buildRequest("/api/bootstrap"), env, createFakeContext());
 
     expect(response.status).toBe(200);
     expect(env.DB.failNext).not.toBeNull();
@@ -107,7 +108,7 @@ describe("the Worker", () => {
     const isolates = [await loadWorker(), await loadWorker(), await loadWorker()];
     const requests = isolates.flatMap((worker) => [
       worker.fetch(buildRequest("/api/setup"), env, createFakeContext()),
-      worker.fetch(buildRequest("/api/session"), env, createFakeContext()),
+      worker.fetch(buildRequest("/api/bootstrap"), env, createFakeContext()),
     ]);
 
     const responses = await Promise.all(requests);
@@ -138,5 +139,36 @@ describe("the Worker", () => {
     await runUpkeep(env);
 
     expect(readAppliedMigrations(env.DB)).toEqual(["0001_initial.sql", "0002_sign_in.sql", "0003_accounts.sql", "0004_posts.sql", "0005_media.sql", "0006_retries.sql", "0007_budgets.sql", "0008_mcp.sql", "0009_activity.sql"]);
+  });
+});
+
+describe("who the Worker answers", () => {
+  it.each(["http://localhost:8787", "http://127.0.0.1:8787", "http://host.docker.internal:8787"])("answers a request addressed to %s", async (origin) => {
+    const worker = await loadWorker();
+
+    const response = await worker.fetch(new Request(`${origin}/api/setup`), createFakeEnv(), createFakeContext());
+
+    expect(response.status).toBe(200);
+  });
+
+  it.each(["https://evil.example/api/bootstrap", "http://attacker.example:8787/api/setup", "http://attacker.example:8787/mcp"])("refuses %s, as it isn't addressed to this machine", async (url) => {
+    const worker = await loadWorker();
+
+    const response = await worker.fetch(new Request(url), createFakeEnv(), createFakeContext());
+
+    expect(response.status).toBe(403);
+    expect(await response.json()).toMatchObject({ error: { code: "forbidden" } });
+  });
+
+  it("refuses a dashboard change from another site, or with an empty Origin, and allows its own", async () => {
+    const call = createDashboardCaller(createFakeEnv());
+
+    const foreign = await call("POST", "/api/connectors/youtube/connect", {}, { origin: "https://evil.example" });
+    const empty = await call("POST", "/api/connectors/youtube/connect", {}, { origin: "" });
+    const own = await call("POST", "/api/connectors/youtube/connect", {});
+
+    expect(foreign.status).toBe(403);
+    expect(empty.status).toBe(403);
+    expect(own.status).not.toBe(403);
   });
 });

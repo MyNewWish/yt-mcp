@@ -1,18 +1,8 @@
-# Copy to .dev.vars for `wrangler dev`, and fill in the values you need.
+# Copy to .dev.vars for `npm run dev` (wrangler dev), and fill in both keys. In Docker, pass them as
+# environment variables instead. Make each with `npm run generate-key`; the setup page offers them too.
 #
-# Every secret is set after the first deploy, in the Cloudflare dashboard (Workers & Pages › yt-mcp ›
-# Settings › Variables and Secrets): your yt-mcp's setup page lists what is missing and offers a
-# generated ENCRYPTION_KEY. The Deploy to Cloudflare button asks for nothing.
-#
-# Required before anyone can sign in:
-# ALLOWED_EMAILS: who may sign in, separated by commas.
-# ENCRYPTION_KEY: at least 32 characters; paste the output of `npm run generate-key`.
-# ALLOWED_EMAILS="you@example.com"
-# ENCRYPTION_KEY="replace with the output of: npm run generate-key"
-
-# Sign-in apps: GitHub, Google or both. After the first deploy, your yt-mcp's setup page shows the
-# callback URLs and how to create them. For local dev, create one with http://localhost:8787 URLs.
-# AUTH_GITHUB_ID=""
-# AUTH_GITHUB_SECRET=""
-# AUTH_GOOGLE_ID=""
-# AUTH_GOOGLE_SECRET=""
+# ENCRYPTION_KEY: protects saved logins and Connector App secrets. Keep a copy: changing it means
+# connecting everything again.
+# MCP_KEY: AI clients send it as `Authorization: Bearer <MCP_KEY>` to use /mcp.
+ENCRYPTION_KEY="replace with the output of: npm run generate-key"
+MCP_KEY="replace with another output of: npm run generate-key"

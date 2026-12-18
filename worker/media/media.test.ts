@@ -8,7 +8,7 @@ import type { Media } from "../../shared/domain";
 import worker from "../index";
 import { createFakeContext } from "../testing/fake-env";
 import { createPostingHarness, type PostingHarness } from "../testing/posting-harness";
-import { ORIGIN } from "../testing/sign-in";
+import { ORIGIN } from "../testing/api-client";
 
 const YOUTUBE_OPTIONS = { youtube: { title: "Rye day" } };
 

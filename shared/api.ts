@@ -17,7 +17,6 @@ import type {
   Delivery,
   DeliveryId,
   JsonObject,
-  McpClientId,
   Media,
   MediaId,
   Millis,
@@ -46,6 +45,7 @@ export const API_ERROR_CODES = [
   "needs_reconnect",
   "media_deleted",
   "key_mismatch",
+  "not_configured",
   "internal",
 ] as const;
 /** An error code. */
@@ -63,6 +63,7 @@ export const API_ERROR_STATUS = {
   needs_reconnect: 409,
   media_deleted: 409,
   key_mismatch: 503,
+  not_configured: 503,
   internal: 500,
 } as const satisfies Record<ApiErrorCode, number>;
 
@@ -140,24 +141,6 @@ export interface PostDetail {
   events: PostEvent[];
 }
 
-/** An MCP client the user authorised. */
-export interface McpClient {
-  id: McpClientId;
-  name: string;
-  /** The OAuth client_id: a Client ID Metadata Document URL or a registered id. */
-  oauthClientId: string;
-  authorizedByEmail: string;
-  createdAt: Millis;
-  lastUsedAt: Millis | null;
-}
-
-/** Approving or declining an MCP client on the approval page. */
-export interface McpConsentRequest {
-  /** The handle /authorize put in the page's URL; it works once, in this browser. */
-  handle: string;
-  decision: "approve" | "deny";
-}
-
 /** Instance-wide settings. */
 export interface Settings {
   timezone: string;
@@ -165,13 +148,12 @@ export interface Settings {
 
 /** Everything the dashboard loads on start. */
 export interface Bootstrap {
-  user: { email: string };
   instanceUrl: string;
   settings: Settings;
   connectors: ConnectorSummary[];
   accounts: AccountSummary[];
   unreadNotificationCount: number;
-  /** Every configuration problem, warnings included; only signed-in users see these. */
+  /** Every configuration problem, warnings included. */
   configurationProblems: ConfigurationProblem[];
 }
 
@@ -195,9 +177,6 @@ export interface Page<T> {
 
 /** Every action an Activity entry can record. */
 export const ACTIVITY_ACTIONS = [
-  "sign_in",
-  "sign_in_refused",
-  "sign_out",
   "post_create",
   "post_update",
   "post_delete",
@@ -210,9 +189,6 @@ export const ACTIVITY_ACTIONS = [
   "connector_app_remove",
   "settings_update",
   "media_upload",
-  "mcp_client_approve",
-  "mcp_client_deny",
-  "mcp_client_revoke",
 ] as const;
 /** An action an Activity entry records. */
 export type ActivityAction = (typeof ACTIVITY_ACTIONS)[number];
@@ -223,7 +199,7 @@ export const ACTIVITY_VIAS = ["dashboard", "mcp"] as const;
 export type ActivityVia = (typeof ACTIVITY_VIAS)[number];
 
 /** What kind of thing an Activity entry is about. */
-export const ACTIVITY_TARGET_KINDS = ["post", "account", "connector_app", "settings", "media", "mcp_client"] as const;
+export const ACTIVITY_TARGET_KINDS = ["post", "account", "connector_app", "settings", "media"] as const;
 /** What kind of thing an Activity entry is about. */
 export type ActivityTargetKind = (typeof ACTIVITY_TARGET_KINDS)[number];
 
@@ -235,7 +211,7 @@ export type ActivityOutcome = (typeof ACTIVITY_OUTCOMES)[number];
 /** How an action arrived and from where: the same for every entry one request writes. */
 export interface ActivitySource {
   via: ActivityVia;
-  /** The AI client's OAuth client ID and name; null for the dashboard. */
+  /** The AI client's id and name, from its User-Agent; null for the dashboard. */
   clientId: string | null;
   clientName: string | null;
   ip: string | null;
@@ -251,7 +227,7 @@ export interface ActivityTarget {
   label: string | null;
 }
 
-/** One action in the signed-in user's own Activity. */
+/** One action in the Activity. */
 export interface ActivityEntry extends ActivitySource {
   id: ActivityEntryId;
   at: Millis;
@@ -266,47 +242,22 @@ export interface ActivityEntry extends ActivitySource {
   failure: string | null;
 }
 
-/** The services people sign in with. */
-export const SIGN_IN_PROVIDERS = ["github", "google"] as const;
-/** A service people sign in with. */
-export type SignInProvider = (typeof SIGN_IN_PROVIDERS)[number];
-
-/** A sign-in connector's name and the two Worker secrets that hold its sign-in app. */
-export interface SignInApp {
-  name: string;
-  idVariable: string;
-  secretVariable: string;
-}
-
-/** Each sign-in connector's sign-in app. */
-export const SIGN_IN_APPS = {
-  github: { name: "GitHub", idVariable: "AUTH_GITHUB_ID", secretVariable: "AUTH_GITHUB_SECRET" },
-  google: { name: "Google", idVariable: "AUTH_GOOGLE_ID", secretVariable: "AUTH_GOOGLE_SECRET" },
-} as const satisfies Record<SignInProvider, SignInApp>;
-
-/** Where Worker secrets are set in the Cloudflare dashboard. */
-export const CLOUDFLARE_SECRETS_PATH = "Workers & Pages › yt-mcp › Settings › Variables and Secrets";
-/** Opens that page; Cloudflare fills in the signed-in account for `:account`. */
-export const CLOUDFLARE_SECRETS_URL = "https://dash.cloudflare.com/?to=/:account/workers/services/view/yt-mcp/production/settings";
-
 /** An ENCRYPTION_KEY shorter than this is weak (32 random bytes encode to 44 base64 characters). */
 export const MIN_ENCRYPTION_KEY_LENGTH = 32;
 
-/** Whether sign-in works yet; before it does, only the public setup page is shown. */
+/** Whether yt-mcp can run yet; before it can, only the setup page is shown. */
 export interface SetupState {
   /** True when there are no blocking configuration problems. */
-  isSignInConfigured: boolean;
-  /** Sign-in apps whose id and secret are both set. */
-  signInProviders: SignInProvider[];
-  /** Blocking configuration problems only; empty once sign-in works, so a working instance reveals nothing. */
+  isReady: boolean;
+  /** Blocking configuration problems only. */
   configurationProblems: ConfigurationProblem[];
   /** True when ENCRYPTION_KEY is missing or too short on a fresh instance, so the setup page offers a new key. */
   needsEncryptionKey: boolean;
-  /** Callback URLs to register with GitHub and Google. */
-  callbackUrls: { github: string; google: string };
+  /** True when MCP_KEY is missing or too short, so the setup page offers one. */
+  needsMcpKey: boolean;
 }
 
-/** How bad a configuration problem is: blocking stops sign-in, a warning leaves yt-mcp running. */
+/** How bad a configuration problem is: blocking stops yt-mcp, a warning leaves it running. */
 export const CONFIGURATION_PROBLEM_SEVERITIES = ["blocking", "warning"] as const;
 /** One of CONFIGURATION_PROBLEM_SEVERITIES. */
 export type ConfigurationProblemSeverity = (typeof CONFIGURATION_PROBLEM_SEVERITIES)[number];
@@ -314,13 +265,13 @@ export type ConfigurationProblemSeverity = (typeof CONFIGURATION_PROBLEM_SEVERIT
 /** What kind of configuration problem it is: stable, unlike the message. */
 export const CONFIGURATION_PROBLEM_CODES = [
   "binding_missing",
-  "allowlist_missing",
-  "email_list_invalid",
   "encryption_key_missing",
   "encryption_key_weak",
   "key_mismatch",
-  "sign_in_app_missing",
-  "sign_in_app_incomplete",
+  "mcp_key_missing",
+  "mcp_key_weak",
+  "mcp_key_missing",
+  "mcp_key_weak",
 ] as const;
 /** One of CONFIGURATION_PROBLEM_CODES. */
 export type ConfigurationProblemCode = (typeof CONFIGURATION_PROBLEM_CODES)[number];
@@ -337,12 +288,6 @@ export interface ConfigurationProblem {
   fix: string;
 }
 
-/** The signed-in user, if any. */
-export interface Session {
-  isSignedIn: boolean;
-  email: string | null;
-}
-
 // ---------- routes ----------
 
 type Route<T extends { params?: object; query?: object; body?: unknown; res: unknown }> = T;
@@ -355,11 +300,8 @@ type RawBytes = "raw_bytes";
 export interface ApiRoutes {
   // public
   "GET /api/setup": Route<{ res: SetupState }>;
-  "GET /api/session": Route<{ res: Session }>;
-  // GET /auth/:signInProvider/start and /auth/:signInProvider/callback are browser redirects, not JSON.
-  "POST /api/session/sign-out": Route<{ res: NoContent }>;
 
-  // signed in
+  // dashboard
   "GET /api/bootstrap": Route<{ res: Bootstrap }>;
   "GET /api/connectors": Route<{ res: ConnectorSummary[] }>;
   "GET /api/connectors/:connectorId": Route<{ params: { connectorId: ConnectorId }; res: ConnectorDetail }>;
@@ -407,18 +349,12 @@ export interface ApiRoutes {
   "GET /api/notifications": Route<{ query: { cursor?: string }; res: Page<Notification> }>;
   "POST /api/notifications/mark-read": Route<{ body: { ids: NotificationId[] | "all" }; res: NoContent }>;
 
-  /** The signed-in user's own Activity, newest first. */
+  /** The Activity, newest first. */
   "GET /api/activity": Route<{ query: { cursor?: string }; res: Page<ActivityEntry> }>;
 
   "GET /api/settings": Route<{ res: Settings }>;
   "PATCH /api/settings": Route<{ body: { timezone?: string }; res: Settings }>;
-  /** Sends a test email. Error: conflict when email isn't configured. */
-  "POST /api/settings/test-email": Route<{ res: { sentTo: string[] } }>;
 
-  /** The approval page's decision; the browser then goes to redirectTo, back to the client. */
-  "POST /api/mcp-consent": Route<{ body: McpConsentRequest; res: { redirectTo: string } }>;
-  "GET /api/mcp-clients": Route<{ res: McpClient[] }>;
-  "DELETE /api/mcp-clients/:mcpClientId": Route<{ params: { mcpClientId: McpClientId }; res: NoContent }>;
 }
 
 /** A route key, e.g. "POST /api/posts". */

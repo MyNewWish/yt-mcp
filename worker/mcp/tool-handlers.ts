@@ -14,7 +14,6 @@ import { listConnectorSummaries } from "../api/connector-routes";
 import type { Env } from "../env";
 import { createId } from "../ids";
 import { createUploadLink, UPLOAD_LINK_LIFETIME_MS, type UploadGrant } from "../media/media-links";
-import { MediaRejectedError } from "../media/media-store";
 import { createPost, PostRejectedError, updatePost } from "../posts/create-post";
 import { deletePost } from "../posts/delete-post";
 import { listPostSummaries, readPostDetail } from "../posts/post-store";
@@ -28,9 +27,7 @@ export class ToolError extends Error {}
 export interface ToolContext {
   env: Env;
   origin: string;
-  /** The allowed email that approved this client. */
-  email: string;
-  /** Who Activity entries are attributed to: this email through this client. */
+  /** Who Activity entries are attributed to: this client. */
   readActor(): Promise<Actor>;
   /** Notes that this call returned an earlier result rather than changing anything, so it records no Activity. */
   markReplayed(): void;
@@ -71,10 +68,10 @@ async function createPostOnce(ctx: ToolContext, input: PostInput, key: string | 
   if (!key) return changePost(ctx, () => createPost(ctx.env, input, "mcp", ctx.origin));
   const db = ctx.env.DB;
   const now = Date.now();
-  await db.prepare("DELETE FROM mcp_idempotency_keys WHERE email = ? AND key = ? AND created_at <= ?").bind(ctx.email, key, now - IDEMPOTENCY_KEY_LIFETIME_MS).run();
-  const claim = await db.prepare("INSERT OR IGNORE INTO mcp_idempotency_keys (email, key, post_id, created_at) VALUES (?, ?, NULL, ?)").bind(ctx.email, key, now).run();
+  await db.prepare("DELETE FROM mcp_idempotency_keys WHERE key = ? AND created_at <= ?").bind(key, now - IDEMPOTENCY_KEY_LIFETIME_MS).run();
+  const claim = await db.prepare("INSERT OR IGNORE INTO mcp_idempotency_keys (email, key, post_id, created_at) VALUES ('', ?, NULL, ?)").bind(key, now).run();
   if (claim.meta.changes === 0) {
-    const row = await db.prepare("SELECT post_id FROM mcp_idempotency_keys WHERE email = ? AND key = ?").bind(ctx.email, key).first<{ post_id: string | null }>();
+    const row = await db.prepare("SELECT post_id FROM mcp_idempotency_keys WHERE key = ?").bind(key).first<{ post_id: string | null }>();
     if (!row?.post_id) throw new ToolError("A post with this idempotencyKey is still being created. Call get_post or list_posts in a moment instead of creating it again.");
     const existing = await readPostDetail(ctx.env, row.post_id as PostId, ctx.origin);
     if (!existing) throw new ToolError("The post made with this idempotencyKey was deleted. Use a new key to create it again.");
@@ -83,12 +80,12 @@ async function createPostOnce(ctx: ToolContext, input: PostInput, key: string | 
   }
   try {
     const result = await changePost(ctx, () => createPost(ctx.env, input, "mcp", ctx.origin));
-    if ("post" in result) await db.prepare("UPDATE mcp_idempotency_keys SET post_id = ? WHERE email = ? AND key = ?").bind(result.post.id, ctx.email, key).run();
-    else await db.prepare("DELETE FROM mcp_idempotency_keys WHERE email = ? AND key = ?").bind(ctx.email, key).run();
+    if ("post" in result) await db.prepare("UPDATE mcp_idempotency_keys SET post_id = ? WHERE key = ?").bind(result.post.id, key).run();
+    else await db.prepare("DELETE FROM mcp_idempotency_keys WHERE key = ?").bind(key).run();
     return result;
   } catch (error) {
     // Nothing was created: the key is free for a corrected retry.
-    await db.prepare("DELETE FROM mcp_idempotency_keys WHERE email = ? AND key = ?").bind(ctx.email, key).run();
+    await db.prepare("DELETE FROM mcp_idempotency_keys WHERE key = ?").bind(key).run();
     throw error;
   }
 }
@@ -125,7 +122,6 @@ export const TOOL_HANDLERS: { [K in McpToolName]: (ctx: ToolContext, input: McpI
       sizeBytes: input.sizeBytes,
       filename: input.filename,
       expiresAt: Date.now() + UPLOAD_LINK_LIFETIME_MS,
-      email: actor.email,
       clientId: actor.clientId ?? "",
       clientName: actor.clientName ?? "",
     };

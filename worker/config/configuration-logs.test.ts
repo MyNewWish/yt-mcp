@@ -5,9 +5,9 @@
 // on every cron run. Its own file, because each test file is a fresh isolate.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import worker from "../index";
+import { ORIGIN } from "../testing/api-client";
 import { createFakeContext, createFakeEnv, type FakeEnv } from "../testing/fake-env";
 import { createFakeNetwork } from "../testing/fake-network";
-import { ORIGIN, withGitHubSignIn } from "../testing/sign-in";
 import { runUpkeep } from "../testing/run-upkeep";
 
 let logs: string[];
@@ -30,22 +30,22 @@ function runCron(env: FakeEnv) {
 
 describe("logging configuration problems", () => {
   it("logs a problem once across requests in one isolate, and again on each maintenance run", async () => {
-    const env = withGitHubSignIn(createFakeEnv());
-    env.ALLOWED_EMAILS = "owner@example.com;ops@example.com";
+    const env = createFakeEnv();
+    env.MCP_KEY = "short-mcp-key";
 
     for (let i = 0; i < 3; i++) await worker.fetch(new Request(`${ORIGIN}/api/setup`), env, createFakeContext());
-    const afterRequests = logs.filter((line) => line.startsWith("yt-mcp config:") && line.includes("ALLOWED_EMAILS"));
+    const afterRequests = logs.filter((line) => line.startsWith("yt-mcp config:") && line.includes("MCP_KEY"));
     await runCron(env);
     await runCron(env);
-    const afterCrons = logs.filter((line) => line.startsWith("yt-mcp config:") && line.includes("ALLOWED_EMAILS"));
+    const afterCrons = logs.filter((line) => line.startsWith("yt-mcp config:") && line.includes("MCP_KEY"));
 
     expect(afterRequests).toHaveLength(1);
     expect(afterCrons).toHaveLength(3);
-    expect(afterCrons.join("\n")).not.toContain("ops@example.com");
+    expect(afterCrons.join("\n")).not.toContain("short-mcp-key");
   });
 
   it("stops the maintenance run early when the database binding is missing", async () => {
-    const env = withGitHubSignIn(createFakeEnv()) as Partial<ReturnType<typeof createFakeEnv>>;
+    const env = createFakeEnv() as Partial<ReturnType<typeof createFakeEnv>>;
     delete env.DB;
 
     await expect(runCron(env as FakeEnv)).resolves.toBeUndefined();

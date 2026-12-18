@@ -8,7 +8,6 @@
 import { DurableObject } from "cloudflare:workers";
 import { keepLoginsAlive } from "../accounts/token-refresh";
 import { deleteOldActivity } from "../activity/activity-log";
-import { deleteExpiredSessions } from "../auth/sessions";
 import { checkConfiguration, logConfigurationProblems } from "../config/configuration-checks";
 import { isKeyMismatch } from "../config/key-check";
 import { ensureMigrated } from "../db/migrate";
@@ -31,7 +30,6 @@ export async function runMaintenance(env: Env, now: number): Promise<void> {
   if (problems.some((problem) => problem.variable === "DB")) return;
   // With a key that can't read saved logins, only the steps that decrypt are skipped.
   const canDecrypt = !problems.some(isKeyMismatch);
-  await deleteExpiredSessions(env.DB, now);
   await deleteExpiredIdempotencyKeys(env.DB, now);
   await deleteOldActivity(env.DB, now);
   if (canDecrypt) await rearmLostDeliveries(env, now);

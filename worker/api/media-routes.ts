@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 MyNewWish LLC <https://mynewwish.com>
 
-/** /api/media (signed in) and the public, signed /media links. */
+/** /api/media and the public, signed /media links. */
 import { Hono } from "hono";
 import type { MediaId } from "../../shared/domain";
 import { buildActor, recordActivity } from "../activity/activity-log";
@@ -25,7 +25,7 @@ function decodeFilename(value: string | null): string {
   }
 }
 
-/** /api/media: uploads and thumbnails; signed in. */
+/** /api/media: uploads and thumbnails */
 export const mediaApiRoutes = new Hono<AppEnv>();
 
 mediaApiRoutes.post("/", async (c) => {
@@ -79,8 +79,8 @@ mediaLinkRoutes.put("/uploads/:mediaId", async (c) => {
   if (!request.body) return createErrorResponse("validation", "Send the file as the request body.");
   try {
     const row = await storeUpload(c.env, request.body, { id: grant.mediaId, type, sizeBytes: grant.sizeBytes, filename: grant.filename, durationMs: null, width: null, height: null });
-    // No session here: the entry belongs to the email and AI client the signed grant names.
-    const actor = buildActor(request, grant.email, { clientId: grant.clientId, clientName: grant.clientName });
+    // The entry belongs to the AI client the signed grant names.
+    const actor = buildActor(request, { clientId: grant.clientId, clientName: grant.clientName });
     await recordActivity(c.env.DB, actor, { action: "media_upload", target: { kind: "media", id: grant.mediaId }, detail: { type, sizeBytes: grant.sizeBytes } });
     return c.json(await toMedia(c.env, row, new URL(request.url).origin));
   } catch (error) {

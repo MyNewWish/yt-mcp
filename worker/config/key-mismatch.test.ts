@@ -10,7 +10,7 @@ import { encryptJson } from "../crypto";
 import worker from "../index";
 import { createFakeContext } from "../testing/fake-env";
 import { createPostingHarness, type PostingHarness } from "../testing/posting-harness";
-import { ORIGIN } from "../testing/sign-in";
+import { ORIGIN } from "../testing/api-client";
 import { runUpkeep } from "../testing/run-upkeep";
 
 const MINUTE_MS = 60_000;
@@ -70,7 +70,7 @@ describe("a changed ENCRYPTION_KEY", () => {
 
     const setup = await readSetup();
 
-    expect(setup.isSignInConfigured).toBe(false);
+    expect(setup.isReady).toBe(false);
     expect(setup.configurationProblems).toEqual([expect.objectContaining({ variable: "ENCRYPTION_KEY", severity: "blocking" })]);
     expect(setup.configurationProblems[0]?.fix).toMatch(/previous ENCRYPTION_KEY back/);
     expect(setup.needsEncryptionKey).toBe(false);
@@ -121,7 +121,7 @@ describe("a changed ENCRYPTION_KEY", () => {
     const setup = await readSetup();
     const connector = await world.call("GET", "/api/connectors/youtube");
 
-    expect(setup).toMatchObject({ isSignInConfigured: true, configurationProblems: [] });
+    expect(setup).toMatchObject({ isReady: true, configurationProblems: [] });
     expect(connector.status).toBe(200);
   });
 

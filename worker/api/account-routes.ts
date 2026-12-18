@@ -18,7 +18,7 @@ import { stopAccountDeliveries } from "../scheduler/run-delivery";
 /** Longest label, so the dashboard's chips stay readable. */
 const MAX_LABEL_LENGTH = 60;
 
-/** The /api/accounts routes; signed in. */
+/** The /api/accounts routes */
 export const accountRoutes = new Hono<AppEnv>();
 
 accountRoutes.get("/", async (c) => {

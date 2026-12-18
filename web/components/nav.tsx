@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 MyNewWish LLC <https://mynewwish.com>
 
-/** The top bar on every signed-in screen (approved design, "Component · Navigation"). */
+/** The top bar on every screen (approved design, "Component · Navigation"). */
 import { Link, NavLink } from "react-router";
 import { GitHubIcon, SOURCE_REPO_URL } from "./footer";
 import { Logo } from "./ui";
@@ -16,7 +16,7 @@ const LINKS = [
 ];
 
 /** The navigation bar. */
-export function Nav({ email, unreadCount }: { email: string; unreadCount: number }) {
+export function Nav({ unreadCount }: { unreadCount: number }) {
   return (
     <nav aria-label="Main" className="bg-panel border-line flex min-h-[52px] flex-wrap items-center gap-x-5 gap-y-2 border-b px-6 py-2.5">
       <Link to="/posts" className="no-underline">
@@ -54,7 +54,6 @@ export function Nav({ email, unreadCount }: { email: string; unreadCount: number
             </span>
           ) : null}
         </Link>
-        <span className="text-muted text-[13px]">{email}</span>
       </div>
     </nav>
   );

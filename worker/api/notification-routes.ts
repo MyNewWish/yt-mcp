@@ -8,7 +8,7 @@ import { createErrorResponse } from "../http/errors";
 import { readJsonObject } from "../http/field-values";
 import { listNotifications, markNotificationsRead } from "../notifications/notification-store";
 
-/** Mounted at /api/notifications, signed in. */
+/** Mounted at /api/notifications. */
 export const notificationRoutes = new Hono<AppEnv>();
 
 notificationRoutes.get("/", async (c) => c.json(await listNotifications(c.env.DB, c.req.query("cursor"))));

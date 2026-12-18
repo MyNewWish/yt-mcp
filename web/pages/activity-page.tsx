@@ -3,7 +3,7 @@
 
 import { useEffect, useState } from "react";
 import { Link } from "react-router";
-import { SIGN_IN_APPS, SIGN_IN_PROVIDERS, type ActivityEntry } from "../../shared/api";
+import type { ActivityEntry } from "../../shared/api";
 import { callApi, useApi } from "../api";
 import { buttonClass, Card, Notice, PageTitle, Pill } from "../components/ui";
 import { formatWhen } from "../format";
@@ -19,15 +19,7 @@ function describeCount(value: unknown, unit: string): string {
 function describeEntry(entry: ActivityEntry): string {
   const detail = entry.detail ?? {};
   const label = entry.target?.label ? ` ${entry.target.label}` : "";
-  const signInProvider = SIGN_IN_PROVIDERS.find((connector) => connector === detail.signInProvider);
-  const via = signInProvider ? SIGN_IN_APPS[signInProvider].name : typeof detail.signInProvider === "string" ? detail.signInProvider : "";
   switch (entry.action) {
-    case "sign_in":
-      return `Signed in with ${via}`;
-    case "sign_in_refused":
-      return `Refused a sign-in with ${via}: the email wasn't verified`;
-    case "sign_out":
-      return "Signed out";
     case "post_create": {
       const accounts = describeCount(detail.accountIds, "account");
       if (detail.mode === "draft") return `Saved a draft Post for ${accounts}`;
@@ -56,12 +48,6 @@ function describeEntry(entry: ActivityEntry): string {
       return Array.isArray(detail.settings) ? `Changed settings: ${detail.settings.join(", ")}` : "Changed settings";
     case "media_upload":
       return "Uploaded Media";
-    case "mcp_client_approve":
-      return `Approved AI client${label}`;
-    case "mcp_client_deny":
-      return `Denied AI client${label}`;
-    case "mcp_client_revoke":
-      return `Revoked AI client${label}`;
   }
 }
 
@@ -85,7 +71,7 @@ function shortenUserAgent(userAgent: string): string {
   return userAgent.length > 60 ? `${userAgent.slice(0, 60)}…` : userAgent;
 }
 
-/** The signed-in user's own Activity, newest first. */
+/** The Activity, newest first. */
 export function ActivityPage() {
   const { bootstrap } = useBootstrap();
   const firstPage = useApi("GET /api/activity", {});
@@ -119,7 +105,7 @@ export function ActivityPage() {
 
   return (
     <div className="mx-auto flex max-w-[1160px] flex-col gap-6 px-6 pt-8 pb-14">
-      <PageTitle title="Activity" lead="What you, and the AI clients you approved, did in yt-mcp. Only you can see your entries. They're kept for 90 days." />
+      <PageTitle title="Activity" lead="What the dashboard and AI clients did in yt-mcp. Entries are kept for 90 days." />
       {firstPage.error || loadError ? (
         <Notice tone="bad" role="alert">
           {firstPage.error?.message ?? loadError}
@@ -129,15 +115,15 @@ export function ActivityPage() {
         {firstPage.data && items.length === 0 ? <p className="text-muted m-0 text-sm">Nothing has been recorded yet. Entries are kept for 90 days.</p> : null}
         {items.map((entry) => {
           const path = findTargetPath(entry);
-          const isFlagged = entry.outcome === "failed" || entry.action === "sign_in_refused";
+          const isFlagged = entry.outcome === "failed";
           return (
             <div key={entry.id} className="border-line flex flex-wrap items-start gap-x-4 gap-y-2 border-t py-3.5 first:border-t-0 first:pt-0">
               <div className="flex min-w-0 flex-[1_1_300px] flex-col gap-1">
                 <div className="flex flex-wrap items-center gap-2">
                   <b className="font-semibold">{describeEntry(entry)}</b>
-                  {isFlagged ? <Pill tone="bad">{entry.action === "sign_in_refused" ? "Refused" : "Failed"}</Pill> : null}
+                  {isFlagged ? <Pill tone="bad">Failed</Pill> : null}
                 </div>
-                {entry.outcome === "failed" && entry.failure && entry.action !== "sign_in_refused" ? <span className="text-bad text-sm">{entry.failure}</span> : null}
+                {entry.outcome === "failed" && entry.failure ? <span className="text-bad text-sm">{entry.failure}</span> : null}
                 <span className="text-muted text-[13px]">
                   {formatWhen(entry.at, timezone)} · {entry.via === "mcp" ? (entry.clientName ?? "AI client") : "Dashboard"}
                   {entry.ip ? ` · ${entry.ip}` : ""}

@@ -20,7 +20,7 @@ function isTimeZone(value: string): boolean {
   }
 }
 
-/** The /api/settings routes; signed in. */
+/** The /api/settings routes */
 export const settingsRoutes = new Hono<AppEnv>();
 
 settingsRoutes.get("/", async (c) => c.json(await readSettings(c.env)));

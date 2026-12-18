@@ -22,7 +22,7 @@ export async function writeSetting(db: D1Database, key: SettingKey, value: strin
 
 /**
  * Records the address people reach this instance at, for links in emails and media URLs. Called only
- * from signed-in requests, so a stranger can't point it elsewhere.
+ * from dashboard requests, which only come from this machine.
  */
 export async function recordInstanceUrl(db: D1Database, origin: string): Promise<void> {
   if ((await readSetting(db, "instance_url")) !== origin) await writeSetting(db, "instance_url", origin);

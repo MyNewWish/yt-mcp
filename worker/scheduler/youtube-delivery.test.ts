@@ -50,7 +50,6 @@ it("connects every channel, asks Google for offline access, and warns the Testin
 it("warns a day before a Testing login dies, not as soon as it's made", async () => {
   vi.useFakeTimers({ toFake: ["Date"] });
   const listWarnings = async () => {
-    await world.signInAgain();
     await runUpkeep(world.env);
     return (await world.call<{ items: Notification[] }>("GET", "/api/notifications")).body.items.filter((n) => n.kind === "login_expiring");
   };

@@ -10,7 +10,7 @@ const SAFE_METHODS = ["GET", "HEAD", "OPTIONS"];
 
 /**
  * Refuses state-changing requests whose Origin isn't this instance, so other sites can't act as a
- * signed-in user. Browsers send Origin on every such fetch; a request without one is refused too.
+ * the dashboard. Browsers send Origin on every such fetch; a request without one is refused too.
  */
 export function requireSameOrigin(): MiddlewareHandler<AppEnv> {
   return async (c, next) => {

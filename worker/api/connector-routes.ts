@@ -62,7 +62,7 @@ async function readConnectorDetail(env: Env, connector: AnyConnector, origin: st
   };
 }
 
-/** The /api/connectors routes; signed in. */
+/** The /api/connectors routes */
 export const connectorRoutes = new Hono<AppEnv>();
 
 connectorRoutes.get("/", async (c) => c.json(await listConnectorSummaries(c.env)));

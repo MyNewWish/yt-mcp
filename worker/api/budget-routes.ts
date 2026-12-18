@@ -25,7 +25,7 @@ export async function checkBudgets(env: Env, accountIds: readonly AccountId[], a
   return checks;
 }
 
-/** Mounted at /api/budgets, signed in. */
+/** Mounted at /api/budgets. */
 export const budgetRoutes = new Hono<AppEnv>();
 
 budgetRoutes.post("/check", async (c) => {

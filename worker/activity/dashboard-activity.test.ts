@@ -1,19 +1,14 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 MyNewWish LLC <https://mynewwish.com>
 
-// Activity entries for dashboard actions and AI client approvals, through the Worker (spec "Actions recorded").
+// Activity entries for dashboard actions, through the Worker (spec "Actions recorded").
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { AccountSummary, ActivityEntry, McpClient, Page, PostDetail } from "../../shared/api";
+import type { AccountSummary, ActivityEntry, Page, PostDetail } from "../../shared/api";
 import type { Media } from "../../shared/domain";
-import { createPkceChallenge, createRandomToken } from "../crypto";
-import worker from "../index";
-import { createFakeContext } from "../testing/fake-env";
 import { YOUTUBE_START_UPLOAD } from "../testing/fake-youtube";
 import { createPostingHarness, type PostingHarness } from "../testing/posting-harness";
-import { ORIGIN, signIn } from "../testing/sign-in";
 
 const YOUTUBE_APP = { clientId: "123-abc.apps.googleusercontent.com", clientSecret: "GOCSPX-secret", publishingStatus: "In production" };
-const REDIRECT_URI = "http://127.0.0.1:33418/callback";
 
 let world: PostingHarness;
 let ana: AccountSummary;
@@ -59,30 +54,6 @@ async function startConnectingNewChannel(): Promise<string> {
   world.youtube.channels = [{ id: "UC_seed", snippet: { title: "Seed Loaf", customUrl: "@seedloaf", thumbnails: {} } }];
   const { body } = await world.call<{ redirectUrl: string }>("POST", "/api/connectors/youtube/connect", {});
   return `/oauth/youtube/callback?code=c&state=${new URL(body.redirectUrl).searchParams.get("state")}`;
-}
-
-function send(path: string, init: RequestInit = {}): Promise<Response> {
-  return worker.fetch(new Request(`${ORIGIN}${path}`, init), world.env, createFakeContext());
-}
-
-/** Registers an MCP client and opens its approval page; `decide` posts the owner's decision. */
-async function startClientApproval(name: string) {
-  const registration = await send("/oauth/register", {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({ client_name: name, redirect_uris: [REDIRECT_URI], token_endpoint_auth_method: "none", grant_types: ["authorization_code", "refresh_token"] }),
-  });
-  const { client_id: clientId } = (await registration.json()) as { client_id: string };
-  const query = new URLSearchParams({ response_type: "code", client_id: clientId, redirect_uri: REDIRECT_URI, code_challenge: await createPkceChallenge(createRandomToken()), code_challenge_method: "S256", state: "s" });
-  const authorize = await send(`/authorize?${query}`);
-  const handle = new URL(authorize.headers.get("location")!, ORIGIN).searchParams.get("handle");
-  const consentCookie = authorize.headers.getSetCookie().map((c) => c.split(";")[0]).join("; ");
-  const { cookie } = await signIn(world.env, world.network, { provider: "github", email: "owner@example.com" });
-  return {
-    clientId,
-    decide: (decision: "approve" | "deny") =>
-      send("/api/mcp-consent", { method: "POST", headers: { "content-type": "application/json", origin: ORIGIN, cookie: `${cookie}; ${consentCookie}` }, body: JSON.stringify({ handle, decision }) }),
-  };
 }
 
 /** One state-changing dashboard route: `setup` prepares, `act` calls the route and returns the one entry it should record. */
@@ -157,22 +128,6 @@ const RECORDED_ROUTES: RecordedRoute[] = [
     const media = await uploadImage();
     return { action: "media_upload", target: { kind: "media", id: media.id, label: null }, detail: { type: "image/jpeg", sizeBytes: 2048 } };
   }),
-  recorded("POST /api/mcp-consent", () => startClientApproval("Claude"), async (approval) => {
-    await approval.decide("approve");
-    return { action: "mcp_client_approve", target: { kind: "mcp_client", id: approval.clientId, label: "Claude" } };
-  }),
-  recorded(
-    "DELETE /api/mcp-clients/:mcpClientId",
-    async () => {
-      const approval = await startClientApproval("Claude");
-      await approval.decide("approve");
-      return { clientId: approval.clientId, mcpClientId: (await world.call<McpClient[]>("GET", "/api/mcp-clients")).body[0]!.id };
-    },
-    async ({ clientId, mcpClientId }) => {
-      await world.call("DELETE", `/api/mcp-clients/${mcpClientId}`);
-      return { action: "mcp_client_revoke", target: { kind: "mcp_client", id: clientId, label: "Claude" } };
-    },
-  ),
 ];
 
 describe("dashboard actions", () => {
@@ -183,7 +138,7 @@ describe("dashboard actions", () => {
       expected = await act(prepared);
     });
 
-    expect(entries).toEqual([expect.objectContaining({ ...expected, via: "dashboard", clientName: null, outcome: "ok", failure: null })]);
+    expect(entries).toEqual([expect.objectContaining({ ...expected, via: "dashboard", clientId: null, clientName: null, outcome: "ok", failure: null })]);
   });
 
   it("records nothing when connecting through a network's sign-in starts, only when it completes", async () => {
@@ -232,15 +187,5 @@ describe("dashboard actions", () => {
     const entries = await recordedBy(() => world.postVideo([ana, ben], { mediaIds: [video.id] }));
 
     expect(entries).toEqual([expect.objectContaining({ action: "post_create", detail: { mode: "now", accountIds: [ana.id, ben.id] } })]);
-  });
-});
-
-describe("AI client approvals", () => {
-  it("records a denied client by name", async () => {
-    const approval = await startClientApproval("Sketchy agent");
-
-    const entries = await recordedBy(() => approval.decide("deny"));
-
-    expect(entries).toEqual([expect.objectContaining({ action: "mcp_client_deny", target: { kind: "mcp_client", id: approval.clientId, label: "Sketchy agent" }, via: "dashboard" })]);
   });
 });

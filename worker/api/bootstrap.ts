@@ -18,11 +18,10 @@ export async function readSettings(env: Env): Promise<Settings> {
   return { timezone: (await readSetting(env.DB, "timezone")) ?? DEFAULT_TIMEZONE };
 }
 
-/** Builds the bootstrap for a signed-in user. */
-export async function buildBootstrap(env: Env, email: string, origin: string): Promise<Bootstrap> {
+/** Builds the bootstrap. */
+export async function buildBootstrap(env: Env, origin: string): Promise<Bootstrap> {
   await recordInstanceUrl(env.DB, origin);
   return {
-    user: { email },
     instanceUrl: origin,
     settings: await readSettings(env),
     connectors: await listConnectorSummaries(env),

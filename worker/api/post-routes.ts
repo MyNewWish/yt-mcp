@@ -15,7 +15,7 @@ import { deletePost } from "../posts/delete-post";
 import { listPostSummaries, readPostDetail } from "../posts/post-store";
 import { retryDeliveries } from "../scheduler/retry-deliveries";
 
-/** The /api/posts routes; signed in. */
+/** The /api/posts routes */
 export const postRoutes = new Hono<AppEnv>();
 
 postRoutes.get("/", async (c) => {

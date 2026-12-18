@@ -9,7 +9,6 @@ import { Hono } from "hono";
 import { buildActor, recordAccountsConnected } from "../activity/activity-log";
 import { saveConnectedAccounts } from "../accounts/account-store";
 import { readConnectorApp } from "../accounts/connector-app-store";
-import { readSessionEmail } from "../auth/sessions";
 import type { AppEnv } from "../http/app-env";
 import { ConnectorError } from "../connector";
 import { findConnector } from "../connectors/registry";
@@ -29,8 +28,6 @@ connectCallbackRoutes.get("/:connectorId/callback", async (c) => {
   if (!connector || connector.connect.kind !== "oauth") return c.redirect("/connectors");
   const setupPath = `/connectors/${connector.id}`;
   const fail = (message: string) => c.redirect(`${setupPath}?error=${encodeURIComponent(message)}`);
-  const email = await readSessionEmail(c);
-  if (!email) return c.redirect("/");
 
   const url = new URL(c.req.url);
   const stateToken = url.searchParams.get("state") ?? "";
@@ -58,7 +55,7 @@ connectCallbackRoutes.get("/:connectorId/callback", async (c) => {
     });
     if (connected.length === 0) return fail(`${connector.name} found no account to connect.`);
     const accounts = await saveConnectedAccounts(c.env, connector, connected);
-    await recordAccountsConnected(c.env.DB, buildActor(c.req.raw, email), connector.id, accounts);
+    await recordAccountsConnected(c.env.DB, buildActor(c.req.raw), connector.id, accounts);
     return c.redirect(`${setupPath}?connected=${encodeURIComponent(accounts.map((a) => a.label).join(", "))}`);
   } catch (error) {
     if (error instanceof ConnectorError) return fail(error.message);

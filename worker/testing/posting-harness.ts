@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 MyNewWish LLC <https://mynewwish.com>
 
-/** Everything a posting test needs: a signed-in caller, a fake YouTube with two channels, and shortcuts. */
+/** Everything a posting test needs: a dashboard caller, a fake YouTube with two channels, and shortcuts. */
 import { vi } from "vitest";
 import type { AccountSummary, PostDetail } from "../../shared/api";
 import type { Media } from "../../shared/domain";
-import { createSignedInCaller, type ApiCaller } from "./api-client";
+import { createDashboardCaller, type ApiCaller } from "./api-client";
 import { createFakeEnv, type FakeEnv } from "./fake-env";
 import { createFakeNetwork, type FakeNetwork } from "./fake-network";
 import { createFakeYouTube, YOUTUBE_START_UPLOAD, type FakeYouTube } from "./fake-youtube";
@@ -33,8 +33,6 @@ export interface PostingHarness {
   readPost(id: string): Promise<PostDetail>;
   /** Upload sessions started at YouTube: one per video sent. */
   countUploadStarts(): number;
-  /** Signs in again, for tests that move the clock past a sign-in's 30 days. */
-  signInAgain(): Promise<void>;
 }
 
 /** Builds the world: fetch is stubbed with the fake network until `vi.unstubAllGlobals()`. */
@@ -42,8 +40,7 @@ export async function createPostingHarness(): Promise<PostingHarness> {
   const network = createFakeNetwork();
   vi.stubGlobal("fetch", network.fetch);
   const env = createFakeEnv();
-  let signedInCall = await createSignedInCaller(env, network);
-  const call: ApiCaller = (method, path, body, extraHeaders) => signedInCall(method, path, body, extraHeaders);
+  const call = createDashboardCaller(env);
   const youtube = createFakeYouTube();
   for (const [route, handler] of Object.entries(youtube.routes)) network.on(route, handler);
   const uploadVideo = async (sizeBytes = 4096) =>
@@ -72,9 +69,6 @@ export async function createPostingHarness(): Promise<PostingHarness> {
     },
     async readPost(id) {
       return (await call<PostDetail>("GET", `/api/posts/${id}`)).body;
-    },
-    async signInAgain() {
-      signedInCall = await createSignedInCaller(env, network);
     },
     countUploadStarts() {
       return network.requests.filter((r) => `${r.method} ${r.url.origin}${r.url.pathname}` === YOUTUBE_START_UPLOAD).length;

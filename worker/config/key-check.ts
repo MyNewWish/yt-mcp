@@ -6,7 +6,7 @@
  * whether the key still matches the saved data. A mismatch raises one Notification until the key
  * matches again. The HMAC reveals nothing about the key.
  */
-import { CLOUDFLARE_SECRETS_PATH, type ConfigurationProblem } from "../../shared/api";
+import type { ConfigurationProblem } from "../../shared/api";
 import { findEncryptedSample } from "../accounts/encrypted-sample";
 import { decryptJson, signText } from "../crypto";
 import type { Env } from "../env";
@@ -20,8 +20,8 @@ const NOTIFIED_SETTING = "encryption_key_mismatch_notified";
 
 const KEY_MISMATCH_MESSAGE = "ENCRYPTION_KEY doesn't match the key your saved logins and Connector App secrets were encrypted with, so yt-mcp can't read them.";
 const KEY_MISMATCH_FIX =
-  `If it was changed by mistake, put the previous ENCRYPTION_KEY back (Cloudflare dashboard › ${CLOUDFLARE_SECRETS_PATH}) and everything works again. ` +
-  "To start over with the new key instead, open Storage & Databases › D1 › yt-mcp › Console, run `DELETE FROM provider_apps; DELETE FROM accounts;`, then save each Connector App and connect each Account again.";
+  "If it was changed by mistake, put the previous ENCRYPTION_KEY back in `.dev.vars` (or the container's environment) and everything works again. " +
+  "To start over with the new key instead, stop yt-mcp, delete its local state (`.wrangler/state`, or the Docker volume), start it again, then save each Connector App and connect each Account again.";
 
 /** Saved data can't be decrypted with the current ENCRYPTION_KEY. */
 export class KeyMismatchError extends Error {

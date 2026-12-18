@@ -21,8 +21,6 @@ export type DeliveryId = Id<"DeliveryId">;
 export type MediaId = Id<"MediaId">;
 /** Identifies a Notification. */
 export type NotificationId = Id<"NotificationId">;
-/** Identifies an MCP client that was authorised to use this instance. */
-export type McpClientId = Id<"McpClientId">;
 /** Identifies an Activity entry. */
 export type ActivityEntryId = Id<"ActivityEntryId">;
 
@@ -239,7 +237,7 @@ export const NOTIFICATION_KINDS = ["delivery_failed", "account_needs_reconnect",
 /** What a Notification is about. */
 export type NotificationKind = (typeof NOTIFICATION_KINDS)[number];
 
-/** A message to the user, shown in the dashboard and optionally emailed. */
+/** A message to the user, shown in the dashboard. */
 export interface Notification {
   id: NotificationId;
   kind: NotificationKind;
