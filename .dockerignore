@@ -1,0 +1,11 @@
+# Keys and local state never go into the image.
+.dev.vars
+.env
+*.env
+.wrangler
+node_modules
+dist
+.out
+.git
+.scratch
+.claude
