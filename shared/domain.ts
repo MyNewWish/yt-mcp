@@ -68,7 +68,27 @@ export interface Channel {
   /** When the login stops working and can't refresh itself; null when it refreshes or never expires. */
   reconnectAt: Millis | null;
   createdAt: Millis;
+  /** Hidden from the MCP: not listed, not postable, its Posts not listed. The dashboard still shows it. */
+  isPaused: boolean;
+  fieldSettings: FieldSettings;
 }
+
+/** A post field a Channel can make mandatory: the YouTube options plus the description. */
+export const FIELD_KEYS = ["title", "description", "tags", "privacy", "isMadeForKids", "categoryId", "thumbnailMediaId"] as const;
+/** A post field a Channel can make mandatory. */
+export type FieldKey = (typeof FIELD_KEYS)[number];
+
+/**
+ * Per Channel: the fields the AI must send (exposed in the MCP; title always) and what the others get.
+ * A field that is neither mandatory nor defaulted is left out of the upload (YouTube's own default).
+ */
+export interface FieldSettings {
+  mandatory: FieldKey[];
+  defaults: Partial<Record<FieldKey, JsonValue>>;
+}
+
+/** A new Channel's Field settings: only the title asked for, public, not made for kids. */
+export const DEFAULT_FIELD_SETTINGS: FieldSettings = { mandatory: ["title"], defaults: { privacy: "public", isMadeForKids: false } };
 
 /** A Channel's login, stored encrypted; only Connectors and the scheduler see it. */
 export interface Tokens {

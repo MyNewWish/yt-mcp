@@ -202,6 +202,8 @@ function ChannelTableRow({ channel }: { channel: ChannelSummary }) {
           <Pill tone="bad">Needs reconnect</Pill>
         ) : isExpiringSoon ? (
           <Pill tone="warn">Reconnect in {channel.reconnectInDays} days</Pill>
+        ) : channel.isPaused ? (
+          <Pill tone="warn">Paused</Pill>
         ) : (
           <Pill tone="ok">Active</Pill>
         )}
@@ -218,6 +220,9 @@ function ChannelTableRow({ channel }: { channel: ChannelSummary }) {
               Rename
             </button>
           )}
+          <Link to={`/channels/${channel.id}`} className={buttonClass()} aria-label={`Settings of ${channel.label}`}>
+            Settings
+          </Link>
         </div>
       </td>
     </tr>

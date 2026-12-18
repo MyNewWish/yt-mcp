@@ -3,6 +3,7 @@
 
 import { beforeEach, describe, expect, it } from "vitest";
 import type { ChannelId, ChannelRecord, ConnectionId, JsonObject } from "../../../shared/domain";
+import { DEFAULT_FIELD_SETTINGS } from "../../../shared/domain";
 import type { MediaHandle, StepContext, StepResult } from "../../connector";
 import { createMemoryCallStore, createRunOnce } from "../../scheduler/run-once";
 import { runStep } from "../../scheduler/run-step";
@@ -21,6 +22,8 @@ const MB = 1024 * 1024;
 const channel: ChannelRecord = {
   id: "ch_yt" as ChannelId,
   connectionId: "con_yt" as ConnectionId,
+  isPaused: false,
+  fieldSettings: DEFAULT_FIELD_SETTINGS,
   connectorId: "youtube",
   platformUserId: "UC_rye",
   label: "Rye & Co.",

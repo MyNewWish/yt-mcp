@@ -5,12 +5,15 @@
 import { createMemoryCallStore, createRunOnce } from "./scheduler/run-once";
 import { describe, expect, it } from "vitest";
 import type { ChannelId, ChannelRecord, ConnectionId, JsonObject, MediaId } from "../shared";
+import { DEFAULT_FIELD_SETTINGS } from "../shared";
 import { ConnectorError, toOptionsJsonSchema, type MediaHandle, type StepContext, type StepResult } from "./connector";
 import { echoConnector } from "./testing/echo-connector";
 
 const channel: ChannelRecord = {
   id: "ch_1" as ChannelId,
   connectionId: "con_1" as ConnectionId,
+  isPaused: false,
+  fieldSettings: DEFAULT_FIELD_SETTINGS,
   connectorId: "echo",
   platformUserId: "u1",
   label: "Main",

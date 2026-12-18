@@ -13,6 +13,7 @@ import type {
   ChannelId,
   Connection,
   ConnectionId,
+  FieldSettings,
   ActivityEntryId,
   BudgetCheck,
   BudgetStatus,
@@ -317,7 +318,8 @@ export interface ApiRoutes {
   }>;
 
   "GET /api/channels": Route<{ res: ChannelSummary[] }>;
-  "PATCH /api/channels/:channelId": Route<{ params: { channelId: ChannelId }; body: { label?: string }; res: ChannelSummary }>;
+  /** Errors: validation (with the field, e.g. "fieldSettings.defaults.title"), not_found. */
+  "PATCH /api/channels/:channelId": Route<{ params: { channelId: ChannelId }; body: { label?: string; isPaused?: boolean; fieldSettings?: FieldSettings }; res: ChannelSummary }>;
   "GET /api/connections": Route<{ res: Connection[] }>;
   "DELETE /api/connections/:connectionId": Route<{ params: { connectionId: ConnectionId }; res: NoContent }>;
   /** Read when the Channel is picked in the composer. Error: needs_reconnect. */

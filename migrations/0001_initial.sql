@@ -45,7 +45,7 @@ CREATE TABLE connection_channels (
 CREATE INDEX connection_channels_channel ON connection_channels (channel_id);
 
 -- Each channel once, however many Connections reach it. Its login is its best Connection's: the most
--- recently connected one that doesn't need reconnecting.
+-- recently connected one that doesn't need reconnecting. field_settings is JSON; NULL means the defaults.
 CREATE TABLE channels (
   id TEXT PRIMARY KEY,
   connector_id TEXT NOT NULL,
@@ -55,6 +55,8 @@ CREATE TABLE channels (
   display_name TEXT,
   avatar_url TEXT,
   meta TEXT NOT NULL,
+  is_paused INTEGER NOT NULL DEFAULT 0,
+  field_settings TEXT,
   created_at INTEGER NOT NULL,
   UNIQUE (connector_id, platform_user_id)
 );

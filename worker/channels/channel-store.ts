@@ -3,6 +3,7 @@
 
 /** Channels in D1. Logins are stored encrypted; nothing here leaves the Worker except ChannelSummary. */
 import type { ChannelSummary } from "../../shared/api";
+import { DEFAULT_FIELD_SETTINGS, type FieldSettings } from "../../shared/domain";
 import type { Channel, ChannelId, ChannelRecord, Connection, ConnectionId, JsonObject, Millis, ConnectorId, Tokens } from "../../shared/domain";
 import { encryptJson } from "../crypto";
 import { decryptSaved } from "../config/key-check";
@@ -25,6 +26,8 @@ interface ChannelRow {
   avatar_url: string | null;
   meta: string;
   created_at: number;
+  is_paused: number;
+  field_settings: string | null;
   connection_id: string;
   status: Channel["status"];
   reconnect_at: number | null;
@@ -50,6 +53,8 @@ function toChannel(row: ChannelRow): Channel {
     status: row.status,
     reconnectAt: row.reconnect_at,
     createdAt: row.created_at,
+    isPaused: row.is_paused === 1,
+    fieldSettings: row.field_settings ? (JSON.parse(row.field_settings) as FieldSettings) : DEFAULT_FIELD_SETTINGS,
   };
 }
 
@@ -175,9 +180,19 @@ export async function saveConnectionTokens(env: Env, id: ConnectionId, tokens: T
     .run();
 }
 
-/** Renames a Channel; returns it, or null when it doesn't exist. */
-export async function renameChannel(db: D1Database, id: ChannelId, label: string): Promise<Channel | null> {
-  const result = await db.prepare("UPDATE channels SET label = ? WHERE id = ?").bind(label, id).run();
+/** What the dashboard may change on a Channel; each left out stays as it is. Validate first. */
+export interface ChannelChanges {
+  label?: string;
+  isPaused?: boolean;
+  fieldSettings?: FieldSettings;
+}
+
+/** Changes a Channel; returns it, or null when it doesn't exist. */
+export async function updateChannel(db: D1Database, id: ChannelId, changes: ChannelChanges): Promise<Channel | null> {
+  const result = await db
+    .prepare("UPDATE channels SET label = COALESCE(?, label), is_paused = COALESCE(?, is_paused), field_settings = COALESCE(?, field_settings) WHERE id = ?")
+    .bind(changes.label ?? null, changes.isPaused === undefined ? null : Number(changes.isPaused), changes.fieldSettings ? JSON.stringify(changes.fieldSettings) : null, id)
+    .run();
   return result.meta.changes > 0 ? findChannel(db, id) : null;
 }
 

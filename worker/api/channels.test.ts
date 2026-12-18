@@ -3,7 +3,7 @@
 
 // Connectors and Channels through the Worker (spec, seam 1), with YouTube as the Connector.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { ChannelSummary, ConnectorDetail, ConnectorSummary, PostDetail } from "../../shared/api";
+import type { ActivityEntry, ApiError, ChannelSummary, ConnectorDetail, ConnectorSummary, PostDetail } from "../../shared/api";
 import type { Connection } from "../../shared/domain";
 import worker from "../index";
 import { createFakeContext, createFakeEnv, type FakeEnv } from "../testing/fake-env";
@@ -275,4 +275,75 @@ describe("Connections", () => {
     const detail = (await (await call("GET", `/api/posts/${created.post.id}`)).json()) as PostDetail;
     return detail.deliveries[0]!.status;
   }
+});
+
+describe("Channel settings", () => {
+  let channel: ChannelSummary;
+
+  beforeEach(async () => {
+    await saveApp();
+    await connectYouTube();
+    [channel] = (await listChannels()) as [ChannelSummary];
+  });
+
+  async function patch(body: unknown): Promise<{ status: number; body: ChannelSummary & ApiError }> {
+    const response = await call("PATCH", `/api/channels/${channel.id}`, body);
+    return { status: response.status, body: (await response.json()) as ChannelSummary & ApiError };
+  }
+
+  it("starts unpaused, asking only for the title, public and not made for kids", () => {
+    expect(channel).toMatchObject({ isPaused: false, fieldSettings: { mandatory: ["title"], defaults: { privacy: "public", isMadeForKids: false } } });
+  });
+
+  it("pauses and resumes a channel, and the dashboard still lists it while paused", async () => {
+    const paused = await patch({ isPaused: true });
+    const listed = await listChannels();
+    const resumed = await patch({ isPaused: false });
+
+    expect(paused.body.isPaused).toBe(true);
+    expect(listed.find((c) => c.id === channel.id)?.isPaused).toBe(true);
+    expect(resumed.body.isPaused).toBe(false);
+  });
+
+  it("saves which fields are mandatory and the defaults of the rest, dropping defaults of mandatory fields", async () => {
+    const saved = await patch({
+      fieldSettings: { mandatory: ["tags", "title"], defaults: { tags: "ignored", description: "Baked daily.", privacy: "unlisted", categoryId: "26" } },
+    });
+
+    expect(saved.status).toBe(200);
+    expect((await listChannels()).find((c) => c.id === channel.id)?.fieldSettings).toEqual({
+      mandatory: ["title", "tags"],
+      defaults: { description: "Baked daily.", privacy: "unlisted", categoryId: "26", isMadeForKids: false },
+    });
+  });
+
+  it("won't make the title optional", async () => {
+    const { status, body } = await patch({ fieldSettings: { mandatory: ["description"], defaults: {} } });
+
+    expect(status).toBe(400);
+    expect(body.error).toMatchObject({ code: "validation", field: "fieldSettings.mandatory" });
+  });
+
+  it.each([
+    ["a title, which is always asked for", { title: "Rye day" }, "title"],
+    ["tags over 500 characters", { tags: "rye,".repeat(126) }, "tags"],
+    ["a visibility YouTube doesn't have", { privacy: "secret" }, "privacy"],
+    ["made for kids that isn't true or false", { isMadeForKids: "no" }, "isMadeForKids"],
+    ["an unknown category", { categoryId: "999" }, "categoryId"],
+    ["a description over 5,000 characters", { description: "a".repeat(5001) }, "description"],
+    ["a field YouTube doesn't have", { duration: 3 }, "duration"],
+  ])("refuses a default YouTube would refuse: %s", async (_name, defaults, key) => {
+    const { status, body } = await patch({ fieldSettings: { mandatory: ["title"], defaults } });
+
+    expect(status).toBe(400);
+    expect(body.error).toMatchObject({ code: "validation", field: `fieldSettings.defaults.${key}` });
+    expect((await listChannels())[0]?.fieldSettings.defaults).toEqual({ privacy: "public", isMadeForKids: false });
+  });
+
+  it("records the change in the Activity, saying whether it paused", async () => {
+    await patch({ isPaused: true });
+    const { items } = (await (await call("GET", "/api/activity")).json()) as { items: ActivityEntry[] };
+
+    expect(items[0]).toMatchObject({ action: "channel_update", target: { kind: "channel", id: channel.id }, detail: { changed: ["isPaused"], isPaused: true } });
+  });
 });
