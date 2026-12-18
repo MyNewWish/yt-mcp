@@ -8,12 +8,12 @@
  * Schema. A Channel's fields depend on its Field settings, so list_channels describes them per Channel.
  */
 import { z } from "zod";
-import type { NeedsBrowser } from "../../shared/api";
+import type { NeedsBrowser, Page, PostSummary } from "../../shared/api";
 import type { ChannelId, FieldKey, JsonObject, MediaId, Millis, PostId, PostStatus } from "../../shared/domain";
 import { MAX_UPLOAD_BYTES, MEDIA_TYPES } from "../../shared/domain";
 
 /** Every tool the MCP server offers. */
-export const MCP_TOOL_NAMES = ["list_channels", "create_media_upload", "post_media"] as const;
+export const MCP_TOOL_NAMES = ["list_channels", "create_media_upload", "post_media", "list_posted_media"] as const;
 /** A tool name. */
 export type McpToolName = (typeof MCP_TOOL_NAMES)[number];
 
@@ -76,6 +76,19 @@ export function buildMcpTools() {
       }),
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
     },
+    list_posted_media: {
+      name: "list_posted_media",
+      title: "List posted videos",
+      description:
+        "Lists the videos posted with post_media, newest first: channel, title, status (uploading, done or failed), YouTube video id and link once done, and the error when failed. " +
+        "Pass nextCursor back as cursor for the next page. A failed post is retried from the yt-mcp dashboard.",
+      input: z.object({
+        channelId: idSchema.optional().describe("Only this channel's posts."),
+        limit: z.number().int().min(1).max(100).optional().describe("Posts per page; 20 by default."),
+        cursor: z.string().max(32).nullish().describe("nextCursor from the previous page."),
+      }),
+      annotations: READ_ONLY_TOOL,
+    },
   } satisfies { [K in McpToolName]: McpTool<z.ZodType> & { name: K } };
 }
 
@@ -98,4 +111,5 @@ export interface McpResults {
   create_media_upload: { mediaId: MediaId; uploadUrl: string; method: "PUT"; headers: Record<string, string>; expiresAt: Millis };
   /** NeedsBrowser when the channel must be reconnected or its Connector App isn't set up. */
   post_media: { postId: PostId; status: PostStatus } | NeedsBrowser;
+  list_posted_media: Page<PostSummary>;
 }

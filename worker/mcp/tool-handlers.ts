@@ -6,7 +6,7 @@
  * here: never listed, never postable, its Posts never listed.
  */
 import { z } from "zod";
-import type { FieldKey, JsonObject, JsonValue, MediaId } from "../../shared/domain";
+import type { ChannelId, FieldKey, JsonObject, JsonValue, MediaId } from "../../shared/domain";
 import type { Actor } from "../activity/activity-log";
 import { listChannels } from "../channels/channel-store";
 import type { AnyConnector } from "../connector";
@@ -15,6 +15,7 @@ import type { Env } from "../env";
 import { createId } from "../ids";
 import { createUploadLink, UPLOAD_LINK_LIFETIME_MS, type UploadGrant } from "../media/media-links";
 import { postMedia, PostRejectedError } from "../posts/post-media";
+import { listPostSummaries } from "../posts/post-store";
 import type { McpChannel, McpInput, McpResults, McpToolName } from "./tools";
 
 /** A refusal the agent can act on, returned as a tool error rather than a protocol error. */
@@ -67,6 +68,9 @@ export const TOOL_HANDLERS: { [K in McpToolName]: (ctx: ToolContext, input: McpI
       headers: { "content-type": input.contentType, "content-length": String(input.sizeBytes) },
       expiresAt: grant.expiresAt,
     };
+  },
+  async list_posted_media(ctx, input) {
+    return listPostSummaries(ctx.env.DB, { channelId: input.channelId as ChannelId | undefined, limit: input.limit, cursor: input.cursor ?? undefined, isPausedHidden: true });
   },
   async post_media(ctx, input) {
     try {

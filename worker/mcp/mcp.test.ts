@@ -10,6 +10,7 @@ import type { Media } from "../../shared/domain";
 import worker from "../index";
 import { ORIGIN } from "../testing/api-client";
 import { createFakeContext, TEST_MCP_KEY } from "../testing/fake-env";
+import { YOUTUBE_START_UPLOAD } from "../testing/fake-youtube";
 import { createPostingHarness, type PostingHarness } from "../testing/posting-harness";
 import type { McpChannel, McpResults } from "./tools";
 
@@ -100,12 +101,12 @@ describe("the MCP key", () => {
     expect(body.items.filter((e) => e.via === "mcp")).toEqual([]);
   });
 
-  it("lists exactly list_channels, create_media_upload and post_media for a client with the key", async () => {
+  it("lists exactly the four tools for a client with the key", async () => {
     const client = await connectMcp();
 
     const tools = (await client.listTools()).tools.map((t) => t.name);
 
-    expect(tools.sort()).toEqual(["create_media_upload", "list_channels", "post_media"]);
+    expect(tools.sort()).toEqual(["create_media_upload", "list_channels", "list_posted_media", "post_media"]);
   });
 });
 
@@ -254,6 +255,75 @@ describe("post_media", () => {
     await postMedia(channel.id, {});
 
     expect((await world.call<Page<unknown>>("GET", "/api/posts")).body.items).toEqual([]);
+  });
+});
+
+describe("list_posted_media", () => {
+  type Listed = McpResults["list_posted_media"];
+
+  /** list_posted_media's page for these arguments. */
+  async function listPosted(args: Record<string, unknown> = {}): Promise<Listed> {
+    const answer = await callTool<Listed>(await connectMcp(), "list_posted_media", args);
+    expect(answer.isError).toBe(false);
+    return answer.value as Listed;
+  }
+
+  it("pages through every Post once, newest first, and filters by Channel", async () => {
+    const first = await world.postVideo(channel, { fields: { title: "One" } });
+    const second = await world.postVideo(channels[1]!, { fields: { title: "Two" } });
+    const third = await world.postVideo(channel, { fields: { title: "Three" } });
+
+    const page1 = await listPosted({ limit: 2 });
+    const page2 = await listPosted({ limit: 2, cursor: page1.nextCursor });
+    const onChannel = await listPosted({ channelId: channel.id });
+
+    expect([...page1.items, ...page2.items].map((p) => p.id)).toEqual([third.post.id, second.post.id, first.post.id]);
+    expect(page2.nextCursor).toBeNull();
+    expect(onChannel.items.map((p) => p.title)).toEqual(["Three", "One"]);
+    expect(onChannel.items[0]).toMatchObject({ channelId: channel.id, channelLabel: channel.label, status: "uploading" });
+  });
+
+  it("gives the YouTube video id and link once done", async () => {
+    await world.postVideo(channel);
+    await world.env.POST.runAlarms();
+
+    const [post] = (await listPosted()).items;
+
+    expect(post).toMatchObject({ status: "done", videoId: expect.any(String), url: expect.stringContaining("youtu") });
+  });
+
+  it("hides a paused Channel's Posts, which the dashboard still shows", async () => {
+    const hidden = await world.postVideo(channel, { fields: { title: "Hidden" } });
+    const shown = await world.postVideo(channels[1]!, { fields: { title: "Shown" } });
+    await patchChannel(channel.id, { isPaused: true });
+
+    const listed = await listPosted();
+    const pausedOnly = await listPosted({ channelId: channel.id });
+    const dashboard = await world.call<Page<{ id: string }>>("GET", "/api/posts");
+
+    expect(listed.items.map((p) => p.id)).toEqual([shown.post.id]);
+    expect(pausedOnly.items).toEqual([]);
+    expect(dashboard.body.items.map((p) => p.id)).toEqual([shown.post.id, hidden.post.id]);
+  });
+
+  it("shows a failed Post's error, and the dashboard's retry starts a new attempt", async () => {
+    world.network.on(YOUTUBE_START_UPLOAD, async () =>
+      Response.json({ error: { code: 400, message: "The video title is invalid.", errors: [{ reason: "invalidTitle" }] } }, { status: 400 }),
+    );
+    const { post } = await world.postVideo(channel);
+    await world.env.POST.runAlarms();
+
+    const [failed] = (await listPosted()).items;
+    const detail = await world.call<{ post: { error: { message: string } } }>("GET", `/api/posts/${post.id}`);
+    world.network.on(YOUTUBE_START_UPLOAD, world.youtube.routes[YOUTUBE_START_UPLOAD]!);
+    const retry = await world.call<{ post: { status: string } }>("POST", `/api/posts/${post.id}/retry`);
+    await world.env.POST.runAlarms();
+    const [done] = (await listPosted()).items;
+
+    expect(failed).toMatchObject({ status: "failed", error: { message: expect.stringContaining("title is invalid") } });
+    expect(detail.body.post.error.message).toContain("title is invalid");
+    expect(retry.body.post.status).toBe("uploading");
+    expect(done).toMatchObject({ id: post.id, status: "done", attemptCount: 2 });
   });
 });
 
