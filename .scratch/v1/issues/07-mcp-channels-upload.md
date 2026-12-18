@@ -6,10 +6,17 @@ Spec: `../spec.md` ("MCP tools"); user stories 18, 26–28.
 
 **Blocked by:** 06
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] A paused Channel is absent from `list_channels`
-- [ ] Each Channel lists exactly its mandatory fields with their limits
-- [ ] An upload over 100 MB (size from 01's findings) is accepted and stored
-- [ ] A used or expired URL is refused as in Fanout
-- [ ] `tools/list` shows no tool outside the v1 four (the other two arrive in 08 and 09)
+- [x] A paused Channel is absent from `list_channels`
+- [x] Each Channel lists exactly its mandatory fields with their limits
+- [x] An upload over 100 MB (size from 01's findings) is accepted and stored
+- [x] A used or expired URL is refused as in Fanout
+- [x] `tools/list` shows no tool outside the v1 four (the other two arrive in 08 and 09)
+
+## Notes
+
+- `list_channels` returns `{ id, name, fields }`: `fields` holds each mandatory field's JSON Schema from the YouTube options schema (description: `maxLength` 5000), so limits travel with the Channel.
+- The upload cap is now YouTube's 256 GB (`MAX_UPLOAD_BYTES`), for both the dashboard upload and the MCP upload URL. A 150 MB PUT runs in the tests in about 0.3 s.
+- The idempotency-key table and its cleanup stay for `post_media` (08).
+- `worker/mcp/tools.test.ts` (schema unit tests, outside the two seams) is deleted.

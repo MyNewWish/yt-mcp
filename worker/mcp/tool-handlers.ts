@@ -2,23 +2,19 @@
 // Copyright (c) 2026 MyNewWish LLC <https://mynewwish.com>
 
 /**
- * What each MCP tool does: the same services the dashboard's API uses, so a post made by an agent is
- * checked, scheduled and retried exactly like one made in the composer.
+ * What each MCP tool does: the same services the dashboard's API uses. A paused Channel is invisible
+ * here: never listed, never postable, its Posts never listed.
  */
-import type { NeedsBrowser, PostInput } from "../../shared/api";
-import type { ChannelId, DeliveryId, MediaId, PostId, ConnectorId, Schedule } from "../../shared/domain";
+import { z } from "zod";
+import type { FieldKey, JsonObject, MediaId } from "../../shared/domain";
 import type { Actor } from "../activity/activity-log";
-import { listChannels, toChannelSummary } from "../channels/channel-store";
-import { checkBudgets } from "../api/budget-routes";
-import { listConnectorSummaries } from "../api/connector-routes";
+import { listChannels } from "../channels/channel-store";
+import type { AnyConnector } from "../connector";
+import { findConnector } from "../connectors/registry";
 import type { Env } from "../env";
 import { createId } from "../ids";
 import { createUploadLink, UPLOAD_LINK_LIFETIME_MS, type UploadGrant } from "../media/media-links";
-import { createPost, PostRejectedError, updatePost } from "../posts/create-post";
-import { deletePost } from "../posts/delete-post";
-import { listPostSummaries, readPostDetail } from "../posts/post-store";
-import { retryDeliveries } from "../scheduler/retry-deliveries";
-import type { McpInput, McpResults, McpToolName } from "./tools";
+import type { McpChannel, McpInput, McpResults, McpToolName } from "./tools";
 
 /** A refusal the agent can act on, returned as a tool error rather than a protocol error. */
 export class ToolError extends Error {}
@@ -33,7 +29,7 @@ export interface ToolContext {
   markReplayed(): void;
 }
 
-/** How long a create_post idempotency key is remembered. */
+/** How long a post_media idempotency key is remembered. */
 export const IDEMPOTENCY_KEY_LIFETIME_MS = 86_400_000;
 
 /** Forgets idempotency keys older than a day; run from the cron. */
@@ -41,78 +37,26 @@ export async function deleteExpiredIdempotencyKeys(db: D1Database, now: number):
   await db.prepare("DELETE FROM mcp_idempotency_keys WHERE created_at <= ?").bind(now - IDEMPOTENCY_KEY_LIFETIME_MS).run();
 }
 
-type McpSchedule = McpInput<"create_post">["schedule"];
-
-/** An MCP schedule (ISO text times) as a Schedule (Millis). */
-export function toSchedule(schedule: McpSchedule): Schedule {
-  return schedule.kind === "at" ? { kind: "at", at: Date.parse(schedule.at) } : schedule;
-}
-
-/** Runs a post change, turning refusals into NeedsBrowser (the user must act in the dashboard) or ToolError. */
-async function changePost<T>(ctx: ToolContext, change: () => Promise<T>): Promise<T | NeedsBrowser> {
-  try {
-    return await change();
-  } catch (error) {
-    if (!(error instanceof PostRejectedError)) throw error;
-    if (error.code === "needs_reconnect") return { needsBrowser: true, url: `${ctx.origin}/channels`, message: error.message };
-    if (error.code === "connector_app_missing") return { needsBrowser: true, url: `${ctx.origin}/connectors`, message: error.message };
-    throw new ToolError(error.field ? `${error.message} (${error.field})` : error.message);
-  }
-}
-
-/**
- * Creates the Post once per idempotency key: the key is claimed before creating, so a repeat (even
- * a concurrent one) gets the first Post rather than a second.
- */
-async function createPostOnce(ctx: ToolContext, input: PostInput, key: string | undefined): Promise<McpResults["create_post"]> {
-  if (!key) return changePost(ctx, () => createPost(ctx.env, input, "mcp", ctx.origin));
-  const db = ctx.env.DB;
-  const now = Date.now();
-  await db.prepare("DELETE FROM mcp_idempotency_keys WHERE key = ? AND created_at <= ?").bind(key, now - IDEMPOTENCY_KEY_LIFETIME_MS).run();
-  const claim = await db.prepare("INSERT OR IGNORE INTO mcp_idempotency_keys (key, post_id, created_at) VALUES (?, NULL, ?)").bind(key, now).run();
-  if (claim.meta.changes === 0) {
-    const row = await db.prepare("SELECT post_id FROM mcp_idempotency_keys WHERE key = ?").bind(key).first<{ post_id: string | null }>();
-    if (!row?.post_id) throw new ToolError("A post with this idempotencyKey is still being created. Call get_post or list_posts in a moment instead of creating it again.");
-    const existing = await readPostDetail(ctx.env, row.post_id as PostId, ctx.origin);
-    if (!existing) throw new ToolError("The post made with this idempotencyKey was deleted. Use a new key to create it again.");
-    ctx.markReplayed();
-    return existing;
-  }
-  try {
-    const result = await changePost(ctx, () => createPost(ctx.env, input, "mcp", ctx.origin));
-    if ("post" in result) await db.prepare("UPDATE mcp_idempotency_keys SET post_id = ? WHERE key = ?").bind(result.post.id, key).run();
-    else await db.prepare("DELETE FROM mcp_idempotency_keys WHERE key = ?").bind(key).run();
-    return result;
-  } catch (error) {
-    // Nothing was created: the key is free for a corrected retry.
-    await db.prepare("DELETE FROM mcp_idempotency_keys WHERE key = ?").bind(key).run();
-    throw error;
-  }
-}
-
-async function readPostOrFail(ctx: ToolContext, postId: string) {
-  const detail = await readPostDetail(ctx.env, postId as PostId, ctx.origin);
-  if (!detail) throw new ToolError("No such post. Use list_posts to find its id.");
-  return detail;
+/** A Channel's mandatory fields as JSON Schema: the Connector's own rules, and its text limit for the description. */
+function describeFields(connector: AnyConnector, mandatory: readonly FieldKey[]): McpChannel["fields"] {
+  return Object.fromEntries(
+    mandatory.map((key) => {
+      if (key === "description") return [key, { type: "string", maxLength: connector.content.maxChars, description: "The video's description." }];
+      const schema = connector.options.shape[key];
+      return [key, schema ? (z.toJSONSchema(schema, { io: "input" }) as JsonObject) : {}];
+    }),
+  );
 }
 
 /** Every tool's implementation, by name. */
 export const TOOL_HANDLERS: { [K in McpToolName]: (ctx: ToolContext, input: McpInput<K>) => Promise<McpResults[K]> } = {
-  async list_connectors(ctx) {
-    // An agent can't follow a path: give it the full dashboard URL.
-    return (await listConnectorSummaries(ctx.env)).map((p) => ({ ...p, setupUrl: `${ctx.origin}${p.setupUrl}` }));
-  },
-  async list_channels(ctx, input) {
-    const now = Date.now();
-    const channels = (await listChannels(ctx.env.DB)).filter((a) => !input.connectorId || a.connectorId === input.connectorId);
-    return Promise.all(channels.map((a) => toChannelSummary(ctx.env.DB, a, now)));
-  },
-  async get_limits(ctx, input) {
-    const channelIds = (input.channelIds as ChannelId[] | undefined) ?? (await listChannels(ctx.env.DB)).map((a) => a.id);
-    const at = input.at ? Math.max(Date.parse(input.at), Date.now()) : Date.now();
-    const checks = await checkBudgets(ctx.env, channelIds, at);
-    if (!checks) throw new ToolError("One of those channels no longer exists. Use list_channels for current ids.");
-    return checks;
+  async list_channels(ctx) {
+    // Paused Channels don't exist for the AI.
+    const channels = (await listChannels(ctx.env.DB)).filter((channel) => !channel.isPaused);
+    return channels.flatMap((channel) => {
+      const connector = findConnector(channel.connectorId);
+      return connector ? [{ id: channel.id, name: channel.label, fields: describeFields(connector, channel.fieldSettings.mandatory) }] : [];
+    });
   },
   async create_media_upload(ctx, input) {
     const actor = await ctx.readActor();
@@ -132,35 +76,5 @@ export const TOOL_HANDLERS: { [K in McpToolName]: (ctx: ToolContext, input: McpI
       headers: { "content-type": input.contentType, "content-length": String(input.sizeBytes) },
       expiresAt: grant.expiresAt,
     };
-  },
-  async create_post(ctx, input) {
-    const post: PostInput = {
-      text: input.text,
-      textByConnector: input.textByConnector as PostInput["textByConnector"],
-      channelIds: input.channelIds as ChannelId[],
-      mediaIds: input.mediaIds as MediaId[] | undefined,
-      optionsByConnector: input.optionsByConnector as PostInput["optionsByConnector"],
-      schedule: toSchedule(input.schedule),
-    };
-    return createPostOnce(ctx, post, input.idempotencyKey);
-  },
-  async update_post(ctx, input) {
-    const { postId, schedule, ...fields } = input;
-    const patch: Partial<PostInput> = Object.fromEntries(Object.entries(fields).filter(([, value]) => value !== undefined));
-    if (schedule) patch.schedule = toSchedule(schedule);
-    return changePost(ctx, () => updatePost(ctx.env, postId as PostId, patch, ctx.origin));
-  },
-  async get_post(ctx, input) {
-    return readPostOrFail(ctx, input.postId);
-  },
-  async list_posts(ctx, input) {
-    return listPostSummaries(ctx.env, { ...input, channelId: input.channelId as ChannelId | undefined, connectorId: input.connectorId as ConnectorId | undefined }, ctx.origin);
-  },
-  async delete_post(ctx, input) {
-    if (!(await deletePost(ctx.env, input.postId as PostId))) throw new ToolError("No such post. Use list_posts to find its id.");
-    return { deletedPostId: input.postId as PostId };
-  },
-  async retry_delivery(ctx, input) {
-    return changePost(ctx, () => retryDeliveries(ctx.env, input.postId as PostId, input.deliveryId ? [input.deliveryId as DeliveryId] : undefined, ctx.origin));
   },
 };

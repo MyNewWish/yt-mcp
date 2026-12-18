@@ -389,7 +389,7 @@ function MediaCard({ media, onChange, problems, serverError }: { media: Media[];
         <input type="file" multiple accept={MEDIA_TYPES.join(",")} className="sr-only" onChange={(e) => (void addFiles(e.target.files), (e.target.value = ""))} />
       </label>
       <p className="text-muted m-0 text-[13px]">
-        JPEG, PNG, GIF, WebP, MP4, MOV or WebM, up to 100 MB each. Files are deleted from yt-mcp once every channel has the post; the post then links to the copies on
+        JPEG, PNG, GIF, WebP, MP4, MOV or WebM. Files are deleted from yt-mcp once every channel has the post; the post then links to the copies on
         the networks.
       </p>
       {[...problems, ...(serverError ? [serverError] : []), ...(uploadError ? [uploadError] : [])].map((problem) => (

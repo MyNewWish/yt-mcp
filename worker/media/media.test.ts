@@ -77,11 +77,20 @@ describe("uploading", () => {
     expect(world.env.MEDIA.objects.size).toBe(0);
   });
 
-  it("refuses files over 100 MB before reading them", async () => {
-    const { status, body } = await upload("video/mp4", 16, { "content-length": String(100 * 1024 * 1024 + 1) });
+  it("accepts a video over Cloudflare's 100 MB request cap, since yt-mcp runs locally", async () => {
+    const size = 150 * 1024 * 1024;
+
+    const media = await uploadMedia("video/mp4", size);
+
+    expect(media).toMatchObject({ kind: "video", sizeBytes: size });
+    expect(world.env.MEDIA.objects.size).toBe(1);
+  });
+
+  it("refuses files larger than YouTube takes before reading them", async () => {
+    const { status, body } = await upload("video/mp4", 16, { "content-length": String(256 * 1024 ** 3 + 1) });
 
     expect(status).toBe(400);
-    expect((body as ApiError).error.message).toContain("100 MB");
+    expect((body as ApiError).error.message).toContain("256 GB");
     expect(world.env.MEDIA.objects.size).toBe(0);
   });
 });

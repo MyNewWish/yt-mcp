@@ -33,13 +33,23 @@ function changeSettings(ip: string): Promise<unknown> {
   return call("PATCH", "/api/settings", { timezone: "Europe/Lisbon" }, { "cf-connecting-ip": ip });
 }
 
-/** An MCP tool call that records one (failed) entry, sent from this IP address. */
-async function deleteMissingPostOverMcp(ip: string): Promise<Response> {
+/** One MCP tool call over JSON-RPC, as claude-code sends it. */
+async function callMcpTool(name: string, args: Record<string, unknown>): Promise<unknown> {
   const request = new Request(`${ORIGIN}/mcp`, {
     method: "POST",
-    headers: { authorization: `Bearer ${TEST_MCP_KEY}`, "content-type": "application/json", accept: "application/json, text/event-stream", "user-agent": "claude-code/2.1.0 (cli)", "cf-connecting-ip": ip },
-    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "delete_post", arguments: { postId: "post_gone" } } }),
+    headers: { authorization: `Bearer ${TEST_MCP_KEY}`, "content-type": "application/json", accept: "application/json, text/event-stream", "user-agent": "claude-code/2.1.0 (cli)" },
+    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } }),
   });
+  const text = await (await worker.fetch(request, env, createFakeContext())).text();
+  // The answer may come as one server-sent event.
+  const json = JSON.parse(text.startsWith("{") ? text : /^data: (.*)$/m.exec(text)![1]!) as { result: { content: { text: string }[] } };
+  return JSON.parse(json.result.content[0]!.text);
+}
+
+/** An upload through a create_media_upload URL, which records one MCP entry, sent from this IP address. */
+async function uploadOverMcp(ip: string): Promise<Response> {
+  const upload = (await callMcpTool("create_media_upload", { filename: "loaf.png", contentType: "image/png", sizeBytes: 4 })) as { uploadUrl: string; headers: Record<string, string> };
+  const request = new Request(upload.uploadUrl, { method: "PUT", headers: { ...upload.headers, "cf-connecting-ip": ip }, body: new Uint8Array(4) });
   return worker.fetch(request, env, createFakeContext());
 }
 
@@ -66,7 +76,7 @@ describe("reading Activity", () => {
   it("lists every entry, dashboard and MCP together, newest first, a page at a time, each once", async () => {
     for (let i = 1; i <= 53; i++) {
       const ip = `198.51.100.${i}`;
-      if (i % 2 === 0) await deleteMissingPostOverMcp(ip);
+      if (i % 2 === 0) await uploadOverMcp(ip);
       else await changeSettings(ip);
     }
 
@@ -78,7 +88,7 @@ describe("reading Activity", () => {
     expect(second.nextCursor).toBeNull();
     expect(entries.map((e) => e.ip)).toEqual(Array.from({ length: 53 }, (_, i) => `198.51.100.${53 - i}`));
     expect(entries.map((e) => e.via)).toEqual(Array.from({ length: 53 }, (_, i) => ((53 - i) % 2 === 0 ? "mcp" : "dashboard")));
-    expect(entries[1]).toMatchObject({ action: "post_delete", clientName: "claude-code/2.1.0", outcome: "failed" });
+    expect(entries[1]).toMatchObject({ action: "media_upload", clientName: "claude-code/2.1.0", outcome: "ok" });
   });
 });
 

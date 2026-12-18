@@ -13,7 +13,6 @@ import { refuseUntilConfigured } from "../config/configuration-checks";
 import { ensureMigrated } from "../db/migrate";
 import type { Env } from "../env";
 import { createErrorResponse } from "../http/errors";
-import { CONNECTORS } from "../connectors/registry";
 import { hasMcpKey } from "./mcp-key";
 import { TOOL_ACTIVITY, type ToolActivityInput } from "./tool-activity";
 import { TOOL_HANDLERS, ToolError, type ToolContext } from "./tool-handlers";
@@ -21,8 +20,8 @@ import { buildMcpTools, MCP_TOOL_NAMES, type McpToolName } from "./tools";
 
 const SERVER_INFO = { name: "yt-mcp", title: "yt-mcp", version: "1.0.0" };
 const INSTRUCTIONS =
-  "yt-mcp posts to the user's social channels. Call list_channels for channel ids, create_media_upload then PUT the file for media, and create_post to draft, schedule or publish. " +
-  "When a result has needsBrowser, show the user its url: they must finish that step in the yt-mcp dashboard.";
+  "yt-mcp uploads videos to the user's YouTube channels. Call list_channels for channel ids and the fields each needs, create_media_upload then PUT the video to its URL, " +
+  "then post_media to upload it to YouTube, and list_posted_media to follow it. When a result has needsBrowser, show the user its url: they must finish that step in the yt-mcp dashboard.";
 
 /** Why a tool call failed, as the agent was told. */
 function describeFailure(error: unknown): string {
@@ -60,7 +59,7 @@ async function runTool(ctx: ToolContext, name: McpToolName, isReadOnly: boolean,
 /** Builds the server for one request, with every tool bound to this caller. */
 function buildServer(ctx: ToolContext): McpServer {
   const server = new McpServer(SERVER_INFO, { instructions: INSTRUCTIONS });
-  const tools = buildMcpTools(CONNECTORS);
+  const tools = buildMcpTools();
   for (const name of MCP_TOOL_NAMES) {
     const tool = tools[name];
     server.registerTool(name, { title: tool.title, description: tool.description, inputSchema: tool.input, annotations: { title: tool.title, ...tool.annotations } }, (async (input: unknown) => {

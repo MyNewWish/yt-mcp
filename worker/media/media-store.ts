@@ -56,7 +56,7 @@ function readKind(type: MediaType): MediaKind {
 export function checkUpload(input: Pick<UploadInput, "type" | "sizeBytes">): MediaType {
   if (!MEDIA_TYPES.includes(input.type as MediaType)) throw new MediaRejectedError("That file type isn't accepted. Use JPEG, PNG, GIF, WebP, MP4, MOV or WebM.");
   if (!Number.isFinite(input.sizeBytes) || input.sizeBytes <= 0) throw new MediaRejectedError("The upload had no size. Try again.");
-  if (input.sizeBytes > MAX_UPLOAD_BYTES) throw new MediaRejectedError("Files over 100 MB can't be uploaded on the Cloudflare Free plan.");
+  if (input.sizeBytes > MAX_UPLOAD_BYTES) throw new MediaRejectedError("Files over 256 GB can't be uploaded: YouTube takes none larger.");
   return input.type as MediaType;
 }
 

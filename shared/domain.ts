@@ -128,8 +128,8 @@ export const MEDIA_TYPES = ["image/jpeg", "image/png", "image/gif", "image/webp"
 export type MediaType = (typeof MEDIA_TYPES)[number];
 /** Images and videos follow different limits. */
 export type MediaKind = "image" | "video";
-/** Workers Free request body cap. */
-export const MAX_UPLOAD_BYTES = 100 * 1024 * 1024;
+/** YouTube's own largest video, 256 GB. Running locally, yt-mcp adds no smaller cap of its own. */
+export const MAX_UPLOAD_BYTES = 256 * 1024 ** 3;
 /** The largest thumbnail the browser may save: a small WebP. */
 export const MAX_THUMBNAIL_BYTES = 64 * 1024;
 
