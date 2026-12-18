@@ -27,7 +27,7 @@ postRoutes.get("/", async (c) => {
       {
       status,
       accountId: query.accountId as AccountId | undefined,
-      providerId: query.providerId,
+      connectorId: query.connectorId,
       search: query.search?.trim() || undefined,
       cursor: query.cursor,
       limit: query.limit ? Number(query.limit) : undefined,

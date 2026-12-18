@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 MyNewWish LLC <https://mynewwish.com>
 
-import type { Field, FieldValues } from "../../shared/provider-data";
+import type { Field, FieldValues } from "../../shared/connector-data";
 
 /** A problem with one typed value. */
 export interface FieldProblem {

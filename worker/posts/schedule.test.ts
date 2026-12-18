@@ -34,7 +34,7 @@ async function createPost(body: Record<string, unknown>): Promise<PostDetail> {
     text: "Saturday bake",
     mediaIds: [(await world.uploadVideo()).id],
     accountIds: [rye.id],
-    optionsByProvider: { youtube: { title: "Rye day" } },
+    optionsByConnector: { youtube: { title: "Rye day" } },
     ...body,
   });
   expect(status).toBe(200);
@@ -78,7 +78,7 @@ describe("scheduling", () => {
       text: "Too late",
       mediaIds: [(await world.uploadVideo()).id],
       accountIds: [rye.id],
-      optionsByProvider: { youtube: { title: "Rye day" } },
+      optionsByConnector: { youtube: { title: "Rye day" } },
       schedule: { kind: "at", at: START_AT - HOUR_MS },
     });
 

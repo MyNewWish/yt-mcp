@@ -19,7 +19,7 @@ function describeCount(value: unknown, unit: string): string {
 function describeEntry(entry: ActivityEntry): string {
   const detail = entry.detail ?? {};
   const label = entry.target?.label ? ` ${entry.target.label}` : "";
-  const signInProvider = SIGN_IN_PROVIDERS.find((provider) => provider === detail.signInProvider);
+  const signInProvider = SIGN_IN_PROVIDERS.find((connector) => connector === detail.signInProvider);
   const via = signInProvider ? SIGN_IN_APPS[signInProvider].name : typeof detail.signInProvider === "string" ? detail.signInProvider : "";
   switch (entry.action) {
     case "sign_in":
@@ -48,10 +48,10 @@ function describeEntry(entry: ActivityEntry): string {
       return `Renamed Account${label}`;
     case "account_remove":
       return `Removed Account${label}`;
-    case "provider_app_save":
-      return `Saved the${label} Provider App`;
-    case "provider_app_remove":
-      return `Removed the${label} Provider App`;
+    case "connector_app_save":
+      return `Saved the${label} Connector App`;
+    case "connector_app_remove":
+      return `Removed the${label} Connector App`;
     case "settings_update":
       return Array.isArray(detail.settings) ? `Changed settings: ${detail.settings.join(", ")}` : "Changed settings";
     case "media_upload":
@@ -73,8 +73,8 @@ function findTargetPath(entry: ActivityEntry): string | null {
       return `/posts/${entry.target.id}`;
     case "account":
       return "/accounts";
-    case "provider_app":
-      return `/providers/${entry.target.id}`;
+    case "connector_app":
+      return `/connectors/${entry.target.id}`;
     default:
       return null;
   }
@@ -119,7 +119,7 @@ export function ActivityPage() {
 
   return (
     <div className="mx-auto flex max-w-[1160px] flex-col gap-6 px-6 pt-8 pb-14">
-      <PageTitle title="Activity" lead="What you, and the AI clients you approved, did in Fanout. Only you can see your entries. They're kept for 90 days." />
+      <PageTitle title="Activity" lead="What you, and the AI clients you approved, did in yt-mcp. Only you can see your entries. They're kept for 90 days." />
       {firstPage.error || loadError ? (
         <Notice tone="bad" role="alert">
           {firstPage.error?.message ?? loadError}

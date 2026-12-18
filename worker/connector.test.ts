@@ -1,16 +1,16 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 MyNewWish LLC <https://mynewwish.com>
 
-// The example Provider driven through the Provider interface, with the network faked.
+// The example Connector driven through the Connector interface, with the network faked.
 import { createMemoryCallStore, createRunOnce } from "./scheduler/run-once";
 import { describe, expect, it } from "vitest";
 import type { AccountId, AccountRecord, JsonObject, MediaId } from "../shared";
-import { ProviderError, toOptionsJsonSchema, type MediaHandle, type StepContext, type StepResult } from "./provider";
-import { echoProvider } from "./testing/echo-provider";
+import { ConnectorError, toOptionsJsonSchema, type MediaHandle, type StepContext, type StepResult } from "./connector";
+import { echoConnector } from "./testing/echo-connector";
 
 const account: AccountRecord = {
   id: "acc_1" as AccountId,
-  providerId: "echo",
+  connectorId: "echo",
   platformUserId: "u1",
   label: "Main",
   username: "ana",
@@ -55,7 +55,7 @@ async function runSteps(ctx: StepContext, media: MediaHandle[]): Promise<StepRes
   const results: StepResult[] = [];
   let state: JsonObject = {};
   for (let stepNumber = 1; stepNumber <= 10; stepNumber++) {
-    const r = await echoProvider.publish(ctx, { text: "Hello", media, options: { audience: "public", tags: [] }, state, stepNumber });
+    const r = await echoConnector.publish(ctx, { text: "Hello", media, options: { audience: "public", tags: [] }, state, stepNumber });
     results.push(r);
     if (r.kind !== "wait") break;
     state = r.state;
@@ -63,7 +63,7 @@ async function runSteps(ctx: StepContext, media: MediaHandle[]): Promise<StepRes
   return results;
 }
 
-describe("a Provider publishing through the interface", () => {
+describe("a Connector publishing through the interface", () => {
   it("publishes a text post in one Step", async () => {
     const { ctx } = fakeNetwork({ "POST /posts": () => Response.json({ id: "p1" }) });
     expect(await runSteps(ctx, [])).toEqual([{ kind: "done", platformPostId: "p1", url: "https://echo.example/p/p1", spent: { post: 1 } }]);
@@ -87,29 +87,29 @@ describe("a Provider publishing through the interface", () => {
     ]);
   });
 
-  it("throws a ProviderError that asks for a reconnect when the login expired", async () => {
+  it("throws a ConnectorError that asks for a reconnect when the login expired", async () => {
     const { ctx } = fakeNetwork({ "POST /posts": () => new Response(null, { status: 401 }) });
     const error = await runSteps(ctx, []).catch((e: unknown) => e);
-    expect(error).toBeInstanceOf(ProviderError);
+    expect(error).toBeInstanceOf(ConnectorError);
     expect(error).toMatchObject({ isRetryable: false, needsReconnect: true, retryAfterMs: null });
   });
 
   it("reads the network's live allowance and the composer hints for an Account", async () => {
     const { ctx } = fakeNetwork({ "GET /me/limits": () => Response.json({ posts_left: 7, posts_max: 50, resets: 1_000 }) });
-    expect(await echoProvider.readAllowance!(ctx)).toEqual([{ action: "post", limit: 50, remainingCount: 7, resetAt: 1_000 }]);
-    expect(await echoProvider.loadComposerHints!(ctx)).toMatchObject({ notices: ["Posting as @ana"] });
+    expect(await echoConnector.readAllowance!(ctx)).toEqual([{ action: "post", limit: 50, remainingCount: 7, resetAt: 1_000 }]);
+    expect(await echoConnector.loadComposerHints!(ctx)).toMatchObject({ notices: ["Posting as @ana"] });
   });
 
   it("estimates its cost and adds its own validation", () => {
     const facts = [{ ...image }];
-    expect(echoProvider.estimateCost!({ text: "Hi", media: facts, options: { audience: "public", tags: [] } })).toEqual({ post: 1, quota_unit: 10 });
-    expect(echoProvider.validatePost!({ text: "Hi #news", media: [], options: { audience: "public", tags: ["news"] } })).toEqual(["A tag is already in the text as a hashtag."]);
+    expect(echoConnector.estimateCost!({ text: "Hi", media: facts, options: { audience: "public", tags: [] } })).toEqual({ post: 1, quota_unit: 10 });
+    expect(echoConnector.validatePost!({ text: "Hi #news", media: [], options: { audience: "public", tags: ["news"] } })).toEqual(["A tag is already in the text as a hashtag."]);
   });
 });
 
 describe("options schema for the composer", () => {
   it("converts to JSON Schema with labels, and a must-choose field is required with no default", () => {
-    expect(toOptionsJsonSchema(echoProvider)).toMatchObject({
+    expect(toOptionsJsonSchema(echoConnector)).toMatchObject({
       type: "object",
       properties: {
         audience: { enum: ["public", "followers"], title: "Who can see it" },
@@ -117,6 +117,6 @@ describe("options schema for the composer", () => {
       },
       required: ["audience"],
     });
-    expect((toOptionsJsonSchema(echoProvider).properties as Record<string, JsonObject>).audience).not.toHaveProperty("default");
+    expect((toOptionsJsonSchema(echoConnector).properties as Record<string, JsonObject>).audience).not.toHaveProperty("default");
   });
 });

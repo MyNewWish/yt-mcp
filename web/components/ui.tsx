@@ -4,7 +4,7 @@
 /** Small building blocks from the approved design (ticket 02). */
 import { useState, type ReactNode } from "react";
 
-/** The Fanout mark and name. */
+/** The yt-mcp mark and name. */
 export function Logo({ size = 28 }: { size?: number }) {
   return (
     <span className="text-text flex items-center gap-2.5">
@@ -12,7 +12,7 @@ export function Logo({ size = 28 }: { size?: number }) {
         <circle cx="7" cy="14" r="4" fill="none" stroke="currentColor" strokeWidth="2.5" />
         <path d="M11 14h6M17 14l5-6M17 14l5 6M17 14h6" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" fill="none" />
       </svg>
-      <span className="font-display text-xl font-bold">Fanout</span>
+      <span className="font-display text-xl font-bold">yt-mcp</span>
     </span>
   );
 }

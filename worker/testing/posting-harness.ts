@@ -54,10 +54,10 @@ export async function createPostingHarness(): Promise<PostingHarness> {
     call,
     youtube,
     async connectYouTube() {
-      await call("PUT", "/api/providers/youtube/app", { values: { clientId: "123-abc.apps.googleusercontent.com", clientSecret: "GOCSPX-secret", publishingStatus: "In production" } });
-      const { body } = await call<{ redirectUrl: string }>("POST", "/api/providers/youtube/connect", {});
+      await call("PUT", "/api/connectors/youtube/app", { values: { clientId: "123-abc.apps.googleusercontent.com", clientSecret: "GOCSPX-secret", publishingStatus: "In production" } });
+      const { body } = await call<{ redirectUrl: string }>("POST", "/api/connectors/youtube/connect", {});
       await call("GET", `/oauth/youtube/callback?code=c&state=${new URL(body.redirectUrl).searchParams.get("state")}`);
-      return (await call<AccountSummary[]>("GET", "/api/accounts")).body.filter((a) => a.providerId === "youtube");
+      return (await call<AccountSummary[]>("GET", "/api/accounts")).body.filter((a) => a.connectorId === "youtube");
     },
     uploadVideo,
     async postVideo(accounts, input = {}) {
@@ -66,7 +66,7 @@ export async function createPostingHarness(): Promise<PostingHarness> {
         text: input.text ?? "How we shape rye",
         mediaIds,
         accountIds: accounts.map((a) => a.id),
-        optionsByProvider: { youtube: { title: input.title ?? "Rye day" } },
+        optionsByConnector: { youtube: { title: input.title ?? "Rye day" } },
         schedule: input.schedule ?? { kind: "now" },
       });
     },

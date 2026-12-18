@@ -18,7 +18,7 @@ const DELIVERY_ID_KEY = "deliveryId";
 const STEP_NUMBER_KEY = "stepNumber";
 const OUTCOME_KEY = "outcome";
 const INFRA_FAILURE_COUNT_KEY = "infraFailureCount";
-/** Followed by the Provider's key: one guarded call. Kept until the Delivery is armed again (Retry). */
+/** Followed by the Connector's key: one guarded call. Kept until the Delivery is armed again (Retry). */
 const GUARDED_CALL_PREFIX = "call:";
 
 /** The wait after the nth consecutive failure of our own storage: doubling, capped. */
@@ -92,7 +92,7 @@ export class DeliveryObject extends DurableObject<Env> {
     // The network already answered: keep trying to record that, never mark it failed.
     if (await storage.get(OUTCOME_KEY)) return RETRY_POLICY.infraRetry.maxMs;
     try {
-      await abandonDelivery(this.env, deliveryId, "Fanout couldn't reach its database to publish this. Use Retry.");
+      await abandonDelivery(this.env, deliveryId, "yt-mcp couldn't reach its database to publish this. Use Retry.");
       return null;
     } catch {
       return RETRY_POLICY.infraRetry.maxMs;

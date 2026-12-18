@@ -2,14 +2,14 @@
 // Copyright (c) 2026 MyNewWish LLC <https://mynewwish.com>
 
 /**
- * Budgets: what each Account may still post under its Provider's declared limits and any limit read
+ * Budgets: what each Account may still post under its Connector's declared limits and any limit read
  * live from the network. The scheduler asks before an attempt starts and postpones rather than call
  * a network that would refuse.
  */
-import type { AccountId, BudgetAction, BudgetCost, BudgetStatus, ProviderId } from "../../shared/domain";
-import type { RateLimit } from "../../shared/provider-data";
+import type { AccountId, BudgetAction, BudgetCost, BudgetStatus, ConnectorId } from "../../shared/domain";
+import type { RateLimit } from "../../shared/connector-data";
 import { findStartOfDay } from "../../shared/wall-time";
-import type { AnyProvider, ProviderContext } from "../provider";
+import type { AnyConnector, ConnectorContext } from "../connector";
 
 const DAY_MS = 86_400_000;
 /** Where "pacific_midnight" limits reset (YouTube's quota). */
@@ -44,11 +44,11 @@ function findNextReset(limit: RateLimit, at: number): number {
   return findLastReset(limit, last + DAY_MS + 3 * 3_600_000);
 }
 
-async function listUsage(db: D1Database, providerId: ProviderId, accountId: AccountId, limit: RateLimit, at: number): Promise<UsageRow[]> {
+async function listUsage(db: D1Database, connectorId: ConnectorId, accountId: AccountId, limit: RateLimit, at: number): Promise<UsageRow[]> {
   const scope = limit.scope === "account" ? "AND account_id = ?" : "";
   const { results } = await db
     .prepare(`SELECT amount, used_at FROM budget_usage WHERE provider_id = ? ${scope} AND action = ? AND used_at > ? AND used_at <= ? ORDER BY used_at`)
-    .bind(...[providerId, ...(limit.scope === "account" ? [accountId] : []), limit.action, findLastReset(limit, at) - (limit.window.kind === "fixed" ? 1 : 0), at])
+    .bind(...[connectorId, ...(limit.scope === "account" ? [accountId] : []), limit.action, findLastReset(limit, at) - (limit.window.kind === "fixed" ? 1 : 0), at])
     .all<UsageRow>();
   return results;
 }
@@ -75,19 +75,19 @@ function findFitAt(limit: RateLimit, rows: UsageRow[], cost: number, at: number)
   return at + limit.windowMs;
 }
 
-async function listAllowances(db: D1Database, providerId: ProviderId, accountId: AccountId): Promise<AllowanceRow[]> {
-  const { results } = await db.prepare("SELECT * FROM network_allowances WHERE provider_id = ? AND account_id = ?").bind(providerId, accountId).all<AllowanceRow>();
+async function listAllowances(db: D1Database, connectorId: ConnectorId, accountId: AccountId): Promise<AllowanceRow[]> {
+  const { results } = await db.prepare("SELECT * FROM network_allowances WHERE provider_id = ? AND account_id = ?").bind(connectorId, accountId).all<AllowanceRow>();
   return results;
 }
 
 /** Every limit's standing for one Account at `at`: declared limits first, then any the network reported. */
-export async function readBudgetStatuses(db: D1Database, provider: AnyProvider, accountId: AccountId, at: number): Promise<BudgetStatus[]> {
+export async function readBudgetStatuses(db: D1Database, connector: AnyConnector, accountId: AccountId, at: number): Promise<BudgetStatus[]> {
   const declared = await Promise.all(
-    provider.rateLimits.map(async (limit): Promise<BudgetStatus> => {
-      const rows = await listUsage(db, provider.id, accountId, limit, at);
+    connector.rateLimits.map(async (limit): Promise<BudgetStatus> => {
+      const rows = await listUsage(db, connector.id, accountId, limit, at);
       const usedCount = sumAmounts(rows);
       return {
-        providerId: provider.id,
+        connectorId: connector.id,
         accountId: limit.scope === "account" ? accountId : null,
         action: limit.action,
         limit: limit.limit,
@@ -98,11 +98,11 @@ export async function readBudgetStatuses(db: D1Database, provider: AnyProvider, 
       };
     }),
   );
-  const network = (await listAllowances(db, provider.id, accountId))
+  const network = (await listAllowances(db, connector.id, accountId))
     .filter((row) => row.reset_at > at)
     .map(
       (row): BudgetStatus => ({
-        providerId: provider.id,
+        connectorId: connector.id,
         accountId,
         action: row.action,
         limit: row.limit_count,
@@ -123,16 +123,16 @@ export interface BudgetFit {
 }
 
 /** The earliest time at or after `at` that `cost` fits every limit of this Account. */
-export async function findEarliestFit(db: D1Database, provider: AnyProvider, accountId: AccountId, cost: BudgetCost, at: number): Promise<BudgetFit> {
-  const allowances = await listAllowances(db, provider.id, accountId);
+export async function findEarliestFit(db: D1Database, connector: AnyConnector, accountId: AccountId, cost: BudgetCost, at: number): Promise<BudgetFit> {
+  const allowances = await listAllowances(db, connector.id, accountId);
   let candidateAt = at;
   let blockingLimit: RateLimit | null = null;
   for (let round = 0; round < MAX_FIT_ROUNDS; round++) {
     let laterAt = candidateAt;
-    for (const limit of provider.rateLimits) {
+    for (const limit of connector.rateLimits) {
       const amount = cost[limit.action] ?? 0;
       if (amount === 0) continue;
-      const fitAt = findFitAt(limit, await listUsage(db, provider.id, accountId, limit, candidateAt), amount, candidateAt);
+      const fitAt = findFitAt(limit, await listUsage(db, connector.id, accountId, limit, candidateAt), amount, candidateAt);
       if (fitAt > laterAt) [laterAt, blockingLimit] = [fitAt, limit];
     }
     for (const allowance of allowances) {
@@ -146,13 +146,13 @@ export async function findEarliestFit(db: D1Database, provider: AnyProvider, acc
 }
 
 /** Reserves one post when an attempt starts; a statement for the claim's batch. */
-export function reservePost(db: D1Database, providerId: ProviderId, accountId: AccountId, deliveryId: string, at: number): D1PreparedStatement {
+export function reservePost(db: D1Database, connectorId: ConnectorId, accountId: AccountId, deliveryId: string, at: number): D1PreparedStatement {
   return db
     .prepare(
       `INSERT INTO budget_usage (provider_id, account_id, delivery_id, action, amount, used_at)
        SELECT ?1, ?2, ?3, 'post', 1, ?4 WHERE EXISTS (SELECT 1 FROM deliveries WHERE id = ?3 AND status = 'running' AND updated_at = ?4)`,
     )
-    .bind(providerId, accountId, deliveryId, at);
+    .bind(connectorId, accountId, deliveryId, at);
 }
 
 /** Gives back a failed attempt's post; a statement for the outcome's batch. */
@@ -161,7 +161,7 @@ export function releasePost(db: D1Database, deliveryId: string): D1PreparedState
 }
 
 /** Records what a Step spent beyond the post itself (uploads, quota units); statements for the outcome's batch. */
-export function recordSpending(db: D1Database, providerId: ProviderId, accountId: AccountId, deliveryId: string, spent: BudgetCost, at: number): D1PreparedStatement[] {
+export function recordSpending(db: D1Database, connectorId: ConnectorId, accountId: AccountId, deliveryId: string, spent: BudgetCost, at: number): D1PreparedStatement[] {
   return Object.entries(spent)
     .filter(([action, amount]) => action !== "post" && amount && amount > 0)
     .map(([action, amount]) =>
@@ -170,7 +170,7 @@ export function recordSpending(db: D1Database, providerId: ProviderId, accountId
           `INSERT INTO budget_usage (provider_id, account_id, delivery_id, action, amount, used_at)
            SELECT ?1, ?2, ?3, ?4, ?5, ?6 WHERE NOT EXISTS (SELECT 1 FROM budget_usage WHERE delivery_id = ?3 AND action = ?4 AND used_at = ?6)`,
         )
-        .bind(providerId, accountId, deliveryId, action, amount!, at),
+        .bind(connectorId, accountId, deliveryId, action, amount!, at),
     );
 }
 
@@ -178,12 +178,12 @@ export function recordSpending(db: D1Database, providerId: ProviderId, accountId
  * Reads the network's live allowance (Instagram, Threads) when the cached one has reset or was never
  * read: at most once per window. A failed read keeps the cache and doesn't block posting.
  */
-export async function refreshNetworkAllowance(db: D1Database, provider: AnyProvider, ctx: ProviderContext, at: number): Promise<void> {
-  if (!provider.readAllowance) return;
-  const cached = await listAllowances(db, provider.id, ctx.account.id);
+export async function refreshNetworkAllowance(db: D1Database, connector: AnyConnector, ctx: ConnectorContext, at: number): Promise<void> {
+  if (!connector.readAllowance) return;
+  const cached = await listAllowances(db, connector.id, ctx.account.id);
   if (cached.length > 0 && cached.every((row) => row.reset_at > at)) return;
   try {
-    const allowances = await provider.readAllowance(ctx);
+    const allowances = await connector.readAllowance(ctx);
     await db.batch(
       allowances.map((a) =>
         db
@@ -192,11 +192,11 @@ export async function refreshNetworkAllowance(db: D1Database, provider: AnyProvi
              ON CONFLICT (provider_id, account_id, action) DO UPDATE SET limit_count = excluded.limit_count, remaining_count = excluded.remaining_count,
                reset_at = excluded.reset_at, read_at = excluded.read_at`,
           )
-          .bind(provider.id, ctx.account.id, a.action, a.limit, a.remainingCount, a.resetAt, at),
+          .bind(connector.id, ctx.account.id, a.action, a.limit, a.remainingCount, a.resetAt, at),
       ),
     );
   } catch (error) {
-    console.error(`Couldn't read ${provider.name}'s live limits:`, error);
+    console.error(`Couldn't read ${connector.name}'s live limits:`, error);
   }
 }
 

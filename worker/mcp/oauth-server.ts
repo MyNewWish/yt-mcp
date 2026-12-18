@@ -4,10 +4,10 @@
 /**
  * The MCP server's OAuth 2.1 side, by workers-oauth-provider: discovery metadata, the token and
  * registration endpoints, and bearer checks on /mcp. Clients register with a Client ID Metadata
- * Document or, for older clients, dynamic registration. Fanout's own /authorize (authorize-routes.ts)
+ * Document or, for older clients, dynamic registration. yt-mcp's own /authorize (authorize-routes.ts)
  * signs the user in with the dashboard sign-in and asks for consent.
  *
- * The issuer and resource are the Worker's own URL, which differs per deployment, so one provider is
+ * The issuer and resource are the Worker's own URL, which differs per deployment, so one connector is
  * made per origin the Worker is reached at.
  */
 import { OAuthProvider } from "@cloudflare/workers-oauth-provider";
@@ -44,13 +44,13 @@ export async function toGrantUserId(email: string): Promise<string> {
 
 type Handler = { fetch(request: Request, env: Env, ctx: ExecutionContext): Response | Promise<Response> };
 
-const providers = new Map<string, OAuthProvider<Env>>();
+const connectors = new Map<string, OAuthProvider<Env>>();
 
-/** The provider for the origin a request arrived at. */
+/** The connector for the origin a request arrived at. */
 export function findOAuthServer(origin: string, app: Handler, mcp: Handler): OAuthProvider<Env> {
-  let provider = providers.get(origin);
-  if (!provider) {
-    provider = new OAuthProvider<Env>({
+  let connector = connectors.get(origin);
+  if (!connector) {
+    connector = new OAuthProvider<Env>({
       apiRoute: MCP_PATH,
       apiHandler: mcp as never,
       defaultHandler: app as never,
@@ -58,11 +58,11 @@ export function findOAuthServer(origin: string, app: Handler, mcp: Handler): OAu
       tokenEndpoint: TOKEN_PATH,
       clientRegistrationEndpoint: REGISTER_PATH,
       clientIdMetadataDocumentEnabled: true,
-      resourceMetadata: { resource: `${origin}${MCP_PATH}`, authorization_servers: [origin], resource_name: "Fanout" },
+      resourceMetadata: { resource: `${origin}${MCP_PATH}`, authorization_servers: [origin], resource_name: "yt-mcp" },
       accessTokenTTL: ACCESS_TOKEN_TTL_SECONDS,
       refreshTokenIdleTTL: REFRESH_IDLE_TTL_SECONDS,
     });
-    providers.set(origin, provider);
+    connectors.set(origin, connector);
   }
-  return provider;
+  return connector;
 }

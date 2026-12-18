@@ -32,7 +32,7 @@ export function PostStatusPill({
   status: PostStatus;
   publishedCount: number;
   totalCount: number;
-  /** The Provider whose limit holds a Delivery back, if one does. */
+  /** The Connector whose limit holds a Delivery back, if one does. */
   waitingFor?: string | null;
 }) {
   if (waitingFor && (status === "publishing" || status === "scheduled")) return <Pill tone="warn">Waiting: {waitingFor} limit</Pill>;

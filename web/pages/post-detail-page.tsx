@@ -97,14 +97,14 @@ function PostView({ detail, onChange }: { detail: PostDetail; onChange: () => vo
 
   async function duplicate() {
     const isMediaGone = detail.media.some((m) => m.deletedAt !== null);
-    if (isMediaGone && !window.confirm("The files were deleted from Fanout after posting. Make a draft with the text and accounts only? You can attach the files again.")) return;
+    if (isMediaGone && !window.confirm("The files were deleted from yt-mcp after posting. Make a draft with the text and accounts only? You can attach the files again.")) return;
     const copy = await callApi("POST /api/posts/:postId/duplicate", { params: { postId: post.id }, body: { shouldCopyMedia: !isMediaGone } });
     await navigate(`/posts/${copy.post.id}/edit`);
   }
 
   async function remove() {
     const isLive = publishedCount > 0;
-    const question = isLive ? "Delete this post from Fanout? It stays on the networks where it was posted." : "Delete this post?";
+    const question = isLive ? "Delete this post from yt-mcp? It stays on the networks where it was posted." : "Delete this post?";
     if (!window.confirm(question)) return;
     await callApi("DELETE /api/posts/:postId", { params: { postId: post.id } });
     await navigate("/posts");
@@ -166,7 +166,7 @@ function PostView({ detail, onChange }: { detail: PostDetail; onChange: () => vo
                 <span className="text-muted text-[13px]">
                   {describeMediaCount(detail.media)} ·{" "}
                   {post.mediaDeletedAt || detail.media.every((m) => m.deletedAt)
-                    ? "deleted from Fanout after posting; the posts above link to the copies"
+                    ? "deleted from yt-mcp after posting; the posts above link to the copies"
                     : "kept until every account has the post, then deleted"}
                 </span>
               </div>
@@ -193,9 +193,9 @@ function PostView({ detail, onChange }: { detail: PostDetail; onChange: () => vo
 function DeliveryLine({ delivery, isRetrying, onRetry }: { delivery: Delivery; isRetrying: boolean; onRetry: () => void }) {
   const { bootstrap } = useBootstrap();
   const { timezone } = bootstrap.settings;
-  const provider = bootstrap.providers.find((p) => p.id === delivery.providerId);
+  const connector = bootstrap.connectors.find((p) => p.id === delivery.connectorId);
   const account = bootstrap.accounts.find((a) => a.id === delivery.accountId);
-  const name = provider?.name ?? delivery.providerId;
+  const name = connector?.name ?? delivery.connectorId;
   const isMediaGone = delivery.status === "failed" && delivery.retryBlock === "media_deleted";
   const line = isMediaGone
     ? "Can't retry"
@@ -232,7 +232,7 @@ function DeliveryLine({ delivery, isRetrying, onRetry }: { delivery: Delivery; i
         <div className="flex basis-full flex-wrap items-center gap-3">
           <span className="text-muted flex-[1_1_300px] text-sm">
             {isMediaGone ? (
-              "The files were deleted from Fanout after the other accounts posted it. Duplicate the post and add the files again."
+              "The files were deleted from yt-mcp after the other accounts posted it. Duplicate the post and add the files again."
             ) : (
               <>
                 {name} said: <i>“{delivery.error.message}”</i>
@@ -240,7 +240,7 @@ function DeliveryLine({ delivery, isRetrying, onRetry }: { delivery: Delivery; i
             )}
           </span>
           {delivery.retryBlock === "needs_reconnect" ? (
-            <Link to={`/providers/${delivery.providerId}`} className={buttonClass()}>
+            <Link to={`/connectors/${delivery.connectorId}`} className={buttonClass()}>
               Reconnect
             </Link>
           ) : !delivery.retryBlock ? (

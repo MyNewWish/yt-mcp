@@ -28,7 +28,7 @@ export interface Env {
 
   /** Comma-separated sign-in allowlist, compared case-insensitively. */
   ALLOWED_EMAILS: string;
-  /** Encrypts tokens and Provider App secrets; signs media and upload URLs. Never replaced by setup. */
+  /** Encrypts tokens and Connector App secrets; signs media and upload URLs. Never replaced by setup. */
   ENCRYPTION_KEY: string;
   /** Sign-in apps. At least one pair must be set before anyone can sign in. */
   AUTH_GITHUB_ID?: string;

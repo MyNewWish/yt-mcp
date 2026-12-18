@@ -71,7 +71,7 @@ const checkEncryptionKey: ConfigurationCheck = async (env) => {
       buildBlockingProblem(
         "encryption_key_missing",
         "ENCRYPTION_KEY",
-        "ENCRYPTION_KEY isn't set. It protects saved logins and Provider App secrets.",
+        "ENCRYPTION_KEY isn't set. It protects saved logins and Connector App secrets.",
         `${makeKey}, then ${SECRETS_PAGE} and add it as the secret ENCRYPTION_KEY.`,
       ),
     ];
@@ -85,8 +85,8 @@ const checkEncryptionKey: ConfigurationCheck = async (env) => {
     buildWarning(
       "encryption_key_weak",
       "ENCRYPTION_KEY",
-      `${message} It protects every saved login and Provider App secret.`,
-      `${makeKey} and replace ENCRYPTION_KEY when you're ready. Changing it means reconnecting each Account and saving each Provider App again.`,
+      `${message} It protects every saved login and Connector App secret.`,
+      `${makeKey} and replace ENCRYPTION_KEY when you're ready. Changing it means reconnecting each Account and saving each Connector App again.`,
     ),
   ];
 };
@@ -120,7 +120,7 @@ const checkSignInApps: ConfigurationCheck = (env) => {
 
 const checkBindings: ConfigurationCheck = (env) =>
   REQUIRED_BINDINGS.filter((name) => !env[name]).map((name) =>
-    buildBlockingProblem("binding_missing", name, `The ${name} binding is missing, so Fanout can't run.`, `Restore the ${name} binding in wrangler.jsonc as in the repository's copy, and deploy again.`),
+    buildBlockingProblem("binding_missing", name, `The ${name} binding is missing, so yt-mcp can't run.`, `Restore the ${name} binding in wrangler.jsonc as in the repository's copy, and deploy again.`),
   );
 
 /** Every check, in the order problems are listed. Add a check here for each new variable or binding. */
@@ -134,14 +134,14 @@ export async function checkConfiguration(env: Env): Promise<ConfigurationProblem
 /** Problems already logged by this isolate, so each one is logged once. */
 const loggedProblems = new Set<string>();
 
-/** Logs each problem with the `fanout config:` prefix. Without `isEveryRun`, only problems this isolate hasn't logged yet. */
+/** Logs each problem with the `yt-mcp config:` prefix. Without `isEveryRun`, only problems this isolate hasn't logged yet. */
 export function logConfigurationProblems(problems: ConfigurationProblem[], { isEveryRun = false } = {}): void {
   for (const problem of problems) {
     const key = `${problem.code}\n${problem.variable}\n${problem.message}`;
     if (!isEveryRun && loggedProblems.has(key)) continue;
     loggedProblems.add(key);
     const log = problem.severity === "blocking" ? console.error : console.warn;
-    log(`fanout config: ${problem.severity} ${problem.variable}: ${problem.message} ${problem.fix}`);
+    log(`yt-mcp config: ${problem.severity} ${problem.variable}: ${problem.message} ${problem.fix}`);
   }
 }
 

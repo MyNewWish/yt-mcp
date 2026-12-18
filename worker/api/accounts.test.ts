@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 MyNewWish LLC <https://mynewwish.com>
 
-// Providers and Accounts through the Worker (spec, seam 1), with YouTube as the Provider.
+// Connectors and Accounts through the Worker (spec, seam 1), with YouTube as the Connector.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { AccountSummary, ProviderDetail, ProviderSummary } from "../../shared/api";
+import type { AccountSummary, ConnectorDetail, ConnectorSummary } from "../../shared/api";
 import worker from "../index";
 import { createFakeContext, createFakeEnv, type FakeD1 } from "../testing/fake-env";
 import { createFakeNetwork, type FakeNetwork } from "../testing/fake-network";
@@ -35,12 +35,12 @@ async function call(method: string, path: string, body?: unknown): Promise<Respo
 }
 
 async function saveApp(values: Record<string, string> = { clientId: "123-abc.apps.googleusercontent.com", clientSecret: CLIENT_SECRET }): Promise<Response> {
-  return call("PUT", "/api/providers/youtube/app", { values });
+  return call("PUT", "/api/connectors/youtube/app", { values });
 }
 
 /** Signs in to Google once; returns where the callback sent the browser. */
 async function connectYouTube(): Promise<Response> {
-  const { redirectUrl } = (await (await call("POST", "/api/providers/youtube/connect", {})).json()) as { redirectUrl: string };
+  const { redirectUrl } = (await (await call("POST", "/api/connectors/youtube/connect", {})).json()) as { redirectUrl: string };
   return call("GET", `/oauth/youtube/callback?code=c&state=${new URL(redirectUrl).searchParams.get("state")}`);
 }
 
@@ -48,16 +48,16 @@ async function listAccounts(): Promise<AccountSummary[]> {
   return (await (await call("GET", "/api/accounts")).json()) as AccountSummary[];
 }
 
-describe("Providers", () => {
+describe("Connectors", () => {
   it("lists YouTube as needing its Google Cloud app first", async () => {
-    const providers = (await (await call("GET", "/api/providers")).json()) as ProviderSummary[];
+    const connectors = (await (await call("GET", "/api/connectors")).json()) as ConnectorSummary[];
 
-    expect(providers.map((p) => p.id)).toEqual(["youtube"]);
-    expect(providers[0]).toMatchObject({ name: "YouTube", isAppConfigured: false, accountCount: 0, setupUrl: "/providers/youtube" });
+    expect(connectors.map((p) => p.id)).toEqual(["youtube"]);
+    expect(connectors[0]).toMatchObject({ name: "YouTube", isAppConfigured: false, accountCount: 0, setupUrl: "/connectors/youtube" });
   });
 
-  it("gives the wizard everything about a Provider", async () => {
-    const detail = (await (await call("GET", "/api/providers/youtube")).json()) as ProviderDetail;
+  it("gives the wizard everything about a Connector", async () => {
+    const detail = (await (await call("GET", "/api/connectors/youtube")).json()) as ConnectorDetail;
 
     expect(detail).toMatchObject({ connectKind: "oauth", callbackUrl: `${ORIGIN}/oauth/youtube/callback`, savedSecretKeys: [], appValues: {} });
     expect(detail.appFields.map((f) => f.key)).toEqual(["clientId", "clientSecret", "publishingStatus"]);
@@ -73,8 +73,8 @@ describe("Providers", () => {
     expect(await missing.json()).toMatchObject({ error: { code: "validation", field: "values.clientSecret" } });
   });
 
-  it("answers not_found for a Provider that doesn't exist", async () => {
-    const response = await call("GET", "/api/providers/myspace");
+  it("answers not_found for a Connector that doesn't exist", async () => {
+    const response = await call("GET", "/api/connectors/myspace");
 
     expect(response.status).toBe(404);
   });
@@ -88,13 +88,13 @@ describe("Accounts", () => {
   it("connects every channel one Google sign-in manages, each labelled with its handle at first", async () => {
     await connectYouTube();
     const accounts = await listAccounts();
-    const providers = (await (await call("GET", "/api/providers")).json()) as ProviderSummary[];
+    const connectors = (await (await call("GET", "/api/connectors")).json()) as ConnectorSummary[];
 
-    expect(accounts.map((a) => [a.providerId, a.label, a.platformUserId, a.status]).sort()).toEqual([
+    expect(accounts.map((a) => [a.connectorId, a.label, a.platformUserId, a.status]).sort()).toEqual([
       ["youtube", "crumbshots", "UC_crumb", "active"],
       ["youtube", "ryeandco", "UC_rye", "active"],
     ]);
-    expect(providers[0]?.accountCount).toBe(2);
+    expect(connectors[0]?.accountCount).toBe(2);
   });
 
   it("updates the login when the same channel connects again, keeping its label", async () => {
@@ -147,11 +147,11 @@ describe("Accounts", () => {
     expect((await call("DELETE", "/api/accounts/acc_nope")).status).toBe(404);
   });
 
-  it("includes Providers and Accounts in the bootstrap", async () => {
+  it("includes Connectors and Accounts in the bootstrap", async () => {
     await connectYouTube();
 
     const bootstrap = await (await call("GET", "/api/bootstrap")).json();
 
-    expect(bootstrap).toMatchObject({ providers: [expect.objectContaining({ id: "youtube", accountCount: 2 })], accounts: expect.arrayContaining([expect.objectContaining({ label: "ryeandco" })]) });
+    expect(bootstrap).toMatchObject({ connectors: [expect.objectContaining({ id: "youtube", accountCount: 2 })], accounts: expect.arrayContaining([expect.objectContaining({ label: "ryeandco" })]) });
   });
 });

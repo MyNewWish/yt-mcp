@@ -17,7 +17,7 @@ export function ConfigurationBanner({ problems }: { problems: ConfigurationProbl
       <Notice tone="warn" role="status">
         <div className="flex items-start justify-between gap-4">
           <div className="flex flex-col gap-2">
-            <b>Fanout's configuration needs attention</b>
+            <b>yt-mcp's configuration needs attention</b>
             <ul className="flex list-disc flex-col gap-1 pl-5">
               {warnings.map((problem) => (
                 <li key={`${problem.variable} ${problem.message}`}>

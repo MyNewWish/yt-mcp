@@ -162,7 +162,7 @@ describe("the tools", () => {
       text: "Rye from an agent",
       accountIds: [account.id],
       mediaIds: [await uploadVideoId()],
-      optionsByProvider: YOUTUBE_OPTIONS,
+      optionsByConnector: YOUTUBE_OPTIONS,
       schedule: { kind: "at", at },
     });
     const post = created.value as PostDetail;
@@ -176,7 +176,7 @@ describe("the tools", () => {
 
   it("publishes once for a repeated idempotency key", async () => {
     const client = await connectMcp((await authorizeClient()).accessToken);
-    const input = { text: "Once only", accountIds: [account.id], mediaIds: [await uploadVideoId()], optionsByProvider: YOUTUBE_OPTIONS, schedule: { kind: "now" }, idempotencyKey: "agent-42" };
+    const input = { text: "Once only", accountIds: [account.id], mediaIds: [await uploadVideoId()], optionsByConnector: YOUTUBE_OPTIONS, schedule: { kind: "now" }, idempotencyKey: "agent-42" };
 
     const first = await callTool<PostDetail>(client, "create_post", input);
     const second = await callTool<PostDetail>(client, "create_post", input);
@@ -191,8 +191,8 @@ describe("the tools", () => {
 
     const mediaIds = [await uploadVideoId()];
 
-    const refused = await callTool(client, "create_post", { text: "x".repeat(5001), accountIds: [account.id], mediaIds, optionsByProvider: YOUTUBE_OPTIONS, schedule: { kind: "now" }, idempotencyKey: "k" });
-    const fixed = await callTool<PostDetail>(client, "create_post", { text: "Rye", accountIds: [account.id], mediaIds, optionsByProvider: YOUTUBE_OPTIONS, schedule: { kind: "now" }, idempotencyKey: "k" });
+    const refused = await callTool(client, "create_post", { text: "x".repeat(5001), accountIds: [account.id], mediaIds, optionsByConnector: YOUTUBE_OPTIONS, schedule: { kind: "now" }, idempotencyKey: "k" });
+    const fixed = await callTool<PostDetail>(client, "create_post", { text: "Rye", accountIds: [account.id], mediaIds, optionsByConnector: YOUTUBE_OPTIONS, schedule: { kind: "now" }, idempotencyKey: "k" });
 
     expect(refused).toMatchObject({ isError: true, value: expect.stringContaining("5,000") });
     expect(fixed.isError).toBe(false);
@@ -202,7 +202,7 @@ describe("the tools", () => {
     await world.env.DB.prepare("UPDATE accounts SET status = 'needs_reconnect'").run();
     const client = await connectMcp((await authorizeClient()).accessToken);
 
-    const result = await callTool(client, "create_post", { text: "Hi", accountIds: [account.id], mediaIds: [await uploadVideoId()], optionsByProvider: YOUTUBE_OPTIONS, schedule: { kind: "now" } });
+    const result = await callTool(client, "create_post", { text: "Hi", accountIds: [account.id], mediaIds: [await uploadVideoId()], optionsByConnector: YOUTUBE_OPTIONS, schedule: { kind: "now" } });
 
     expect(result.value).toMatchObject({ needsBrowser: true, url: `${ORIGIN}/accounts` });
   });
@@ -220,7 +220,7 @@ describe("the tools", () => {
     const first = await put();
     const again = await put();
     const forged = await worker.fetch(new Request(upload.uploadUrl.replace("size=2048", "size=99"), { method: "PUT", headers: upload.headers, body: bytes }), world.env, createFakeContext());
-    const created = await callTool<PostDetail>(client, "create_post", { text: "Fresh loaf", accountIds: [account.id], mediaIds: [upload.mediaId], optionsByProvider: YOUTUBE_OPTIONS, schedule: { kind: "draft" } });
+    const created = await callTool<PostDetail>(client, "create_post", { text: "Fresh loaf", accountIds: [account.id], mediaIds: [upload.mediaId], optionsByConnector: YOUTUBE_OPTIONS, schedule: { kind: "draft" } });
 
     expect(first.status).toBe(200);
     expect(again.status).toBe(409);
@@ -308,7 +308,7 @@ describe("Activity", () => {
   it("records nothing for read-only tools", async () => {
     const client = await connectMcp((await authorizeClient()).accessToken);
 
-    await callTool(client, "list_providers");
+    await callTool(client, "list_connectors");
     await callTool(client, "list_accounts");
     await callTool(client, "get_limits");
     await callTool(client, "list_posts");
@@ -319,7 +319,7 @@ describe("Activity", () => {
   it("records a refused change as failed, with the reason the agent was given", async () => {
     const client = await connectMcp((await authorizeClient("Cursor")).accessToken);
 
-    const refused = await callTool(client, "create_post", { text: "x".repeat(5001), accountIds: [account.id], mediaIds: [await uploadVideoId()], optionsByProvider: YOUTUBE_OPTIONS, schedule: { kind: "now" } });
+    const refused = await callTool(client, "create_post", { text: "x".repeat(5001), accountIds: [account.id], mediaIds: [await uploadVideoId()], optionsByConnector: YOUTUBE_OPTIONS, schedule: { kind: "now" } });
     const missing = await callTool(client, "delete_post", { postId: "post_gone" });
 
     expect(await readMcpActivity()).toEqual([
@@ -333,7 +333,7 @@ describe("Activity", () => {
     await world.env.DB.prepare("UPDATE accounts SET status = 'needs_reconnect'").run();
     const client = await connectMcp((await authorizeClient()).accessToken);
 
-    const result = await callTool<{ message: string }>(client, "create_post", { text: "Hi", accountIds: [account.id], mediaIds: [await uploadVideoId()], optionsByProvider: YOUTUBE_OPTIONS, schedule: { kind: "now" } });
+    const result = await callTool<{ message: string }>(client, "create_post", { text: "Hi", accountIds: [account.id], mediaIds: [await uploadVideoId()], optionsByConnector: YOUTUBE_OPTIONS, schedule: { kind: "now" } });
 
     expect(await readMcpActivity()).toEqual([expect.objectContaining({ action: "post_create", outcome: "failed", failure: (result.value as { message: string }).message })]);
   });

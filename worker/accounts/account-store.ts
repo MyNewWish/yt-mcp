@@ -3,14 +3,14 @@
 
 /** Accounts in D1. Logins are stored encrypted; nothing here leaves the Worker except AccountSummary. */
 import type { AccountSummary } from "../../shared/api";
-import type { Account, AccountId, AccountRecord, JsonObject, Millis, ProviderId, Tokens } from "../../shared/domain";
+import type { Account, AccountId, AccountRecord, JsonObject, Millis, ConnectorId, Tokens } from "../../shared/domain";
 import { encryptJson } from "../crypto";
 import { decryptSaved } from "../config/key-check";
 import type { Env } from "../env";
 import { readBudgetStatuses } from "../budgets/budget-store";
 import { createId } from "../ids";
-import type { AnyProvider, ConnectedAccount } from "../provider";
-import { findProvider } from "../providers/registry";
+import type { AnyConnector, ConnectedAccount } from "../connector";
+import { findConnector } from "../connectors/registry";
 
 const DAY_MS = 86_400_000;
 
@@ -32,7 +32,7 @@ interface AccountRow {
 function toAccount(row: AccountRow): Account {
   return {
     id: row.id as AccountId,
-    providerId: row.provider_id,
+    connectorId: row.provider_id,
     platformUserId: row.platform_user_id,
     label: row.label,
     username: row.username,
@@ -47,8 +47,8 @@ function toAccount(row: AccountRow): Account {
 /** An Account as the dashboard sees it, with its remaining Budgets. */
 export async function toAccountSummary(db: D1Database, account: Account, now: Millis): Promise<AccountSummary> {
   const reconnectInDays = account.reconnectAt === null ? null : Math.max(0, Math.ceil((account.reconnectAt - now) / DAY_MS));
-  const provider = findProvider(account.providerId);
-  return { ...account, reconnectInDays, budgets: provider ? await readBudgetStatuses(db, provider, account.id, now) : [] };
+  const connector = findConnector(account.connectorId);
+  return { ...account, reconnectInDays, budgets: connector ? await readBudgetStatuses(db, connector, account.id, now) : [] };
 }
 
 /** Every Account, oldest first. */
@@ -67,7 +67,7 @@ export async function findAccount(db: D1Database, id: AccountId): Promise<Accoun
   return row ? toAccount(row) : null;
 }
 
-/** One Account with its decrypted login, for the scheduler and Providers only. */
+/** One Account with its decrypted login, for the scheduler and Connectors only. */
 export async function readAccountRecord(env: Env, id: AccountId): Promise<AccountRecord | null> {
   const row = await findAccountRow(env.DB, id);
   if (!row) return null;
@@ -75,16 +75,16 @@ export async function readAccountRecord(env: Env, id: AccountId): Promise<Accoun
 }
 
 /**
- * Saves what a connect flow found. An account connected before (same Provider and network id) keeps its
+ * Saves what a connect flow found. An account connected before (same Connector and network id) keeps its
  * id and label and gets the new login; a new one is labelled with its username.
  */
 /** When the user must connect again: the refresh token's expiry, or the login's own when it can't renew. */
-export function findReconnectAt(provider: AnyProvider, tokens: Tokens): Millis | null {
-  return provider.tokenRefresh?.canRefresh(tokens) ? tokens.refreshExpiresAt : tokens.expiresAt;
+export function findReconnectAt(connector: AnyConnector, tokens: Tokens): Millis | null {
+  return connector.tokenRefresh?.canRefresh(tokens) ? tokens.refreshExpiresAt : tokens.expiresAt;
 }
 
-export async function saveConnectedAccounts(env: Env, provider: AnyProvider, connected: ConnectedAccount[]): Promise<Account[]> {
-  const providerId = provider.id;
+export async function saveConnectedAccounts(env: Env, connector: AnyConnector, connected: ConnectedAccount[]): Promise<Account[]> {
+  const connectorId = connector.id;
   const now = Date.now();
   const statements = await Promise.all(
     connected.map(async (c) =>
@@ -97,13 +97,13 @@ export async function saveConnectedAccounts(env: Env, provider: AnyProvider, con
            token_expires_at = excluded.token_expires_at, meta = excluded.meta`,
       ).bind(
         createId("acc"),
-        providerId,
+        connectorId,
         c.platformUserId,
         c.username ?? c.displayName ?? c.platformUserId,
         c.username,
         c.displayName,
         c.avatarUrl,
-        findReconnectAt(provider, c.tokens),
+        findReconnectAt(connector, c.tokens),
         await encryptJson(env.ENCRYPTION_KEY, c.tokens),
         c.tokens.expiresAt,
         JSON.stringify(c.meta),
@@ -116,12 +116,12 @@ export async function saveConnectedAccounts(env: Env, provider: AnyProvider, con
   const unblock = env.DB.prepare(
     `UPDATE deliveries SET retry_block = NULL WHERE retry_block = 'needs_reconnect'
      AND account_id IN (SELECT id FROM accounts WHERE provider_id = ? AND platform_user_id IN (SELECT value FROM json_each(?)))`,
-  ).bind(providerId, JSON.stringify(ids));
+  ).bind(connectorId, JSON.stringify(ids));
   await env.DB.batch([...statements, unblock]);
   const { results } = await env.DB.prepare(
     `SELECT * FROM accounts WHERE provider_id = ? AND platform_user_id IN (${ids.map(() => "?").join(", ")}) ORDER BY created_at, id`,
   )
-    .bind(providerId, ...ids)
+    .bind(connectorId, ...ids)
     .all<AccountRow>();
   return results.map(toAccount);
 }
@@ -150,8 +150,8 @@ export async function deleteAccount(db: D1Database, id: AccountId): Promise<bool
   return result.meta.changes > 0;
 }
 
-/** How many Accounts each Provider has. */
-export async function countAccountsByProvider(db: D1Database): Promise<Map<ProviderId, number>> {
+/** How many Accounts each Connector has. */
+export async function countAccountsByConnector(db: D1Database): Promise<Map<ConnectorId, number>> {
   const { results } = await db.prepare("SELECT provider_id, COUNT(*) AS n FROM accounts GROUP BY provider_id").all<{ provider_id: string; n: number }>();
   return new Map(results.map((r) => [r.provider_id, r.n]));
 }

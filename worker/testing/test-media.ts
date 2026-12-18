@@ -2,7 +2,7 @@
 // Copyright (c) 2026 MyNewWish LLC <https://mynewwish.com>
 
 import type { MediaId, MediaType } from "../../shared/domain";
-import type { MediaHandle } from "../provider";
+import type { MediaHandle } from "../connector";
 
 /** What a test media file looks like. */
 export interface TestMediaInput {
@@ -27,7 +27,7 @@ export function createTestMedia(input: TestMediaInput, id = "media_1"): MediaHan
     durationMs: input.durationMs ?? (kind === "video" ? 30_000 : null),
     width: input.width ?? 1080,
     height: input.height ?? 1920,
-    url: `https://fanout.example.workers.dev/media/${id}?sig=test`,
+    url: `https://yt-mcp.example.workers.dev/media/${id}?sig=test`,
     async open(range) {
       const length = range ? Math.min(range.length, sizeBytes - range.offset) : sizeBytes;
       return new Response(new Uint8Array(length).fill(7)).body as ReadableStream<Uint8Array>;

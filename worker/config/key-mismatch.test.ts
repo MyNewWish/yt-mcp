@@ -47,7 +47,7 @@ async function advanceTo(at: number): Promise<void> {
   vi.setSystemTime(at);
 }
 
-/** Saves an Account the way v0.1.0 did, before Fanout stored a key check. */
+/** Saves an Account the way v0.1.0 did, before yt-mcp stored a key check. */
 async function seedAccountFromOlderVersion(id: string, key: string): Promise<void> {
   await readSetup(); // migrates the database
   world.env.DB.sqlite
@@ -80,7 +80,7 @@ describe("a changed ENCRYPTION_KEY", () => {
   it("makes the API answer with the key-mismatch error, not a generic one", async () => {
     world.env.ENCRYPTION_KEY = OTHER_KEY;
 
-    const { status, body } = await world.call<ApiError>("GET", "/api/providers/youtube");
+    const { status, body } = await world.call<ApiError>("GET", "/api/connectors/youtube");
 
     expect(status).toBe(503);
     expect(body.error.code).toBe("key_mismatch");
@@ -93,7 +93,7 @@ describe("a changed ENCRYPTION_KEY", () => {
     world.env.ENCRYPTION_KEY = OTHER_KEY;
 
     await readSetup();
-    await world.call("GET", "/api/providers/youtube");
+    await world.call("GET", "/api/connectors/youtube");
     await advanceTo(at + MINUTE_MS);
     await readSetup();
     world.env.ENCRYPTION_KEY = originalKey;
@@ -109,7 +109,7 @@ describe("a changed ENCRYPTION_KEY", () => {
 
     await runUpkeep(world.env);
 
-    expect(console.error).toHaveBeenCalledWith(expect.stringMatching(/^fanout config: blocking ENCRYPTION_KEY: .*doesn't match/));
+    expect(console.error).toHaveBeenCalledWith(expect.stringMatching(/^yt-mcp config: blocking ENCRYPTION_KEY: .*doesn't match/));
     expect(console.error).not.toHaveBeenCalledWith(expect.stringContaining(OTHER_KEY));
   });
 
@@ -119,10 +119,10 @@ describe("a changed ENCRYPTION_KEY", () => {
     world.env.ENCRYPTION_KEY = originalKey;
 
     const setup = await readSetup();
-    const provider = await world.call("GET", "/api/providers/youtube");
+    const connector = await world.call("GET", "/api/connectors/youtube");
 
     expect(setup).toMatchObject({ isSignInConfigured: true, configurationProblems: [] });
-    expect(provider.status).toBe(200);
+    expect(connector.status).toBe(200);
   });
 
   it("raises a new Notification if the key stops matching again after being restored", async () => {

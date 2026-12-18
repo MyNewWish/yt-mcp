@@ -5,18 +5,18 @@
  * The remote MCP server's tools (Streamable HTTP at /mcp, OAuth-protected).
  *
  * Inputs are Zod schemas, so one definition validates calls and is published to clients as JSON
- * Schema. Post tools embed every installed Provider's options schema, which is why the tools are
+ * Schema. Post tools embed every installed Connector's options schema, which is why the tools are
  * built from the registry. Results reuse the internal API's shapes (CODING_STANDARDS.md section 4).
  */
 import { z } from "zod";
-import type { NeedsBrowser, PostDetail, PostSummary, Page, AccountSummary, ProviderSummary } from "../../shared/api";
+import type { NeedsBrowser, PostDetail, PostSummary, Page, AccountSummary, ConnectorSummary } from "../../shared/api";
 import type { BudgetCheck, MediaId, Millis, PostId } from "../../shared/domain";
 import { MAX_UPLOAD_BYTES, MEDIA_TYPES, POST_STATUSES } from "../../shared/domain";
-import type { AnyProvider } from "../provider";
+import type { AnyConnector } from "../connector";
 
 /** Every tool the MCP server offers. */
 export const MCP_TOOL_NAMES = [
-  "list_providers",
+  "list_connectors",
   "list_accounts",
   "get_limits",
   "create_media_upload",
@@ -64,21 +64,21 @@ const scheduleSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("at"), at: isoTimeSchema }),
 ]);
 
-/** Builds the tools for the installed Providers. */
-export function buildMcpTools(providers: readonly AnyProvider[]) {
-  const optionsByProviderSchema = z
-    .strictObject(Object.fromEntries(providers.map((p) => [p.id, p.options.optional()])))
-    .describe("Options per provider id; only for providers the post targets.");
-  const textByProviderSchema = z
-    .strictObject(Object.fromEntries(providers.map((p) => [p.id, z.string().max(100_000).optional()])))
-    .describe("Text to use instead of `text` for one provider.");
+/** Builds the tools for the installed Connectors. */
+export function buildMcpTools(connectors: readonly AnyConnector[]) {
+  const optionsByConnectorSchema = z
+    .strictObject(Object.fromEntries(connectors.map((p) => [p.id, p.options.optional()])))
+    .describe("Options per connector id; only for connectors the post targets.");
+  const textByConnectorSchema = z
+    .strictObject(Object.fromEntries(connectors.map((p) => [p.id, z.string().max(100_000).optional()])))
+    .describe("Text to use instead of `text` for one connector.");
   const accountIdsSchema = z.array(idSchema).min(1).max(50).describe("Account ids from list_accounts.");
   const mediaIdsSchema = z.array(idSchema).max(20).describe("Media ids from create_media_upload, after the file was uploaded.");
 
   return {
-    list_providers: {
-      name: "list_providers",
-      title: "List providers",
+    list_connectors: {
+      name: "list_connectors",
+      title: "List connectors",
       description: "Social networks this instance supports, whether each is set up (setupUrl opens it in the dashboard), and its content limits.",
       input: z.object({}),
       annotations: READ_ONLY_TOOL,
@@ -87,7 +87,7 @@ export function buildMcpTools(providers: readonly AnyProvider[]) {
       name: "list_accounts",
       title: "List accounts",
       description: "Connected social accounts. Use their ids in create_post. Connecting an account happens in the dashboard.",
-      input: z.object({ providerId: z.string().optional() }),
+      input: z.object({ connectorId: z.string().optional() }),
       annotations: READ_ONLY_TOOL,
     },
     get_limits: {
@@ -117,10 +117,10 @@ export function buildMcpTools(providers: readonly AnyProvider[]) {
       description: "Save a draft, schedule a post, or publish now to one or more accounts.",
       input: z.object({
         text: z.string().max(100_000),
-        textByProvider: textByProviderSchema.optional(),
+        textByConnector: textByConnectorSchema.optional(),
         accountIds: accountIdsSchema,
         mediaIds: mediaIdsSchema.optional(),
-        optionsByProvider: optionsByProviderSchema.optional(),
+        optionsByConnector: optionsByConnectorSchema.optional(),
         schedule: scheduleSchema,
         idempotencyKey: z.string().min(1).max(255).optional().describe("Repeat a call with the same key to get the first result instead of a second post."),
       }),
@@ -133,10 +133,10 @@ export function buildMcpTools(providers: readonly AnyProvider[]) {
       input: z.object({
         postId: idSchema,
         text: z.string().max(100_000).optional(),
-        textByProvider: textByProviderSchema.optional(),
+        textByConnector: textByConnectorSchema.optional(),
         accountIds: accountIdsSchema.optional(),
         mediaIds: mediaIdsSchema.optional(),
-        optionsByProvider: optionsByProviderSchema.optional(),
+        optionsByConnector: optionsByConnectorSchema.optional(),
         schedule: scheduleSchema.optional(),
       }),
       annotations: POST_CHANGE_TOOL,
@@ -151,11 +151,11 @@ export function buildMcpTools(providers: readonly AnyProvider[]) {
     list_posts: {
       name: "list_posts",
       title: "List posts",
-      description: "Posts, newest first, with each delivery's status, filtered by status, account, provider or text.",
+      description: "Posts, newest first, with each delivery's status, filtered by status, account, connector or text.",
       input: z.object({
         status: z.enum(POST_STATUSES).optional(),
         accountId: idSchema.optional(),
-        providerId: z.string().optional(),
+        connectorId: z.string().optional(),
         search: z.string().max(200).optional(),
         cursor: z.string().optional(),
         limit: z.number().int().min(1).max(100).default(20),
@@ -179,18 +179,18 @@ export function buildMcpTools(providers: readonly AnyProvider[]) {
   } satisfies { [K in McpToolName]: McpTool<z.ZodType> & { name: K } };
 }
 
-/** The tools for a set of Providers. */
+/** The tools for a set of Connectors. */
 export type McpTools = ReturnType<typeof buildMcpTools>;
 /** A tool's validated input. */
 export type McpInput<K extends McpToolName> = z.output<McpTools[K]["input"]>;
 
 /** What each tool returns. Shapes are the internal API's; tools that need the user in a browser return NeedsBrowser. */
 export interface McpResults {
-  list_providers: ProviderSummary[];
+  list_connectors: ConnectorSummary[];
   list_accounts: AccountSummary[];
   get_limits: BudgetCheck[];
   create_media_upload: { mediaId: MediaId; uploadUrl: string; method: "PUT"; headers: Record<string, string>; expiresAt: Millis };
-  /** NeedsBrowser when a target Account must be reconnected or its Provider App isn't set up. */
+  /** NeedsBrowser when a target Account must be reconnected or its Connector App isn't set up. */
   create_post: PostDetail | NeedsBrowser;
   update_post: PostDetail | NeedsBrowser;
   get_post: PostDetail;

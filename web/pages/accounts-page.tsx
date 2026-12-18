@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 MyNewWish LLC <https://mynewwish.com>
 
-/** Connected Accounts, grouped by Provider (design: Accounts). */
+/** Connected Accounts, grouped by Connector (design: Accounts). */
 import { useState, type FormEvent } from "react";
 import { Link, useNavigate } from "react-router";
 import type { AccountSummary } from "../../shared/api";
@@ -16,10 +16,10 @@ const RECONNECT_WARNING_DAYS = 7;
 /** Every connected Account. */
 export function AccountsPage() {
   const { bootstrap } = useBootstrap();
-  const { accounts, providers } = bootstrap;
-  const groups = providers.map((p) => ({ provider: p, accounts: accounts.filter((a) => a.providerId === p.id) })).filter((g) => g.accounts.length > 0);
+  const { accounts, connectors } = bootstrap;
+  const groups = connectors.map((p) => ({ connector: p, accounts: accounts.filter((a) => a.connectorId === p.id) })).filter((g) => g.accounts.length > 0);
   const expiring = accounts.filter((a) => a.status === "active" && a.reconnectInDays !== null && a.reconnectInDays <= RECONNECT_WARNING_DAYS);
-  const nameOf = (providerId: string) => providers.find((p) => p.id === providerId)?.name ?? providerId;
+  const nameOf = (connectorId: string) => connectors.find((p) => p.id === connectorId)?.name ?? connectorId;
 
   return (
     <div className="mx-auto flex max-w-[1160px] flex-col gap-6 px-6 pt-8 pb-14">
@@ -27,11 +27,11 @@ export function AccountsPage() {
         title="Accounts"
         lead={
           accounts.length === 0
-            ? "No accounts yet. Set up a provider, then connect as many accounts as you like."
-            : `${accounts.length} account${accounts.length === 1 ? "" : "s"} on ${groups.length} provider${groups.length === 1 ? "" : "s"}. Labels are yours, to tell similar accounts apart.`
+            ? "No accounts yet. Set up a connector, then connect as many accounts as you like."
+            : `${accounts.length} account${accounts.length === 1 ? "" : "s"} on ${groups.length} connector${groups.length === 1 ? "" : "s"}. Labels are yours, to tell similar accounts apart.`
         }
         action={
-          <Link to="/providers" className={`${buttonClass("primary")} px-4.5`}>
+          <Link to="/connectors" className={`${buttonClass("primary")} px-4.5`}>
             Connect an account
           </Link>
         }
@@ -40,19 +40,19 @@ export function AccountsPage() {
         <div key={account.id} role="status" className="bg-warn-bg text-warn flex flex-wrap items-center gap-3 rounded-xl px-4 py-3 text-sm leading-normal">
           <span className="flex-[1_1_320px]">
             <b>
-              {nameOf(account.providerId)} · {account.label}
+              {nameOf(account.connectorId)} · {account.label}
             </b>{" "}
-            stops working in {account.reconnectInDays} day{account.reconnectInDays === 1 ? "" : "s"}. {nameOf(account.providerId)} logins can't renew
+            stops working in {account.reconnectInDays} day{account.reconnectInDays === 1 ? "" : "s"}. {nameOf(account.connectorId)} logins can't renew
             themselves, so reconnect it before then.
           </span>
-          <Link to={`/providers/${account.providerId}`} className={buttonClass()}>
+          <Link to={`/connectors/${account.connectorId}`} className={buttonClass()}>
             Reconnect now
           </Link>
         </div>
       ))}
-      {groups.map(({ provider, accounts: groupAccounts }) => (
-        <section key={provider.id} className="flex flex-col gap-2.5">
-          <h2 className="font-display text-lg font-bold">{provider.name}</h2>
+      {groups.map(({ connector, accounts: groupAccounts }) => (
+        <section key={connector.id} className="flex flex-col gap-2.5">
+          <h2 className="font-display text-lg font-bold">{connector.name}</h2>
           <div className="overflow-x-auto">
             <table className="bg-panel border-line w-full min-w-[640px] border-separate border-spacing-0 overflow-clip rounded-[14px] border text-sm">
               <thead>
@@ -156,7 +156,7 @@ function AccountTableRow({ account }: { account: AccountSummary }) {
       <td className="border-line border-t px-4 py-3 text-right">
         <div className="flex justify-end gap-2">
           {needsReconnect || isExpiringSoon ? (
-            <button type="button" className={buttonClass(needsReconnect ? "primary" : "secondary")} onClick={() => void navigate(`/providers/${account.providerId}`)}>
+            <button type="button" className={buttonClass(needsReconnect ? "primary" : "secondary")} onClick={() => void navigate(`/connectors/${account.connectorId}`)}>
               Reconnect
             </button>
           ) : (

@@ -9,7 +9,7 @@
  */
 import { z } from "zod";
 import type { JsonObject, Tokens } from "../../../shared/domain";
-import { defineProvider, ProviderError, type AppCredentials, type Fetch, type MediaHandle, type StepContext, type StepResult } from "../../provider";
+import { defineConnector, ConnectorError, type AppCredentials, type Fetch, type MediaHandle, type StepContext, type StepResult } from "../../connector";
 import { readRetryAfterMs } from "../http";
 
 const API = "https://www.googleapis.com/youtube/v3";
@@ -84,17 +84,17 @@ const START: YouTubeState = { phase: "upload", sessionCount: 0, sessionUrl: null
 
 // ---------- errors and calls ----------
 
-/** Maps a failed Google answer to a ProviderError. */
-function toProviderError(response: Response, data: JsonObject, what: string): ProviderError {
+/** Maps a failed Google answer to a ConnectorError. */
+function toConnectorError(response: Response, data: JsonObject, what: string): ConnectorError {
   const error = (data.error && typeof data.error === "object" ? data.error : {}) as JsonObject;
   const reason = String(((Array.isArray(error.errors) ? error.errors[0] : {}) as JsonObject)?.reason ?? "");
   const detail = typeof error.message === "string" ? error.message : typeof data.error_description === "string" ? data.error_description : `YouTube answered ${response.status}`;
-  if (response.status === 401 || data.error === "invalid_grant") return new ProviderError("YouTube refused the login. Reconnect the channel.", { needsReconnect: true });
+  if (response.status === 401 || data.error === "invalid_grant") return new ConnectorError("YouTube refused the login. Reconnect the channel.", { needsReconnect: true });
   if (reason === "quotaExceeded" || reason === "uploadLimitExceeded") {
-    return new ProviderError(`YouTube's daily quota for your Google Cloud project is used up; it resets at midnight Pacific time. (${detail})`, { isRetryable: true, retryAfterMs: 6 * 3_600_000 });
+    return new ConnectorError(`YouTube's daily quota for your Google Cloud project is used up; it resets at midnight Pacific time. (${detail})`, { isRetryable: true, retryAfterMs: 6 * 3_600_000 });
   }
-  if (response.status === 429 || response.status >= 500 || reason === "rateLimitExceeded") return new ProviderError(`${what}: ${detail}`, { isRetryable: true, retryAfterMs: readRetryAfterMs(response) });
-  return new ProviderError(`${what}: ${detail}`);
+  if (response.status === 429 || response.status >= 500 || reason === "rateLimitExceeded") return new ConnectorError(`${what}: ${detail}`, { isRetryable: true, retryAfterMs: readRetryAfterMs(response) });
+  return new ConnectorError(`${what}: ${detail}`);
 }
 
 async function readJson(response: Response): Promise<JsonObject> {
@@ -104,7 +104,7 @@ async function readJson(response: Response): Promise<JsonObject> {
 async function callGoogle(fetch: Fetch, url: string, token: string, what: string): Promise<JsonObject> {
   const response = await fetch(url, { headers: { authorization: `Bearer ${token}` } });
   const data = await readJson(response);
-  if (!response.ok) throw toProviderError(response, data, what);
+  if (!response.ok) throw toConnectorError(response, data, what);
   return data;
 }
 
@@ -115,7 +115,7 @@ function isTesting(app: AppCredentials): boolean {
 }
 
 async function requestTokens(fetch: Fetch, app: AppCredentials, params: Record<string, string>, what: string, previous: Tokens | null): Promise<Tokens> {
-  if (!app.clientId || !app.clientSecret) throw new ProviderError("Add your Google client ID and secret first.");
+  if (!app.clientId || !app.clientSecret) throw new ConnectorError("Add your Google client ID and secret first.");
   const response = await fetch(TOKEN_URL, {
     method: "POST",
     headers: { "content-type": "application/x-www-form-urlencoded" },
@@ -123,8 +123,8 @@ async function requestTokens(fetch: Fetch, app: AppCredentials, params: Record<s
   });
   const data = await readJson(response);
   if (!response.ok || typeof data.access_token !== "string") {
-    if (response.status === 429 || response.status >= 500) throw new ProviderError(`${what}: Google answered ${response.status}`, { isRetryable: true });
-    throw new ProviderError(`${what}: ${String(data.error_description ?? data.error ?? response.status)}`, { needsReconnect: true });
+    if (response.status === 429 || response.status >= 500) throw new ConnectorError(`${what}: Google answered ${response.status}`, { isRetryable: true });
+    throw new ConnectorError(`${what}: ${String(data.error_description ?? data.error ?? response.status)}`, { needsReconnect: true });
   }
   const now = Date.now();
   return {
@@ -151,7 +151,7 @@ async function readUploadProgress(ctx: StepContext, sessionUrl: string, sizeByte
     return { nextByte: range ? Number(range[1]) + 1 : 0 };
   }
   if (response.status === 404 || response.status === 410) return "expired";
-  throw toProviderError(response, await readJson(response), "YouTube upload");
+  throw toConnectorError(response, await readJson(response), "YouTube upload");
 }
 
 /** Starts an upload session, once per session number: the video's details go with it. */
@@ -173,7 +173,7 @@ function startSession(ctx: StepContext, video: MediaHandle, description: string,
     });
     const location = response.headers.get("location");
     // An unused session uploads nothing, so a failed start is safe to repeat.
-    if (!response.ok || !location) throw toProviderError(response, await readJson(response), "YouTube refused the video");
+    if (!response.ok || !location) throw toConnectorError(response, await readJson(response), "YouTube refused the video");
     return location;
   });
 }
@@ -200,12 +200,12 @@ async function continueUpload(ctx: StepContext, video: MediaHandle, description:
     });
     if (response.status === 200 || response.status === 201) {
       const data = await readJson(response);
-      if (typeof data.id !== "string") throw new ProviderError("YouTube didn't say which video it made.", { isRetryable: true });
+      if (typeof data.id !== "string") throw new ConnectorError("YouTube didn't say which video it made.", { isRetryable: true });
       return finishUpload(ctx, options, state, data.id);
     }
     if (response.status === 404 || response.status === 410) return wait(0, { sessionUrl: null });
     // The next Step asks again how much arrived, so an interruption resumes rather than restarts.
-    if (response.status !== 308) throw toProviderError(response, await readJson(response), "YouTube upload");
+    if (response.status !== 308) throw toConnectorError(response, await readJson(response), "YouTube upload");
     const range = /bytes=0-(\d+)/.exec(response.headers.get("range") ?? "");
     nextByte = range ? Number(range[1]) + 1 : nextByte;
   }
@@ -240,7 +240,7 @@ async function continueThumbnail(ctx: StepContext, state: YouTubeState, thumbnai
     body: await new Response(await thumbnail.open()).arrayBuffer(),
   });
   if (!response.ok) {
-    const error = toProviderError(response, await readJson(response), "YouTube thumbnail");
+    const error = toConnectorError(response, await readJson(response), "YouTube thumbnail");
     if (error.isRetryable || error.needsReconnect) throw error;
     // The video is published; a thumbnail YouTube won't take (an unverified channel) doesn't undo that.
     console.warn(`YouTube video ${videoId} kept its own thumbnail: ${error.message}`);
@@ -248,7 +248,7 @@ async function continueThumbnail(ctx: StepContext, state: YouTubeState, thumbnai
   return buildDone(videoId, { quota_unit: THUMBNAIL_UNITS });
 }
 
-export const youtubeProvider = defineProvider({
+export const youtubeConnector = defineConnector({
   id: "youtube",
   name: "YouTube",
   icon: "youtube",
@@ -260,7 +260,7 @@ export const youtubeProvider = defineProvider({
     steps: [
       {
         title: "Create a Google Cloud project",
-        body: "In the **Google Cloud console**, create a project named **Fanout**, then open **APIs & Services › Library** and enable the **YouTube Data API v3**.",
+        body: "In the **Google Cloud console**, create a project named **yt-mcp**, then open **APIs & Services › Library** and enable the **YouTube Data API v3**.",
         link: { label: "Open the Google Cloud console", url: "https://console.cloud.google.com/projectcreate" },
       },
       {
@@ -269,7 +269,7 @@ export const youtubeProvider = defineProvider({
       },
       {
         title: "Testing or In production",
-        body: "In **Testing**, only test users can connect and YouTube logins **expire after 7 days**: Fanout warns you and you reconnect in one click. Choose **Publish app** (In production) to keep logins: Google then shows an **unverified app** warning when you connect, which you can pass by choosing *Advanced › Go to Fanout*. Write which one you chose below.",
+        body: "In **Testing**, only test users can connect and YouTube logins **expire after 7 days**: yt-mcp warns you and you reconnect in one click. Choose **Publish app** (In production) to keep logins: Google then shows an **unverified app** warning when you connect, which you can pass by choosing *Advanced › Go to yt-mcp*. Write which one you chose below.",
       },
       {
         title: "Create the OAuth client",
@@ -278,7 +278,7 @@ export const youtubeProvider = defineProvider({
       },
     ],
     testModeNotes: [
-      "In Testing, YouTube logins expire after 7 days; Fanout warns you a day ahead and you reconnect.",
+      "In Testing, YouTube logins expire after 7 days; yt-mcp warns you a day ahead and you reconnect.",
       "Uploads count against your project's daily quota: 100 uploads, and 10,000 units for everything else (a custom thumbnail uses 50). It resets at midnight Pacific time.",
     ],
   },
@@ -319,7 +319,7 @@ export const youtubeProvider = defineProvider({
       const tokens = await requestTokens(fetch, app, { grant_type: "authorization_code", code, redirect_uri: redirectUri, code_verifier: codeVerifier ?? "" }, "Google sign-in failed", null);
       const data = await callGoogle(fetch, `${API}/channels?part=snippet&mine=true&maxResults=50`, tokens.accessToken, "YouTube channel list");
       const channels = (Array.isArray(data.items) ? data.items : []) as JsonObject[];
-      if (channels.length === 0) throw new ProviderError("This Google account has no YouTube channel. Create one on YouTube, or sign in with the account that owns it.");
+      if (channels.length === 0) throw new ConnectorError("This Google account has no YouTube channel. Create one on YouTube, or sign in with the account that owns it.");
       return channels.map((channel) => {
         const snippet = (channel.snippet ?? {}) as JsonObject;
         const thumbnail = (((snippet.thumbnails ?? {}) as JsonObject).default ?? {}) as JsonObject;
@@ -362,7 +362,7 @@ export const youtubeProvider = defineProvider({
   },
   async loadComposerHints() {
     return {
-      notices: ["Square or vertical videos up to 3 minutes become **Shorts**; YouTube decides, not Fanout."],
+      notices: ["Square or vertical videos up to 3 minutes become **Shorts**; YouTube decides, not yt-mcp."],
       choicesByOption: {},
       disabledOptions: [],
       maxVideoDurationMs: null,
@@ -374,7 +374,7 @@ export const youtubeProvider = defineProvider({
   async publish(ctx, input) {
     const state = { ...START, ...input.state } as YouTubeState;
     const video = input.media.find((m) => m.kind === "video");
-    if (!video) throw new ProviderError("YouTube needs a video.");
+    if (!video) throw new ConnectorError("YouTube needs a video.");
     if (state.phase === "upload") return continueUpload(ctx, video, input.text, input.options, state);
     return continueThumbnail(ctx, state, input.optionMedia?.thumbnailMediaId);
   },

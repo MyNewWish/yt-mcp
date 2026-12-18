@@ -34,10 +34,10 @@ describe("logging configuration problems", () => {
     env.ALLOWED_EMAILS = "owner@example.com;ops@example.com";
 
     for (let i = 0; i < 3; i++) await worker.fetch(new Request(`${ORIGIN}/api/setup`), env, createFakeContext());
-    const afterRequests = logs.filter((line) => line.startsWith("fanout config:") && line.includes("ALLOWED_EMAILS"));
+    const afterRequests = logs.filter((line) => line.startsWith("yt-mcp config:") && line.includes("ALLOWED_EMAILS"));
     await runCron(env);
     await runCron(env);
-    const afterCrons = logs.filter((line) => line.startsWith("fanout config:") && line.includes("ALLOWED_EMAILS"));
+    const afterCrons = logs.filter((line) => line.startsWith("yt-mcp config:") && line.includes("ALLOWED_EMAILS"));
 
     expect(afterRequests).toHaveLength(1);
     expect(afterCrons).toHaveLength(3);
@@ -49,6 +49,6 @@ describe("logging configuration problems", () => {
     delete env.DB;
 
     await expect(runCron(env as FakeEnv)).resolves.toBeUndefined();
-    expect(logs.some((line) => line.startsWith("fanout config: blocking DB:"))).toBe(true);
+    expect(logs.some((line) => line.startsWith("yt-mcp config: blocking DB:"))).toBe(true);
   });
 });

@@ -3,25 +3,25 @@
 
 /**
  * The one interface a social network integration implements. Adding a network means writing one
- * module that satisfies `Provider` and adding it to the registry; nothing else changes.
+ * module that satisfies `Connector` and adding it to the registry; nothing else changes.
  *
- * A Provider only talks to its network. The scheduler owns everything around it: retries, Budgets,
+ * A Connector only talks to its network. The scheduler owns everything around it: retries, Budgets,
  * when to refresh logins, the never-post-twice journal, media cleanup and Notifications.
  */
 import { z } from "zod";
-import type { AccountRecord, BudgetAction, BudgetCost, ErrorTraits, JsonObject, JsonValue, Media, Millis, ProviderId, Tokens } from "../shared/domain";
-import type { ComposerHints, ContentLimits, Field, FieldValues, RateLimit, SetupGuide } from "../shared/provider-data";
+import type { AccountRecord, BudgetAction, BudgetCost, ErrorTraits, JsonObject, JsonValue, Media, Millis, ConnectorId, Tokens } from "../shared/domain";
+import type { ComposerHints, ContentLimits, Field, FieldValues, RateLimit, SetupGuide } from "../shared/connector-data";
 
-/** The saved Provider App values. */
+/** The saved Connector App values. */
 export type AppCredentials = FieldValues;
 
-// ---------- context handed to Provider methods ----------
+// ---------- context handed to Connector methods ----------
 
 /** Network calls go through this, so tests can fake them and the scheduler can read rate-limit headers. */
 export type Fetch = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
 
-/** What every Provider method that acts for an Account receives. */
-export interface ProviderContext {
+/** What every Connector method that acts for an Account receives. */
+export interface ConnectorContext {
   app: AppCredentials;
   account: AccountRecord;
   fetch: Fetch;
@@ -30,12 +30,12 @@ export interface ProviderContext {
 /**
  * Sends a call at most once per attempt, for networks with no way to tell whether a post already
  * exists: repeated after a crash, it returns the saved answer, or fails as unconfirmed if the crash came
- * mid-call. Throw a ProviderError from the call only when the network answered and nothing was posted.
+ * mid-call. Throw a ConnectorError from the call only when the network answered and nothing was posted.
  */
 export type RunOnce = <T extends JsonValue>(key: string, call: () => Promise<T>) => Promise<T>;
 
-/** What a publish Step receives on top of `ProviderContext`. */
-export interface StepContext extends ProviderContext {
+/** What a publish Step receives on top of `ConnectorContext`. */
+export interface StepContext extends ConnectorContext {
   /** Persist a login the network rotated during the Step. */
   saveTokens(tokens: Tokens): Promise<void>;
   now(): Millis;
@@ -79,10 +79,10 @@ export interface CredentialsConnect {
   verifyCredentials(input: { values: FieldValues; fetch: Fetch }): Promise<ConnectedAccount[]>;
 }
 
-/** How a Provider connects Accounts. */
+/** How a Connector connects Accounts. */
 export type ConnectMethod = OAuthConnect | CredentialsConnect;
 
-/** How a Provider renews a login. The scheduler decides when; the Provider only knows how. */
+/** How a Connector renews a login. The scheduler decides when; the Connector only knows how. */
 export interface TokenRefresh {
   /** How long before `expiresAt` to refresh. */
   refreshAheadMs: Millis;
@@ -95,7 +95,7 @@ export interface TokenRefresh {
   expiryWarningMs?: Millis;
   /** False when this login can't be refreshed (LinkedIn without a refresh token); the user is warned 7 days ahead instead. */
   canRefresh(tokens: Tokens): boolean;
-  refreshTokens(ctx: ProviderContext): Promise<Tokens>;
+  refreshTokens(ctx: ConnectorContext): Promise<Tokens>;
 }
 
 /** A limit read live from the network (Instagram, Threads). Read at most once per window. */
@@ -111,9 +111,9 @@ export interface RemainingAllowance {
 /** Facts about a media file that limits and validation need. */
 export type MediaFacts = Pick<Media, "id" | "type" | "kind" | "sizeBytes" | "filename" | "durationMs" | "width" | "height">;
 
-/** A Post as a Provider sees it before publishing. */
+/** A Post as a Connector sees it before publishing. */
 export interface PostDraft<Options> {
-  /** The Post's text, or this Provider's override. */
+  /** The Post's text, or this Connector's override. */
   text: string;
   media: MediaFacts[];
   options: Options;
@@ -149,14 +149,14 @@ export type StepResult =
  * Thrown from a Step or a connect flow to report a mapped network error; the scheduler turns it
  * into an error StepResult. Any other thrown error counts as retryable.
  */
-export class ProviderError extends Error implements ErrorTraits {
+export class ConnectorError extends Error implements ErrorTraits {
   readonly isRetryable: boolean;
   readonly needsReconnect: boolean;
   readonly retryAfterMs: Millis | null;
 
   constructor(message: string, traits: Partial<ErrorTraits> = {}) {
     super(message);
-    this.name = "ProviderError";
+    this.name = "ConnectorError";
     this.isRetryable = traits.isRetryable ?? false;
     this.needsReconnect = traits.needsReconnect ?? false;
     this.retryAfterMs = traits.retryAfterMs ?? null;
@@ -166,13 +166,13 @@ export class ProviderError extends Error implements ErrorTraits {
 // ---------- the interface ----------
 
 /** A social network integration. */
-export interface Provider<Options extends z.ZodObject = z.ZodObject> {
-  id: ProviderId;
+export interface Connector<Options extends z.ZodObject = z.ZodObject> {
+  id: ConnectorId;
   name: string;
   /** Icon name from the dashboard's icon set. */
   icon: string;
   guide: SetupGuide;
-  /** Provider App fields; empty when no developer app is needed (Bluesky). */
+  /** Connector App fields; empty when no developer app is needed (Bluesky). */
   appFields: Field[];
   connect: ConnectMethod;
   /** Omitted when logins never expire (Facebook Page tokens). */
@@ -187,9 +187,9 @@ export interface Provider<Options extends z.ZodObject = z.ZodObject> {
    */
   options: Options;
   /** Live allowance from the network, when it offers one. */
-  readAllowance?(ctx: ProviderContext): Promise<RemainingAllowance[]>;
+  readAllowance?(ctx: ConnectorContext): Promise<RemainingAllowance[]>;
   /** Per-Account facts the composer must show before posting (TikTok creator info). */
-  loadComposerHints?(ctx: ProviderContext): Promise<ComposerHints>;
+  loadComposerHints?(ctx: ConnectorContext): Promise<ComposerHints>;
   /** Budget a Post will use; omitted means one post. YouTube adds its quota units. */
   estimateCost?(post: PostDraft<z.output<Options>>): BudgetCost;
   /** Checks the options schema can't express (e.g. Bluesky's byte limit). Returns problems in plain words. */
@@ -198,22 +198,22 @@ export interface Provider<Options extends z.ZodObject = z.ZodObject> {
   publish(ctx: StepContext, input: StepInput<z.output<Options>>): Promise<StepResult>;
 }
 
-/** Any Provider, for the registry. */
-export type AnyProvider = Provider<z.ZodObject>;
+/** Any Connector, for the registry. */
+export type AnyConnector = Connector<z.ZodObject>;
 
 /** Identity function that makes TypeScript infer the options type from the schema. */
-export function defineProvider<Options extends z.ZodObject>(provider: Provider<Options>): Provider<Options> {
-  return provider;
+export function defineConnector<Options extends z.ZodObject>(connector: Connector<Options>): Connector<Options> {
+  return connector;
 }
 
-/** The Provider's options as JSON Schema, for the composer's generated fields. */
-export function toOptionsJsonSchema(provider: AnyProvider): JsonObject {
-  return z.toJSONSchema(provider.options, { io: "input" }) as JsonObject;
+/** The Connector's options as JSON Schema, for the composer's generated fields. */
+export function toOptionsJsonSchema(connector: AnyConnector): JsonObject {
+  return z.toJSONSchema(connector.options, { io: "input" }) as JsonObject;
 }
 
 /** Options that hold the id of an uploaded file, marked `.meta({ "x-media": "image" })` in the schema. */
-export function listOptionMediaKeys(provider: AnyProvider): string[] {
-  const properties = (toOptionsJsonSchema(provider).properties ?? {}) as Record<string, JsonObject>;
+export function listOptionMediaKeys(connector: AnyConnector): string[] {
+  const properties = (toOptionsJsonSchema(connector).properties ?? {}) as Record<string, JsonObject>;
   return Object.entries(properties)
     .filter(([, schema]) => typeof schema["x-media"] === "string")
     .map(([key]) => key);

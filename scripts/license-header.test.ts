@@ -44,7 +44,7 @@ describe("findFilesMissingHeader", () => {
     expect(
       check({
         "package.json": "{}",
-        "README.md": "# Fanout",
+        "README.md": "# yt-mcp",
         "package-lock.json": "{}",
         "node_modules/x/index.js": "x",
         "dist/assets/index.js": "x",

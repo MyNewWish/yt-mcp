@@ -15,7 +15,7 @@ const SAFE_METHODS = ["GET", "HEAD", "OPTIONS"];
 export function requireSameOrigin(): MiddlewareHandler<AppEnv> {
   return async (c, next) => {
     if (!SAFE_METHODS.includes(c.req.method) && c.req.header("origin") !== new URL(c.req.url).origin) {
-      return createErrorResponse("forbidden", "This request must come from the Fanout dashboard.");
+      return createErrorResponse("forbidden", "This request must come from the yt-mcp dashboard.");
     }
     await next();
   };

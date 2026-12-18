@@ -2,7 +2,7 @@
 // Copyright (c) 2026 MyNewWish LLC <https://mynewwish.com>
 
 /**
- * The upkeep Fanout ran from a cron, run instead from one Durable Object's alarm every 15 minutes:
+ * The upkeep yt-mcp ran from a cron, run instead from one Durable Object's alarm every 15 minutes:
  * `wrangler dev` never fires cron triggers by itself, but it does fire alarms, also after a restart.
  */
 import { DurableObject } from "cloudflare:workers";

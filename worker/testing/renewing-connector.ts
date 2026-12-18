@@ -2,13 +2,13 @@
 // Copyright (c) 2026 MyNewWish LLC <https://mynewwish.com>
 
 /**
- * A minimal Provider whose logins expire and renew, for testing the scheduler's token refresh before a
+ * A minimal Connector whose logins expire and renew, for testing the scheduler's token refresh before a
  * real one (X, ticket 13) exists. Tests add it to the registry with vi.mock. Its network is
  * https://renewing.example, answered by `answerRenewingNetwork`.
  */
 import { z } from "zod";
 import type { Tokens } from "../../shared/domain";
-import { defineProvider, ProviderError, type AnyProvider } from "../provider";
+import { defineConnector, ConnectorError, type AnyConnector } from "../connector";
 import type { FakeNetwork } from "./fake-network";
 
 const ORIGIN = "https://renewing.example";
@@ -17,7 +17,7 @@ const HOUR_MS = 3_600_000;
 export const REVOKED_NAME_PREFIX = "revoked";
 
 /** Connect with any `name`; `canRenew: "no"` gives a login without a refresh token. */
-export const renewingProvider = defineProvider({
+export const renewingConnector = defineConnector({
   id: "renewing",
   name: "Renewing",
   icon: "renewing",
@@ -58,8 +58,8 @@ export const renewingProvider = defineProvider({
     canRefresh: (tokens: Tokens) => tokens.refreshToken !== null,
     async refreshTokens(ctx) {
       const response = await ctx.fetch(`${ORIGIN}/token`, { method: "POST", body: ctx.account.tokens.refreshToken });
-      if (response.status === 400) throw new ProviderError("The login was revoked.", { needsReconnect: true });
-      if (!response.ok) throw new ProviderError("The network is down.", { isRetryable: true });
+      if (response.status === 400) throw new ConnectorError("The login was revoked.", { needsReconnect: true });
+      if (!response.ok) throw new ConnectorError("The network is down.", { isRetryable: true });
       const { accessToken } = (await response.json()) as { accessToken: string };
       return { ...ctx.account.tokens, accessToken, expiresAt: Date.now() + HOUR_MS };
     },
@@ -76,11 +76,11 @@ export const renewingProvider = defineProvider({
   options: z.object({}),
   async publish(ctx, input) {
     const response = await ctx.fetch(`${ORIGIN}/posts`, { method: "POST", headers: { authorization: `Bearer ${ctx.account.tokens.accessToken}` }, body: input.text });
-    if (response.status === 401) throw new ProviderError("The login expired.", { needsReconnect: true });
+    if (response.status === 401) throw new ConnectorError("The login expired.", { needsReconnect: true });
     const { id } = (await response.json()) as { id: string };
     return { kind: "done", platformPostId: id, url: `${ORIGIN}/posts/${id}`, spent: {} };
   },
-}) as unknown as AnyProvider;
+}) as unknown as AnyConnector;
 
 /** The renewing network: renewals it made, and posts with the token each used. */
 export interface RenewingNetwork {

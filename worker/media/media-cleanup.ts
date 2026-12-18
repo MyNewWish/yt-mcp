@@ -27,7 +27,7 @@ async function deletePostFiles(env: Env, postId: PostId, now: number): Promise<v
     db.prepare("UPDATE posts SET media_deleted_at = ? WHERE id = ? AND media_deleted_at IS NULL").bind(now, postId),
     // A failed Delivery can't be retried without its files.
     db.prepare("UPDATE deliveries SET retry_block = 'media_deleted' WHERE post_id = ? AND status = 'failed'").bind(postId),
-    addPostEvent(db, { postId, deliveryId: null, type: "media_deleted", message: "Media deleted from Fanout; the posts link to the copies on the networks", at: now }),
+    addPostEvent(db, { postId, deliveryId: null, type: "media_deleted", message: "Media deleted from yt-mcp; the posts link to the copies on the networks", at: now }),
   ]);
 }
 

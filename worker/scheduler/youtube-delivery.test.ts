@@ -4,7 +4,7 @@
 // YouTube through the Worker (seam 1): channels from one sign-in, the required title, the custom
 // thumbnail as an attached file, the Testing login deadline, and posting.
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import type { AccountSummary, ApiError, PostDetail, ProviderSummary } from "../../shared/api";
+import type { AccountSummary, ApiError, PostDetail, ConnectorSummary } from "../../shared/api";
 import type { Media, Notification } from "../../shared/domain";
 import { createFakeYouTube } from "../testing/fake-youtube";
 import { createPostingHarness, type PostingHarness } from "../testing/posting-harness";
@@ -25,8 +25,8 @@ beforeEach(async () => {
   fakeYouTube.reset();
   fakeYouTube.processingCheckCount = 0;
   for (const [route, handler] of Object.entries(fakeYouTube.routes)) world.network.on(route, handler);
-  await world.call("PUT", "/api/providers/youtube/app", { values: { clientId: "123-abc.apps.googleusercontent.com", clientSecret: "GOCSPX-secret" } });
-  const { body } = await world.call<{ redirectUrl: string }>("POST", "/api/providers/youtube/connect", {});
+  await world.call("PUT", "/api/connectors/youtube/app", { values: { clientId: "123-abc.apps.googleusercontent.com", clientSecret: "GOCSPX-secret" } });
+  const { body } = await world.call<{ redirectUrl: string }>("POST", "/api/connectors/youtube/connect", {});
   await world.call("GET", `/oauth/youtube/callback?code=c&state=${new URL(body.redirectUrl).searchParams.get("state")}`);
   channels = (await world.call<AccountSummary[]>("GET", "/api/accounts")).body;
   video = await upload("video/mp4", "rye.mp4", 4096);
@@ -35,7 +35,7 @@ beforeEach(async () => {
 afterEach(() => vi.unstubAllGlobals());
 
 it("connects every channel, asks Google for offline access, and warns the Testing login lasts 7 days", async () => {
-  const { body } = await world.call<{ redirectUrl: string }>("POST", "/api/providers/youtube/connect", {});
+  const { body } = await world.call<{ redirectUrl: string }>("POST", "/api/connectors/youtube/connect", {});
   const authorize = new URL(body.redirectUrl);
 
   expect(authorize.searchParams.get("access_type")).toBe("offline");
@@ -67,10 +67,10 @@ it("warns a day before a Testing login dies, not as soon as it's made", async ()
 
 it("needs a title before posting", async () => {
   const refused = await world.call<ApiError>("POST", "/api/posts", { text: "Rye", mediaIds: [video.id], accountIds: [channels[0]!.id], schedule: { kind: "now" } });
-  const providers = (await world.call<ProviderSummary[]>("GET", "/api/providers")).body;
+  const connectors = (await world.call<ConnectorSummary[]>("GET", "/api/connectors")).body;
 
-  expect(refused.body.error).toMatchObject({ field: "optionsByProvider.youtube.title", message: "YouTube: Give the YouTube video a title." });
-  expect(providers.find((p) => p.id === "youtube")?.optionsSchema.properties).toHaveProperty(["thumbnailMediaId", "x-media"], "image");
+  expect(refused.body.error).toMatchObject({ field: "optionsByConnector.youtube.title", message: "YouTube: Give the YouTube video a title." });
+  expect(connectors.find((p) => p.id === "youtube")?.optionsSchema.properties).toHaveProperty(["thumbnailMediaId", "x-media"], "image");
 });
 
 it("refuses a thumbnail that isn't an image", async () => {
@@ -78,12 +78,12 @@ it("refuses a thumbnail that isn't an image", async () => {
     text: "Rye",
     mediaIds: [video.id],
     accountIds: [channels[0]!.id],
-    optionsByProvider: { youtube: { title: "Rye day", thumbnailMediaId: video.id } },
+    optionsByConnector: { youtube: { title: "Rye day", thumbnailMediaId: video.id } },
     schedule: { kind: "now" },
   });
 
   expect(refused.status).toBe(400);
-  expect(refused.body.error.field).toBe("optionsByProvider.youtube.thumbnailMediaId");
+  expect(refused.body.error.field).toBe("optionsByConnector.youtube.thumbnailMediaId");
 });
 
 it("uploads to each chosen channel with the custom thumbnail, then deletes the files", async () => {
@@ -91,7 +91,7 @@ it("uploads to each chosen channel with the custom thumbnail, then deletes the f
     text: "How we shape rye",
     mediaIds: [video.id],
     accountIds: channels.map((c) => c.id),
-    optionsByProvider: { youtube: { title: "Rye day", privacy: "unlisted", thumbnailMediaId: thumbnail.id } },
+    optionsByConnector: { youtube: { title: "Rye day", privacy: "unlisted", thumbnailMediaId: thumbnail.id } },
     schedule: { kind: "now" },
   });
 
@@ -110,13 +110,13 @@ it("doesn't copy the thumbnail choice into a duplicate", async () => {
     text: "Rye",
     mediaIds: [video.id],
     accountIds: [channels[0]!.id],
-    optionsByProvider: { youtube: { title: "Rye day", thumbnailMediaId: thumbnail.id } },
+    optionsByConnector: { youtube: { title: "Rye day", thumbnailMediaId: thumbnail.id } },
     schedule: { kind: "draft" },
   });
 
   const copy = await world.call<PostDetail>("POST", `/api/posts/${body.post.id}/duplicate`, { shouldCopyMedia: true });
 
   expect(copy.status).toBe(200);
-  expect(copy.body.post.optionsByProvider.youtube).toMatchObject({ title: "Rye day" });
-  expect(copy.body.post.optionsByProvider.youtube).not.toHaveProperty("thumbnailMediaId");
+  expect(copy.body.post.optionsByConnector.youtube).toMatchObject({ title: "Rye day" });
+  expect(copy.body.post.optionsByConnector.youtube).not.toHaveProperty("thumbnailMediaId");
 });

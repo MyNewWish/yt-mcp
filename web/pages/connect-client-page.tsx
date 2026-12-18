@@ -64,7 +64,7 @@ export function ConnectClientPage() {
   }
   return (
     <div className="mx-auto w-full max-w-[560px] px-6 pt-8 pb-14">
-      <PageTitle title={`Allow ${client.clientName} to use Fanout?`} />
+      <PageTitle title={`Allow ${client.clientName} to use yt-mcp?`} />
       <Card>
         <p className="m-0 text-[15px]">
           {client.clientDomain ? (

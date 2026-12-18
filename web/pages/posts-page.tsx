@@ -9,7 +9,7 @@ import type { PostStatus } from "../../shared/domain";
 import { ApiRequestError, callApi } from "../api";
 import { MediaTile } from "../components/media-tile";
 import { POST_FILTERS, PostStatusPill } from "../components/post-status";
-import { ProviderMark } from "../components/provider-mark";
+import { ConnectorMark } from "../components/connector-mark";
 import { buttonClass, Notice, PageTitle } from "../components/ui";
 import { formatWhen, summarizeText } from "../format";
 import { useBootstrap } from "../session";
@@ -35,7 +35,7 @@ export function PostsPage() {
       setNextCursor(page.nextCursor);
       setError(null);
     } catch (caught) {
-      setError(caught instanceof ApiRequestError ? caught.message : "Fanout couldn't be reached.");
+      setError(caught instanceof ApiRequestError ? caught.message : "yt-mcp couldn't be reached.");
     } finally {
       setIsLoading(false);
     }
@@ -48,7 +48,7 @@ export function PostsPage() {
   }, [status]);
 
   const { timezone } = bootstrap.settings;
-  const nameOf = (providerId: string) => bootstrap.providers.find((p) => p.id === providerId)?.name ?? providerId;
+  const nameOf = (connectorId: string) => bootstrap.connectors.find((p) => p.id === connectorId)?.name ?? connectorId;
   return (
     <div className="mx-auto flex max-w-[1160px] flex-col gap-5 px-6 pt-8 pb-14">
       <PageTitle
@@ -121,8 +121,8 @@ export function PostsPage() {
                     <td className="border-line border-t px-4 py-3">
                       <div className="flex flex-wrap gap-1">
                         {post.deliveries.map((d) => (
-                          <span key={d.id} title={nameOf(d.providerId)}>
-                            <ProviderMark providerId={d.providerId} name={nameOf(d.providerId)} size={26} />
+                          <span key={d.id} title={nameOf(d.connectorId)}>
+                            <ConnectorMark connectorId={d.connectorId} name={nameOf(d.connectorId)} size={26} />
                           </span>
                         ))}
                       </div>
@@ -132,7 +132,7 @@ export function PostsPage() {
                         status={post.status}
                         publishedCount={post.deliveries.filter((d) => d.status === "published").length}
                         totalCount={post.deliveries.length}
-                        waitingFor={postponed ? nameOf(postponed.providerId) : null}
+                        waitingFor={postponed ? nameOf(postponed.connectorId) : null}
                       />
                     </td>
                   </tr>

@@ -8,7 +8,7 @@ import { createFakeContext } from "./fake-env";
 import type { FakeNetwork } from "./fake-network";
 
 /** The instance's address in tests. */
-export const ORIGIN = "https://fanout.example.workers.dev";
+export const ORIGIN = "https://yt-mcp.example.workers.dev";
 
 /** The env with a GitHub sign-in app configured. */
 export function withGitHubSignIn<E extends Env>(env: E): E {

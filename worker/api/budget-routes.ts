@@ -10,17 +10,17 @@ import type { Env } from "../env";
 import type { AppEnv } from "../http/app-env";
 import { createErrorResponse } from "../http/errors";
 import { readJsonObject } from "../http/field-values";
-import { findProvider } from "../providers/registry";
+import { findConnector } from "../connectors/registry";
 
 /** Whether one post to each Account at `at` fits its Budgets; null when an Account doesn't exist. */
 export async function checkBudgets(env: Env, accountIds: readonly AccountId[], at: number): Promise<BudgetCheck[] | null> {
   const checks: BudgetCheck[] = [];
   for (const accountId of accountIds) {
     const account = await findAccount(env.DB, accountId);
-    const provider = account ? findProvider(account.providerId) : null;
-    if (!account || !provider) return null;
-    const fit = await findEarliestFit(env.DB, provider, accountId, { post: 1 }, at);
-    checks.push({ accountId, at, isWithinBudget: fit.earliestAt <= at, earliestAt: fit.earliestAt, statuses: await readBudgetStatuses(env.DB, provider, accountId, at) });
+    const connector = account ? findConnector(account.connectorId) : null;
+    if (!account || !connector) return null;
+    const fit = await findEarliestFit(env.DB, connector, accountId, { post: 1 }, at);
+    checks.push({ accountId, at, isWithinBudget: fit.earliestAt <= at, earliestAt: fit.earliestAt, statuses: await readBudgetStatuses(env.DB, connector, accountId, at) });
   }
   return checks;
 }

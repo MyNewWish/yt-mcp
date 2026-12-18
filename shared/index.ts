@@ -3,5 +3,5 @@
 
 /** The contracts both the Worker and the dashboard use. */
 export * from "./domain";
-export * from "./provider-data";
+export * from "./connector-data";
 export * from "./api";

@@ -7,7 +7,7 @@
  */
 import type { MiddlewareHandler } from "hono";
 import type { ActivityAction, ActivityEntry, ActivityOutcome, ActivitySource, ActivityTarget, ActivityTargetKind, ActivityVia, Page } from "../../shared/api";
-import type { Account, ActivityEntryId, JsonObject, ProviderId } from "../../shared/domain";
+import type { Account, ActivityEntryId, JsonObject, ConnectorId } from "../../shared/domain";
 import type { AppEnv } from "../http/app-env";
 
 /** How long entries are kept before the cron deletes them. */
@@ -117,9 +117,9 @@ export async function recordActivity(db: D1Database, actor: Actor, input: Activi
 }
 
 /** Records one account_connect entry per Account a connection saved, as both ways of connecting do. */
-export async function recordAccountsConnected(db: D1Database, actor: Actor, providerId: ProviderId, accounts: Account[]): Promise<void> {
+export async function recordAccountsConnected(db: D1Database, actor: Actor, connectorId: ConnectorId, accounts: Account[]): Promise<void> {
   for (const account of accounts) {
-    await recordActivity(db, actor, { action: "account_connect", target: { kind: "account", id: account.id, label: account.label }, detail: { providerId } });
+    await recordActivity(db, actor, { action: "account_connect", target: { kind: "account", id: account.id, label: account.label }, detail: { connectorId } });
   }
 }
 

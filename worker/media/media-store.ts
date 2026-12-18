@@ -5,7 +5,7 @@
 import { MAX_THUMBNAIL_BYTES, MAX_UPLOAD_BYTES, MEDIA_TYPES, type Media, type MediaId, type MediaKind, type MediaType, type PostId } from "../../shared/domain";
 import type { Env } from "../env";
 import { createId } from "../ids";
-import type { MediaHandle } from "../provider";
+import type { MediaHandle } from "../connector";
 import { createMediaLink } from "./media-links";
 
 /** A media row as stored. */
@@ -159,7 +159,7 @@ export async function toMedia(env: Env, row: MediaRow, origin: string): Promise<
   };
 }
 
-/** What a Provider's checks see of a file. */
+/** What a Connector's checks see of a file. */
 export function toMediaFacts(row: MediaRow) {
   return {
     id: row.id as MediaId,

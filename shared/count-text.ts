@@ -2,7 +2,7 @@
 // Copyright (c) 2026 MyNewWish LLC <https://mynewwish.com>
 
 /** Counts text the way each network does, so the composer and the server agree. */
-import type { CharCount } from "./provider-data";
+import type { CharCount } from "./connector-data";
 
 /** X counts every link as this many characters (t.co). https://docs.x.com/resources/fundamentals/counting-characters */
 const X_URL_LENGTH = 23;

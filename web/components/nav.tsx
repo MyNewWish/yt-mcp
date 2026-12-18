@@ -10,7 +10,7 @@ const LINKS = [
   { to: "/posts", label: "Posts" },
   { to: "/compose", label: "New post" },
   { to: "/accounts", label: "Accounts" },
-  { to: "/providers", label: "Providers" },
+  { to: "/connectors", label: "Connectors" },
   { to: "/activity", label: "Activity" },
   { to: "/settings", label: "Settings" },
 ];

@@ -42,7 +42,7 @@ function deriveKey(secret: string, purpose: string, usage: "aes" | "hmac"): Prom
   let key = keyCache.get(cacheKey);
   if (!key) {
     key = (async () => {
-      const raw = await crypto.subtle.digest("SHA-256", encoder.encode(`fanout:${purpose}:${secret}`));
+      const raw = await crypto.subtle.digest("SHA-256", encoder.encode(`yt-mcp:${purpose}:${secret}`));
       return usage === "aes"
         ? crypto.subtle.importKey("raw", raw, "AES-GCM", false, ["encrypt", "decrypt"])
         : crypto.subtle.importKey("raw", raw, { name: "HMAC", hash: "SHA-256" }, false, ["sign", "verify"]);

@@ -2,17 +2,17 @@
 // Copyright (c) 2026 MyNewWish LLC <https://mynewwish.com>
 
 /**
- * Keeping logins alive: renewing them inside their Provider's refresh-ahead window (from the cron, even
+ * Keeping logins alive: renewing them inside their Connector's refresh-ahead window (from the cron, even
  * with no post due, and before a Step), warning 7 days before a login that can't renew expires, and
  * asking for a reconnect when one is dead. Renewals run through the Account's Durable Object, one at a time.
  */
 import type { AccountId, NotificationId, Tokens } from "../../shared/domain";
 import type { Env } from "../env";
 import { createId } from "../ids";
-import { ProviderError, type AnyProvider } from "../provider";
-import { findProvider } from "../providers/registry";
+import { ConnectorError, type AnyConnector } from "../connector";
+import { findConnector } from "../connectors/registry";
 import { EXPIRY_WARNING_MS } from "../scheduler";
-import { readAppCredentials } from "./provider-app-store";
+import { readAppCredentials } from "./connector-app-store";
 import { findReconnectAt, markAccountNeedsReconnect, readAccountRecord, saveAccountTokens } from "./account-store";
 
 const DAY_MS = 86_400_000;
@@ -25,8 +25,8 @@ export const RENEWAL_OUTCOMES = ["renewed", "not_due", "needs_reconnect", "faile
 export type RenewalOutcome = (typeof RENEWAL_OUTCOMES)[number];
 
 /** Whether this login can and should be renewed at `now`. */
-export function isRenewalDue(provider: AnyProvider, tokens: Tokens, now: number): boolean {
-  const refresh = provider.tokenRefresh;
+export function isRenewalDue(connector: AnyConnector, tokens: Tokens, now: number): boolean {
+  const refresh = connector.tokenRefresh;
   return Boolean(refresh?.canRefresh(tokens) && tokens.expiresAt !== null && tokens.expiresAt - refresh.refreshAheadMs <= now);
 }
 
@@ -47,17 +47,17 @@ function buildNeedsReconnect(env: Env, accountId: AccountId, message: string, no
 /** Renews one Account's login. Call through the Account's Durable Object, never directly. */
 export async function renewAccountLogin(env: Env, accountId: AccountId, isForced: boolean): Promise<RenewalOutcome> {
   const account = await readAccountRecord(env, accountId);
-  const provider = account ? findProvider(account.providerId) : null;
-  if (!account || !provider?.tokenRefresh || account.status !== "active") return "not_due";
+  const connector = account ? findConnector(account.connectorId) : null;
+  if (!account || !connector?.tokenRefresh || account.status !== "active") return "not_due";
   const now = Date.now();
-  if (!isForced && !isRenewalDue(provider, account.tokens, now)) return "not_due";
+  if (!isForced && !isRenewalDue(connector, account.tokens, now)) return "not_due";
   try {
-    const tokens = await provider.tokenRefresh.refreshTokens({ app: await readAppCredentials(env, provider), account, fetch: (input, init) => fetch(input, init) });
-    await saveAccountTokens(env, accountId, tokens, findReconnectAt(provider, tokens));
+    const tokens = await connector.tokenRefresh.refreshTokens({ app: await readAppCredentials(env, connector), account, fetch: (input, init) => fetch(input, init) });
+    await saveAccountTokens(env, accountId, tokens, findReconnectAt(connector, tokens));
     return "renewed";
   } catch (error) {
-    if (error instanceof ProviderError && error.needsReconnect) {
-      await env.DB.batch(buildNeedsReconnect(env, accountId, `${provider.name} · ${account.label} needs reconnecting: ${error.message}`, now));
+    if (error instanceof ConnectorError && error.needsReconnect) {
+      await env.DB.batch(buildNeedsReconnect(env, accountId, `${connector.name} · ${account.label} needs reconnecting: ${error.message}`, now));
       return "needs_reconnect";
     }
     // Temporary: the next cron run or Step tries again.
@@ -88,14 +88,14 @@ export async function keepLoginsAlive(env: Env, now: number): Promise<void> {
   const { results } = await env.DB.prepare("SELECT id, provider_id, label, token_expires_at, reconnect_at FROM accounts WHERE status = 'active'").all<LoginRow>();
   let renewalCount = 0;
   for (const row of results) {
-    const provider = findProvider(row.provider_id);
-    if (!provider) continue;
+    const connector = findConnector(row.provider_id);
+    if (!connector) continue;
     const accountId = row.id as AccountId;
     if (row.reconnect_at !== null && row.reconnect_at <= now) {
-      await env.DB.batch(buildNeedsReconnect(env, accountId, `${provider.name} · ${row.label} has expired and needs reconnecting.`, now));
+      await env.DB.batch(buildNeedsReconnect(env, accountId, `${connector.name} · ${row.label} has expired and needs reconnecting.`, now));
       continue;
     }
-    const refresh = provider.tokenRefresh;
+    const refresh = connector.tokenRefresh;
     // Others (X, YouTube) renew just before a Step: renewing hourly logins for nothing would waste calls.
     if (refresh?.isRenewedInBackground && row.token_expires_at !== null && row.token_expires_at - refresh.refreshAheadMs <= now && renewalCount < MAX_RENEWALS_PER_RUN) {
       renewalCount++;
@@ -103,12 +103,12 @@ export async function keepLoginsAlive(env: Env, now: number): Promise<void> {
       if (outcome !== "not_due") continue;
     }
     const warningMs = refresh?.expiryWarningMs ?? EXPIRY_WARNING_MS;
-    if (row.reconnect_at !== null && row.reconnect_at - warningMs <= now) await warnOnce(env, provider, row, warningMs, now);
+    if (row.reconnect_at !== null && row.reconnect_at - warningMs <= now) await warnOnce(env, connector, row, warningMs, now);
   }
 }
 
 /** Raises a login_expiring Notification, once per expiry. */
-async function warnOnce(env: Env, provider: AnyProvider, row: LoginRow, warningMs: number, now: number): Promise<void> {
+async function warnOnce(env: Env, connector: AnyConnector, row: LoginRow, warningMs: number, now: number): Promise<void> {
   const days = Math.max(1, Math.ceil((row.reconnect_at! - now) / DAY_MS));
   await env.DB.prepare(
     `INSERT INTO notifications (id, kind, message, suggestion, post_id, delivery_id, account_id, created_at)
@@ -117,7 +117,7 @@ async function warnOnce(env: Env, provider: AnyProvider, row: LoginRow, warningM
   )
     .bind(
       createId<NotificationId>("ntf"),
-      `${provider.name} · ${row.label} stops working in ${days} day${days === 1 ? "" : "s"}. ${provider.name} logins can't renew themselves.`,
+      `${connector.name} · ${row.label} stops working in ${days} day${days === 1 ? "" : "s"}. ${connector.name} logins can't renew themselves.`,
       "Reconnect it before then.",
       row.id,
       now,

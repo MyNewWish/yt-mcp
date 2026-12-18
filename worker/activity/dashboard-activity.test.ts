@@ -57,7 +57,7 @@ async function uploadImage(): Promise<Media> {
 /** Starts connecting with Google's sign-in now showing one new channel; returns the callback path it sends the browser back to. */
 async function startConnectingNewChannel(): Promise<string> {
   world.youtube.channels = [{ id: "UC_seed", snippet: { title: "Seed Loaf", customUrl: "@seedloaf", thumbnails: {} } }];
-  const { body } = await world.call<{ redirectUrl: string }>("POST", "/api/providers/youtube/connect", {});
+  const { body } = await world.call<{ redirectUrl: string }>("POST", "/api/connectors/youtube/connect", {});
   return `/oauth/youtube/callback?code=c&state=${new URL(body.redirectUrl).searchParams.get("state")}`;
 }
 
@@ -102,7 +102,7 @@ const nothing = async () => undefined;
  * Every state-changing dashboard route, each driven through the Worker. A new state-changing route
  * must be added here. Those that record nothing (spec "Not recorded"): POST /api/settings/test-email,
  * PUT /api/media/:mediaId/thumbnail, POST /api/notifications/mark-read and POST /api/budgets/check.
- * POST /api/providers/:providerId/connect only starts YouTube's sign-in, so it records nothing either;
+ * POST /api/connectors/:connectorId/connect only starts YouTube's sign-in, so it records nothing either;
  * the callback records the connect.
  */
 const RECORDED_ROUTES: RecordedRoute[] = [
@@ -136,18 +136,18 @@ const RECORDED_ROUTES: RecordedRoute[] = [
     await world.call("DELETE", `/api/accounts/${ana.id}`);
     return { action: "account_remove", target: { kind: "account", id: ana.id, label: ana.label } };
   }),
-  recorded("GET /oauth/:providerId/callback", startConnectingNewChannel, async (callbackPath) => {
+  recorded("GET /oauth/:connectorId/callback", startConnectingNewChannel, async (callbackPath) => {
     await world.call("GET", callbackPath);
     const seed = (await world.call<AccountSummary[]>("GET", "/api/accounts")).body.find((a) => a.label === "seedloaf")!;
-    return { action: "account_connect", target: { kind: "account", id: seed.id, label: seed.label }, detail: { providerId: "youtube" } };
+    return { action: "account_connect", target: { kind: "account", id: seed.id, label: seed.label }, detail: { connectorId: "youtube" } };
   }),
-  recorded("PUT /api/providers/:providerId/app", nothing, async () => {
-    await world.call("PUT", "/api/providers/youtube/app", { values: YOUTUBE_APP });
-    return { action: "provider_app_save", target: { kind: "provider_app", id: "youtube", label: "YouTube" }, detail: null };
+  recorded("PUT /api/connectors/:connectorId/app", nothing, async () => {
+    await world.call("PUT", "/api/connectors/youtube/app", { values: YOUTUBE_APP });
+    return { action: "connector_app_save", target: { kind: "connector_app", id: "youtube", label: "YouTube" }, detail: null };
   }),
-  recorded("DELETE /api/providers/:providerId/app", nothing, async () => {
-    await world.call("DELETE", "/api/providers/youtube/app");
-    return { action: "provider_app_remove", target: { kind: "provider_app", id: "youtube", label: "YouTube" }, detail: null };
+  recorded("DELETE /api/connectors/:connectorId/app", nothing, async () => {
+    await world.call("DELETE", "/api/connectors/youtube/app");
+    return { action: "connector_app_remove", target: { kind: "connector_app", id: "youtube", label: "YouTube" }, detail: null };
   }),
   recorded("PATCH /api/settings", nothing, async () => {
     await world.call("PATCH", "/api/settings", { timezone: "Europe/Lisbon" });
@@ -187,13 +187,13 @@ describe("dashboard actions", () => {
   });
 
   it("records nothing when connecting through a network's sign-in starts, only when it completes", async () => {
-    const entries = await recordedBy(() => world.call("POST", "/api/providers/youtube/connect", {}));
+    const entries = await recordedBy(() => world.call("POST", "/api/connectors/youtube/connect", {}));
 
     expect(entries).toEqual([]);
   });
 
-  it("never puts a Provider App's values in its entry", async () => {
-    const entries = await recordedBy(() => world.call("PUT", "/api/providers/youtube/app", { values: YOUTUBE_APP }));
+  it("never puts a Connector App's values in its entry", async () => {
+    const entries = await recordedBy(() => world.call("PUT", "/api/connectors/youtube/app", { values: YOUTUBE_APP }));
 
     expect(entries).toHaveLength(1);
     expect(JSON.stringify(entries)).not.toContain(YOUTUBE_APP.clientId);

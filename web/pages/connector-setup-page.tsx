@@ -2,19 +2,19 @@
 // Copyright (c) 2026 MyNewWish LLC <https://mynewwish.com>
 
 /**
- * The setup wizard (design: ProviderSetup), built from the Provider's guide data: its guide steps, then
- * "Add your Provider App" when it needs one, then "Connect an account".
+ * The setup wizard (design: ConnectorSetup), built from the Connector's guide data: its guide steps, then
+ * "Add your Connector App" when it needs one, then "Connect an account".
  */
 import { useState, type FormEvent, type ReactNode } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router";
-import type { ProviderDetail } from "../../shared/api";
-import type { FieldValues, GuideStep } from "../../shared/provider-data";
-import { describeLimits } from "../../shared/provider-limits";
+import type { ConnectorDetail } from "../../shared/api";
+import type { FieldValues, GuideStep } from "../../shared/connector-data";
+import { describeLimits } from "../../shared/connector-limits";
 import { callApi, readFormError, useApi, type FormError } from "../api";
 import { BackLinkPage } from "../components/back-link-page";
 import { FieldInput } from "../components/field-input";
 import { Markdown } from "../components/markdown";
-import { ProviderMark } from "../components/provider-mark";
+import { ConnectorMark } from "../components/connector-mark";
 import { buttonClass, CopyField, Notice } from "../components/ui";
 import { useBootstrap } from "../session";
 
@@ -24,15 +24,15 @@ interface WizardStep {
   render: () => ReactNode;
 }
 
-/** Loads the Provider, then shows its wizard. */
-export function ProviderSetupPage() {
-  const providerId = useParams().providerId ?? "";
-  const detail = useApi("GET /api/providers/:providerId", { params: { providerId } }, providerId);
+/** Loads the Connector, then shows its wizard. */
+export function ConnectorSetupPage() {
+  const connectorId = useParams().connectorId ?? "";
+  const detail = useApi("GET /api/connectors/:connectorId", { params: { connectorId } }, connectorId);
   if (detail.error) {
     return (
       <Page>
         <Notice tone="bad" role="alert">
-          {detail.error.code === "not_found" ? "There's no such provider." : detail.error.message}
+          {detail.error.code === "not_found" ? "There's no such connector." : detail.error.message}
         </Notice>
       </Page>
     );
@@ -43,18 +43,18 @@ export function ProviderSetupPage() {
 
 function Page({ children }: { children: ReactNode }) {
   return (
-    <BackLinkPage to="/providers" label="All providers">
+    <BackLinkPage to="/connectors" label="All connectors">
       {children}
     </BackLinkPage>
   );
 }
 
-function Wizard({ detail, onChange }: { detail: ProviderDetail; onChange: () => void }) {
+function Wizard({ detail, onChange }: { detail: ConnectorDetail; onChange: () => void }) {
   const hasApp = detail.appFields.length > 0;
   // Someone who has already set things up lands on the last step.
   const steps: WizardStep[] = [
     ...detail.guide.steps.map((step) => ({ title: step.title, render: () => <GuideStepBody step={step} detail={detail} /> })),
-    ...(hasApp ? [{ title: "Add your Provider App", render: () => <ProviderAppForm detail={detail} onSaved={onChange} /> }] : []),
+    ...(hasApp ? [{ title: "Add your Connector App", render: () => <ConnectorAppForm detail={detail} onSaved={onChange} /> }] : []),
     { title: "Connect an account", render: () => <ConnectStep detail={detail} /> },
   ];
   // Back from the network's sign-in, or already set up: the last step.
@@ -67,7 +67,7 @@ function Wizard({ detail, onChange }: { detail: ProviderDetail; onChange: () => 
   return (
     <Page>
       <div className="flex flex-wrap items-center gap-3.5">
-        <ProviderMark providerId={detail.id} name={detail.name} size={48} />
+        <ConnectorMark connectorId={detail.id} name={detail.name} size={48} />
         <div className="flex flex-[1_1_300px] flex-col gap-1">
           <h1 className="font-display text-[28px] font-bold">Set up {detail.name}</h1>
           <p className="text-muted m-0 text-[15px]">
@@ -123,7 +123,7 @@ function Wizard({ detail, onChange }: { detail: ProviderDetail; onChange: () => 
   );
 }
 
-function GuideStepBody({ step, detail }: { step: GuideStep; detail: ProviderDetail }) {
+function GuideStepBody({ step, detail }: { step: GuideStep; detail: ConnectorDetail }) {
   const copyValue = step.copy === "callbackUrl" ? detail.callbackUrl : step.copy === "instanceUrl" ? window.location.origin : null;
   return (
     <>
@@ -138,7 +138,7 @@ function GuideStepBody({ step, detail }: { step: GuideStep; detail: ProviderDeta
   );
 }
 
-function ProviderAppForm({ detail, onSaved }: { detail: ProviderDetail; onSaved: () => void }) {
+function ConnectorAppForm({ detail, onSaved }: { detail: ConnectorDetail; onSaved: () => void }) {
   const [values, setValues] = useState<FieldValues>(detail.appValues);
   const [error, setError] = useState<FormError | null>(null);
   const [isSaved, setIsSaved] = useState(false);
@@ -148,7 +148,7 @@ function ProviderAppForm({ detail, onSaved }: { detail: ProviderDetail; onSaved:
     event.preventDefault();
     setError(null);
     try {
-      await callApi("PUT /api/providers/:providerId/app", { params: { providerId: detail.id }, body: { values } });
+      await callApi("PUT /api/connectors/:connectorId/app", { params: { connectorId: detail.id }, body: { values } });
       setIsSaved(true);
       reloadBootstrap();
       onSaved();
@@ -176,13 +176,13 @@ function ProviderAppForm({ detail, onSaved }: { detail: ProviderDetail; onSaved:
       ) : null}
       {isSaved ? <Notice tone="ok" role="status">Saved. Go on to connect an account.</Notice> : null}
       <button type="submit" className={`${buttonClass("primary")} self-start`}>
-        Save Provider App
+        Save Connector App
       </button>
     </form>
   );
 }
 
-function ConnectStep({ detail }: { detail: ProviderDetail }) {
+function ConnectStep({ detail }: { detail: ConnectorDetail }) {
   const navigate = useNavigate();
   const { reloadBootstrap } = useBootstrap();
   const [values, setValues] = useState<FieldValues>({});
@@ -198,7 +198,7 @@ function ConnectStep({ detail }: { detail: ProviderDetail }) {
     setError(null);
     setIsBusy(true);
     try {
-      const result = await callApi("POST /api/providers/:providerId/connect", { params: { providerId: detail.id }, body: { values } });
+      const result = await callApi("POST /api/connectors/:connectorId/connect", { params: { connectorId: detail.id }, body: { values } });
       if ("redirectUrl" in result) {
         window.location.assign(result.redirectUrl);
         return;
@@ -215,7 +215,7 @@ function ConnectStep({ detail }: { detail: ProviderDetail }) {
 
   const repeatLine = `Repeat for every ${detail.name} account you post to; each becomes its own account here.`;
   if (!detail.isAppConfigured) {
-    return <Notice tone="warn">Save your Provider App first, then come back to connect an account.</Notice>;
+    return <Notice tone="warn">Save your Connector App first, then come back to connect an account.</Notice>;
   }
   return (
     <form className="flex flex-col gap-4" onSubmit={(event) => void connect(event)}>
@@ -254,7 +254,7 @@ function ConnectStep({ detail }: { detail: ProviderDetail }) {
 }
 
 /** Describes a window length in words. */
-function LimitsAside({ detail }: { detail: ProviderDetail }) {
+function LimitsAside({ detail }: { detail: ConnectorDetail }) {
   const { content } = detail;
   return (
     <aside className="flex flex-[1_1_260px] flex-col gap-3.5 text-sm leading-normal">

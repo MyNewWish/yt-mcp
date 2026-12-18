@@ -2,14 +2,14 @@
 // Copyright (c) 2026 MyNewWish LLC <https://mynewwish.com>
 
 /**
- * A Provider's post options, generated from its options JSON Schema: text and number inputs, choices
+ * A Connector's post options, generated from its options JSON Schema: text and number inputs, choices
  * and checkboxes. Per-Account hints (TikTok's creator info) narrow the choices, switch options off and
- * add notices. Providers with no options and no notices show nothing.
+ * add notices. Connectors with no options and no notices show nothing.
  */
 import { useState } from "react";
-import type { ProviderSummary } from "../../shared/api";
+import type { ConnectorSummary } from "../../shared/api";
 import type { JsonObject, JsonValue, Media } from "../../shared/domain";
-import type { ComposerHints } from "../../shared/provider-data";
+import type { ComposerHints } from "../../shared/connector-data";
 import { readFormError } from "../api";
 import { uploadFile } from "../media";
 import { INPUT_CLASS } from "./field-input";
@@ -30,7 +30,7 @@ interface OptionSchema {
   default?: JsonValue;
   /** The option holds the id of an uploaded file of this kind (YouTube's custom thumbnail). */
   "x-media"?: "image";
-  /** Readable names for enum values, from the Provider's `.meta()`. */
+  /** Readable names for enum values, from the Connector's `.meta()`. */
   "x-labels"?: Record<string, string>;
 }
 
@@ -50,7 +50,7 @@ export function listMissingOptions(schema: JsonObject, values: JsonObject): stri
     .map(([key, option]) => option.title ?? key);
 }
 
-/** Hints of several Accounts of one Provider, combined: only what every Account allows. */
+/** Hints of several Accounts of one Connector, combined: only what every Account allows. */
 export function mergeHints(all: ComposerHints[]): ComposerHints | null {
   if (all.length === 0) return null;
   const choicesByOption: Record<string, string[]> = {};
@@ -121,9 +121,9 @@ function ImageOption({ label, mediaId, help, helpId, onChange }: { label: string
   );
 }
 
-/** The options card for one Provider; null when there's nothing to show. */
-export function ProviderOptionsCard({
-  provider,
+/** The options card for one Connector; null when there's nothing to show. */
+export function ConnectorOptionsCard({
+  connector,
   accountLabels,
   values,
   hints,
@@ -131,7 +131,7 @@ export function ProviderOptionsCard({
   errorMessage,
   onChange,
 }: {
-  provider: ProviderSummary;
+  connector: ConnectorSummary;
   accountLabels: string[];
   values: JsonObject;
   hints: ComposerHints | null;
@@ -139,7 +139,7 @@ export function ProviderOptionsCard({
   errorMessage: string | null;
   onChange: (values: JsonObject) => void;
 }) {
-  const options = listOptions(provider.optionsSchema);
+  const options = listOptions(connector.optionsSchema);
   if (options.length === 0 && !hints?.notices.length) return null;
   const set = (key: string, value: JsonValue | undefined) => {
     const next = { ...values };
@@ -150,16 +150,16 @@ export function ProviderOptionsCard({
   return (
     <Card>
       <h2 className="font-display m-0 text-lg font-bold">
-        {provider.name}
+        {connector.name}
         {accountLabels.length ? ` · ${accountLabels.join(", ")}` : ""}
       </h2>
       <div className="mt-3 flex flex-col gap-4">
         {options.map(([key, option]) => {
           const label = option.title ?? key;
-          const error = errorField === `optionsByProvider.${provider.id}.${key}` ? errorMessage : null;
+          const error = errorField === `optionsByConnector.${connector.id}.${key}` ? errorMessage : null;
           const isDisabled = hints?.disabledOptions.includes(key) ?? false;
-          const isRequired = Array.isArray(provider.optionsSchema.required) && provider.optionsSchema.required.includes(key);
-          const helpId = `${provider.id}-${key}-help`;
+          const isRequired = Array.isArray(connector.optionsSchema.required) && connector.optionsSchema.required.includes(key);
+          const helpId = `${connector.id}-${key}-help`;
           const help = error ?? option.description;
           const helpLine = help ? (
             <span id={helpId} className={`${error ? "text-bad" : "text-muted"} text-[13px] font-normal`}>
@@ -223,7 +223,7 @@ export function ProviderOptionsCard({
                 <div className="flex flex-wrap gap-x-5 gap-y-2">
                   {choices.map((choice) => (
                     <label key={choice} className="flex items-center gap-2 text-[15px]">
-                      <input type="radio" name={`${provider.id}-${key}`} checked={value === choice} onChange={() => set(key, choice)} />
+                      <input type="radio" name={`${connector.id}-${key}`} checked={value === choice} onChange={() => set(key, choice)} />
                       {nameOf(choice)}
                     </label>
                   ))}

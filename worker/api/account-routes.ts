@@ -5,14 +5,14 @@
 import { Hono } from "hono";
 import { recordActivity } from "../activity/activity-log";
 import type { AccountId } from "../../shared/domain";
-import type { ComposerHints } from "../../shared/provider-data";
-import { readAppCredentials } from "../accounts/provider-app-store";
+import type { ComposerHints } from "../../shared/connector-data";
+import { readAppCredentials } from "../accounts/connector-app-store";
 import { deleteAccount, findAccount, listAccounts, readAccountRecord, renameAccount, toAccountSummary } from "../accounts/account-store";
 import type { AppEnv } from "../http/app-env";
-import { createErrorResponse, createProviderErrorResponse } from "../http/errors";
+import { createErrorResponse, createConnectorErrorResponse } from "../http/errors";
 import { readJsonObject } from "../http/field-values";
-import { ProviderError } from "../provider";
-import { findProvider } from "../providers/registry";
+import { ConnectorError } from "../connector";
+import { findConnector } from "../connectors/registry";
 import { stopAccountDeliveries } from "../scheduler/run-delivery";
 
 /** Longest label, so the dashboard's chips stay readable. */
@@ -34,7 +34,7 @@ accountRoutes.patch("/:accountId", async (c) => {
     if (!label || label.length > MAX_LABEL_LENGTH) return createErrorResponse("validation", `A label needs 1 to ${MAX_LABEL_LENGTH} characters.`, "label");
     const renamed = await renameAccount(c.env.DB, id, label);
     if (!renamed) return createErrorResponse("not_found", "No such account.");
-    await recordActivity(c.env.DB, c.get("actor"), { action: "account_update", target: { kind: "account", id, label }, detail: { providerId: renamed.providerId } });
+    await recordActivity(c.env.DB, c.get("actor"), { action: "account_update", target: { kind: "account", id, label }, detail: { connectorId: renamed.connectorId } });
     return c.json(await toAccountSummary(c.env.DB, renamed, Date.now()));
   }
   const account = await findAccount(c.env.DB, id);
@@ -48,21 +48,21 @@ accountRoutes.delete("/:accountId", async (c) => {
   if (!account) return createErrorResponse("not_found", "No such account.");
   await stopAccountDeliveries(c.env, accountId, "The account was disconnected.");
   await deleteAccount(c.env.DB, accountId);
-  await recordActivity(c.env.DB, c.get("actor"), { action: "account_remove", target: { kind: "account", id: accountId, label: account.label }, detail: { providerId: account.providerId } });
+  await recordActivity(c.env.DB, c.get("actor"), { action: "account_remove", target: { kind: "account", id: accountId, label: account.label }, detail: { connectorId: account.connectorId } });
   return c.body(null, 204);
 });
 
 accountRoutes.get("/:accountId/composer-hints", async (c) => {
   const account = await readAccountRecord(c.env, c.req.param("accountId") as AccountId);
-  const provider = account ? findProvider(account.providerId) : null;
-  if (!account || !provider) return createErrorResponse("not_found", "No such account.");
+  const connector = account ? findConnector(account.connectorId) : null;
+  if (!account || !connector) return createErrorResponse("not_found", "No such account.");
   if (account.status === "needs_reconnect") return createErrorResponse("needs_reconnect", `Reconnect ${account.label} first.`);
-  const defaults: ComposerHints = { notices: [], choicesByOption: {}, disabledOptions: [], maxVideoDurationMs: provider.content.videos.maxDurationMs ?? null };
-  if (!provider.loadComposerHints) return c.json(defaults);
+  const defaults: ComposerHints = { notices: [], choicesByOption: {}, disabledOptions: [], maxVideoDurationMs: connector.content.videos.maxDurationMs ?? null };
+  if (!connector.loadComposerHints) return c.json(defaults);
   try {
-    return c.json(await provider.loadComposerHints({ app: await readAppCredentials(c.env, provider), account, fetch }));
+    return c.json(await connector.loadComposerHints({ app: await readAppCredentials(c.env, connector), account, fetch }));
   } catch (error) {
-    if (!(error instanceof ProviderError)) throw error;
-    return createProviderErrorResponse(error);
+    if (!(error instanceof ConnectorError)) throw error;
+    return createConnectorErrorResponse(error);
   }
 });

@@ -9,8 +9,8 @@
 /** A string that can't be mixed up with another kind of id. */
 type Id<Brand extends string> = string & { readonly __brand: Brand };
 
-/** Lower-case slug declared by a Provider module, e.g. "bluesky". The one unbranded id (see CODING_STANDARDS.md). */
-export type ProviderId = string;
+/** Lower-case slug declared by a Connector module, e.g. "bluesky". The one unbranded id (see CODING_STANDARDS.md). */
+export type ConnectorId = string;
 /** Identifies an Account. */
 export type AccountId = Id<"AccountId">;
 /** Identifies a Post. */
@@ -36,7 +36,7 @@ export type JsonObject = { [key: string]: JsonValue };
 
 // ---------- shared error traits ----------
 
-/** How a failure should be handled; shared by Delivery errors, Step results and ProviderError. */
+/** How a failure should be handled; shared by Delivery errors, Step results and ConnectorError. */
 export interface ErrorTraits {
   /** False when another automatic attempt can't help (rejected content, expired login). */
   isRetryable: boolean;
@@ -56,8 +56,8 @@ export type AccountStatus = (typeof ACCOUNT_STATUSES)[number];
 /** A connected social account as clients see it. Never carries tokens. */
 export interface Account {
   id: AccountId;
-  providerId: ProviderId;
-  /** The network's own id for this account; unique per Provider. */
+  connectorId: ConnectorId;
+  /** The network's own id for this account; unique per Connector. */
   platformUserId: string;
   /** User-chosen, to tell similar accounts apart. Defaults to the username. */
   label: string;
@@ -70,20 +70,20 @@ export interface Account {
   createdAt: Millis;
 }
 
-/** An Account's login, stored encrypted; only Providers and the scheduler see it. */
+/** An Account's login, stored encrypted; only Connectors and the scheduler see it. */
 export interface Tokens {
   accessToken: string;
   refreshToken: string | null;
   expiresAt: Millis | null;
   refreshExpiresAt: Millis | null;
-  /** A long-lived secret some Providers log in again with (Bluesky app password). */
+  /** A long-lived secret some Connectors log in again with (Bluesky app password). */
   secret: string | null;
 }
 
 /** The server's full Account, including its login. Never sent to a client. */
 export interface AccountRecord extends Account {
   tokens: Tokens;
-  /** Provider-specific data saved at connect time (e.g. Bluesky PDS URL). */
+  /** Connector-specific data saved at connect time (e.g. Bluesky PDS URL). */
   meta: JsonObject;
 }
 
@@ -139,10 +139,10 @@ export type Schedule = { kind: "draft" } | { kind: "now" } | { kind: "at"; at: M
 export interface Post {
   id: PostId;
   text: string;
-  /** Text used instead of `text` for one Provider. */
-  textByProvider: Partial<Record<ProviderId, string>>;
-  /** Each Provider's options, validated by that Provider's options schema. */
-  optionsByProvider: Partial<Record<ProviderId, JsonObject>>;
+  /** Text used instead of `text` for one Connector. */
+  textByConnector: Partial<Record<ConnectorId, string>>;
+  /** Each Connector's options, validated by that Connector's options schema. */
+  optionsByConnector: Partial<Record<ConnectorId, JsonObject>>;
   mediaIds: MediaId[];
   status: PostStatus;
   scheduledAt: Millis | null;
@@ -154,7 +154,7 @@ export interface Post {
 }
 
 /** Why a failed Delivery's Retry button is disabled. */
-export const RETRY_BLOCKS = ["needs_reconnect", "media_deleted", "provider_app_missing"] as const;
+export const RETRY_BLOCKS = ["needs_reconnect", "media_deleted", "connector_app_missing"] as const;
 /** Why a failed Delivery's Retry button is disabled. */
 export type RetryBlock = (typeof RETRY_BLOCKS)[number];
 
@@ -168,7 +168,7 @@ export interface Delivery {
   id: DeliveryId;
   postId: PostId;
   accountId: AccountId;
-  providerId: ProviderId;
+  connectorId: ConnectorId;
   status: DeliveryStatus;
   /** Attempts made, including the first. */
   attemptCount: number;
@@ -208,17 +208,17 @@ export type BudgetAction = (typeof BUDGET_ACTIONS)[number];
 /** How much of each action something uses. */
 export type BudgetCost = Partial<Record<BudgetAction, number>>;
 
-/** Remaining allowance for one Account (or the whole Provider App) and one action. */
+/** Remaining allowance for one Account (or the whole Connector App) and one action. */
 export interface BudgetStatus {
-  providerId: ProviderId;
-  /** Null when the limit is shared by every Account of the Provider App. */
+  connectorId: ConnectorId;
+  /** Null when the limit is shared by every Account of the Connector App. */
   accountId: AccountId | null;
   action: BudgetAction;
   limit: number;
   usedCount: number;
   remainingCount: number;
   resetAt: Millis;
-  /** "declared" comes from the Provider module; "network" was read from the network's own limit endpoint. */
+  /** "declared" comes from the Connector module; "network" was read from the network's own limit endpoint. */
   source: "declared" | "network";
 }
 

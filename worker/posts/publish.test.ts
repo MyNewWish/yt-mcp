@@ -27,7 +27,7 @@ async function publishNow(text: string, accounts: AccountSummary[]): Promise<Pos
 
 /** A post body that is valid apart from the text and accounts given, for checks that read the error. */
 async function buildPostBody(text: string, accountIds: string[]): Promise<Record<string, unknown>> {
-  return { text, mediaIds: [(await world.uploadVideo()).id], accountIds, optionsByProvider: { youtube: { title: "Rye day" } }, schedule: { kind: "now" } };
+  return { text, mediaIds: [(await world.uploadVideo()).id], accountIds, optionsByConnector: { youtube: { title: "Rye day" } }, schedule: { kind: "now" } };
 }
 
 /** Whether a request to the upload route sends bytes, rather than asks how many arrived. */
@@ -147,7 +147,7 @@ describe("disconnecting an account", () => {
 });
 
 describe("checking a post before it is accepted", () => {
-  it("refuses text longer than a chosen Provider allows, naming the Provider", async () => {
+  it("refuses text longer than a chosen Connector allows, naming the Connector", async () => {
     const { status, body } = await world.call<ApiError>("POST", "/api/posts", await buildPostBody("a".repeat(5001), [rye.id]));
 
     expect(status).toBe(400);
@@ -185,11 +185,11 @@ describe("the posts list", () => {
 
     expect(page1.items.map((p) => p.text)).toEqual(["third", "second"]);
     expect(page2).toMatchObject({ items: [expect.objectContaining({ text: "first" })], nextCursor: null });
-    expect(page1.items[0]?.deliveries).toEqual([expect.objectContaining({ accountId: rye.id, providerId: "youtube", status: "published" })]);
+    expect(page1.items[0]?.deliveries).toEqual([expect.objectContaining({ accountId: rye.id, connectorId: "youtube", status: "published" })]);
     expect(published.items).toHaveLength(3);
   });
 
-  it("deletes a post from Fanout and stops its Deliveries", async () => {
+  it("deletes a post from yt-mcp and stops its Deliveries", async () => {
     const created = await publishNow("Never mind", [rye]);
 
     const removed = await world.call("DELETE", `/api/posts/${created.post.id}`);

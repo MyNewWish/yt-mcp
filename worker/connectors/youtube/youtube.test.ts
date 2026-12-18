@@ -3,14 +3,14 @@
 
 import { beforeEach, describe, expect, it } from "vitest";
 import type { AccountId, AccountRecord, JsonObject } from "../../../shared/domain";
-import type { MediaHandle, StepContext, StepResult } from "../../provider";
+import type { MediaHandle, StepContext, StepResult } from "../../connector";
 import { createMemoryCallStore, createRunOnce } from "../../scheduler/run-once";
 import { runStep } from "../../scheduler/run-step";
 import { createFakeNetwork } from "../../testing/fake-network";
 import { createFakeYouTube, YOUTUBE_SET_THUMBNAIL, YOUTUBE_START_UPLOAD, YOUTUBE_UPLOAD } from "../../testing/fake-youtube";
-import { describeProviderContract } from "../../testing/provider-contract";
+import { describeConnectorContract } from "../../testing/connector-contract";
 import { createTestMedia } from "../../testing/test-media";
-import { youtubeProvider } from "./youtube";
+import { youtubeConnector } from "./youtube";
 
 const fakeYouTube = createFakeYouTube();
 beforeEach(() => fakeYouTube.reset());
@@ -20,7 +20,7 @@ const DAY_MS = 86_400_000;
 const MB = 1024 * 1024;
 const account: AccountRecord = {
   id: "acc_yt" as AccountId,
-  providerId: "youtube",
+  connectorId: "youtube",
   platformUserId: "UC_rye",
   label: "Rye & Co.",
   username: "ryeandco",
@@ -34,8 +34,8 @@ const account: AccountRecord = {
 };
 const options = { title: "Shaping rye" };
 
-describeProviderContract({
-  provider: youtubeProvider,
+describeConnectorContract({
+  connector: youtubeConnector,
   app,
   account,
   connect: { callback: { code: "4/auth-code", state: "s" }, routes: fakeYouTube.routes },
@@ -65,7 +65,7 @@ describe("YouTube specifics", () => {
   async function publish(ctx: StepContext, input: { text: string; media: MediaHandle[]; options: JsonObject; optionMedia?: Record<string, MediaHandle> }): Promise<StepResult> {
     let state: JsonObject = {};
     for (let stepNumber = 1; stepNumber <= 60; stepNumber++) {
-      const result = await runStep(youtubeProvider, ctx, { ...input, state, stepNumber });
+      const result = await runStep(youtubeConnector, ctx, { ...input, state, stepNumber });
       if (result.kind !== "wait") return result;
       state = result.state;
     }
@@ -75,7 +75,7 @@ describe("YouTube specifics", () => {
   it("makes an Account of every channel the Google account manages", async () => {
     const network = createFakeNetwork(fakeYouTube.routes);
 
-    const accounts = await (youtubeProvider.connect as Extract<typeof youtubeProvider.connect, { kind: "oauth" }>).exchangeCode({ app, redirectUri: "https://fanout.example/oauth/youtube/callback", code: "c", codeVerifier: "v", params: new URLSearchParams(), fetch: network.fetch });
+    const accounts = await (youtubeConnector.connect as Extract<typeof youtubeConnector.connect, { kind: "oauth" }>).exchangeCode({ app, redirectUri: "https://yt-mcp.example/oauth/youtube/callback", code: "c", codeVerifier: "v", params: new URLSearchParams(), fetch: network.fetch });
 
     expect(accounts.map((a) => [a.platformUserId, a.displayName, a.username])).toEqual([
       ["UC_rye", "Rye & Co.", "ryeandco"],
@@ -85,8 +85,8 @@ describe("YouTube specifics", () => {
 
   it("knows a login of an app in Testing dies after 7 days, and one In production doesn't", async () => {
     const network = createFakeNetwork(fakeYouTube.routes);
-    const connect = youtubeProvider.connect as Extract<typeof youtubeProvider.connect, { kind: "oauth" }>;
-    const input = { redirectUri: "https://fanout.example/oauth/youtube/callback", code: "c", codeVerifier: "v", params: new URLSearchParams(), fetch: network.fetch };
+    const connect = youtubeConnector.connect as Extract<typeof youtubeConnector.connect, { kind: "oauth" }>;
+    const input = { redirectUri: "https://yt-mcp.example/oauth/youtube/callback", code: "c", codeVerifier: "v", params: new URLSearchParams(), fetch: network.fetch };
 
     const [testing] = await connect.exchangeCode({ ...input, app });
     const [production] = await connect.exchangeCode({ ...input, app: { ...app, publishingStatus: "In production" } });
@@ -99,7 +99,7 @@ describe("YouTube specifics", () => {
   it("keeps the refresh token and its deadline when renewing", async () => {
     const { ctx } = createContext();
 
-    const tokens = await youtubeProvider.tokenRefresh!.refreshTokens(ctx);
+    const tokens = await youtubeConnector.tokenRefresh!.refreshTokens(ctx);
 
     expect(tokens).toMatchObject({ accessToken: "ya29.renewed", refreshToken: "1//refresh", refreshExpiresAt: account.tokens.refreshExpiresAt });
   });
@@ -121,10 +121,10 @@ describe("YouTube specifics", () => {
   });
 
   it("needs a title, and refuses one YouTube won't take", () => {
-    expect(youtubeProvider.options.safeParse({}).success).toBe(false);
-    expect(youtubeProvider.options.safeParse({ title: "x".repeat(101) }).success).toBe(false);
-    expect(youtubeProvider.options.safeParse({ title: "a <b>" }).success).toBe(false);
-    expect(youtubeProvider.options.parse({ title: "Rye" })).toMatchObject({ privacy: "public", isMadeForKids: false });
+    expect(youtubeConnector.options.safeParse({}).success).toBe(false);
+    expect(youtubeConnector.options.safeParse({ title: "x".repeat(101) }).success).toBe(false);
+    expect(youtubeConnector.options.safeParse({ title: "a <b>" }).success).toBe(false);
+    expect(youtubeConnector.options.parse({ title: "Rye" })).toMatchObject({ privacy: "public", isMadeForKids: false });
   });
 
   it("resumes from the byte YouTube says it has after a dropped chunk, sending nothing twice", async () => {
@@ -143,7 +143,7 @@ describe("YouTube specifics", () => {
     const results: StepResult[] = [];
     let state: JsonObject = {};
     for (let stepNumber = 1; stepNumber <= 20 && results.at(-1)?.kind !== "done"; stepNumber++) {
-      const result = await runStep(youtubeProvider, ctx, { text: "", media: [createTestMedia({ type: "video/mp4", sizeBytes: 20 * MB })], options, state, stepNumber });
+      const result = await runStep(youtubeConnector, ctx, { text: "", media: [createTestMedia({ type: "video/mp4", sizeBytes: 20 * MB })], options, state, stepNumber });
       results.push(result);
       if (result.kind === "wait") state = result.state;
     }
@@ -158,7 +158,7 @@ describe("YouTube specifics", () => {
     const { ctx } = createContext();
     const video = createTestMedia({ type: "video/mp4", sizeBytes: 40 * MB });
 
-    const first = await runStep(youtubeProvider, ctx, { text: "", media: [video], options, state: {}, stepNumber: 1 });
+    const first = await runStep(youtubeConnector, ctx, { text: "", media: [video], options, state: {}, stepNumber: 1 });
     for (const session of fakeYouTube.sessions.values()) session.isExpired = true;
     const result = await publish(ctx, { text: "", media: [video], options, state: (first as { state: JsonObject }).state } as never);
 
@@ -203,7 +203,7 @@ describe("YouTube specifics", () => {
     const video = createTestMedia({ type: "video/mp4" });
     const base = { text: "", media: [video] };
 
-    expect(youtubeProvider.estimateCost!({ ...base, options: youtubeProvider.options.parse(options) })).toEqual({ upload: 1 });
-    expect(youtubeProvider.estimateCost!({ ...base, options: youtubeProvider.options.parse({ ...options, thumbnailMediaId: "m" }) }).quota_unit).toBeGreaterThanOrEqual(50);
+    expect(youtubeConnector.estimateCost!({ ...base, options: youtubeConnector.options.parse(options) })).toEqual({ upload: 1 });
+    expect(youtubeConnector.estimateCost!({ ...base, options: youtubeConnector.options.parse({ ...options, thumbnailMediaId: "m" }) }).quota_unit).toBeGreaterThanOrEqual(50);
   });
 });

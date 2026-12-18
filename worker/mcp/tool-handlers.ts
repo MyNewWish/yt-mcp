@@ -6,11 +6,11 @@
  * checked, scheduled and retried exactly like one made in the composer.
  */
 import type { NeedsBrowser, PostInput } from "../../shared/api";
-import type { AccountId, DeliveryId, MediaId, PostId, ProviderId, Schedule } from "../../shared/domain";
+import type { AccountId, DeliveryId, MediaId, PostId, ConnectorId, Schedule } from "../../shared/domain";
 import type { Actor } from "../activity/activity-log";
 import { listAccounts, toAccountSummary } from "../accounts/account-store";
 import { checkBudgets } from "../api/budget-routes";
-import { listProviderSummaries } from "../api/provider-routes";
+import { listConnectorSummaries } from "../api/connector-routes";
 import type { Env } from "../env";
 import { createId } from "../ids";
 import { createUploadLink, UPLOAD_LINK_LIFETIME_MS, type UploadGrant } from "../media/media-links";
@@ -24,7 +24,7 @@ import type { McpInput, McpResults, McpToolName } from "./tools";
 /** A refusal the agent can act on, returned as a tool error rather than a protocol error. */
 export class ToolError extends Error {}
 
-/** Who is calling and where Fanout is reached. */
+/** Who is calling and where yt-mcp is reached. */
 export interface ToolContext {
   env: Env;
   origin: string;
@@ -58,7 +58,7 @@ async function changePost<T>(ctx: ToolContext, change: () => Promise<T>): Promis
   } catch (error) {
     if (!(error instanceof PostRejectedError)) throw error;
     if (error.code === "needs_reconnect") return { needsBrowser: true, url: `${ctx.origin}/accounts`, message: error.message };
-    if (error.code === "provider_app_missing") return { needsBrowser: true, url: `${ctx.origin}/providers`, message: error.message };
+    if (error.code === "connector_app_missing") return { needsBrowser: true, url: `${ctx.origin}/connectors`, message: error.message };
     throw new ToolError(error.field ? `${error.message} (${error.field})` : error.message);
   }
 }
@@ -101,13 +101,13 @@ async function readPostOrFail(ctx: ToolContext, postId: string) {
 
 /** Every tool's implementation, by name. */
 export const TOOL_HANDLERS: { [K in McpToolName]: (ctx: ToolContext, input: McpInput<K>) => Promise<McpResults[K]> } = {
-  async list_providers(ctx) {
+  async list_connectors(ctx) {
     // An agent can't follow a path: give it the full dashboard URL.
-    return (await listProviderSummaries(ctx.env)).map((p) => ({ ...p, setupUrl: `${ctx.origin}${p.setupUrl}` }));
+    return (await listConnectorSummaries(ctx.env)).map((p) => ({ ...p, setupUrl: `${ctx.origin}${p.setupUrl}` }));
   },
   async list_accounts(ctx, input) {
     const now = Date.now();
-    const accounts = (await listAccounts(ctx.env.DB)).filter((a) => !input.providerId || a.providerId === input.providerId);
+    const accounts = (await listAccounts(ctx.env.DB)).filter((a) => !input.connectorId || a.connectorId === input.connectorId);
     return Promise.all(accounts.map((a) => toAccountSummary(ctx.env.DB, a, now)));
   },
   async get_limits(ctx, input) {
@@ -140,10 +140,10 @@ export const TOOL_HANDLERS: { [K in McpToolName]: (ctx: ToolContext, input: McpI
   async create_post(ctx, input) {
     const post: PostInput = {
       text: input.text,
-      textByProvider: input.textByProvider as PostInput["textByProvider"],
+      textByConnector: input.textByConnector as PostInput["textByConnector"],
       accountIds: input.accountIds as AccountId[],
       mediaIds: input.mediaIds as MediaId[] | undefined,
-      optionsByProvider: input.optionsByProvider as PostInput["optionsByProvider"],
+      optionsByConnector: input.optionsByConnector as PostInput["optionsByConnector"],
       schedule: toSchedule(input.schedule),
     };
     return createPostOnce(ctx, post, input.idempotencyKey);
@@ -158,7 +158,7 @@ export const TOOL_HANDLERS: { [K in McpToolName]: (ctx: ToolContext, input: McpI
     return readPostOrFail(ctx, input.postId);
   },
   async list_posts(ctx, input) {
-    return listPostSummaries(ctx.env, { ...input, accountId: input.accountId as AccountId | undefined, providerId: input.providerId as ProviderId | undefined }, ctx.origin);
+    return listPostSummaries(ctx.env, { ...input, accountId: input.accountId as AccountId | undefined, connectorId: input.connectorId as ConnectorId | undefined }, ctx.origin);
   },
   async delete_post(ctx, input) {
     if (!(await deletePost(ctx.env, input.postId as PostId))) throw new ToolError("No such post. Use list_posts to find its id.");

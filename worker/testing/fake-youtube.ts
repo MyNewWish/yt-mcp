@@ -5,7 +5,7 @@
  * A fake YouTube: Google's token endpoint, the channel list, resumable upload sessions that answer
  * status checks with the bytes they hold, processing details and custom thumbnails.
  */
-import type { Routes } from "./provider-contract";
+import type { Routes } from "./connector-contract";
 
 export const YOUTUBE_API = "https://www.googleapis.com/youtube/v3";
 export const YOUTUBE_START_UPLOAD = "POST https://www.googleapis.com/upload/youtube/v3/videos";

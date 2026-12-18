@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 MyNewWish LLC <https://mynewwish.com>
 
-/** Small helpers every Provider uses to read network answers. */
+/** Small helpers every Connector uses to read network answers. */
 import type { JsonObject, Millis } from "../../shared/domain";
-import type { Fetch } from "../provider";
+import type { Fetch } from "../connector";
 
 /** How long the network asks us to wait, from Retry-After (seconds or a date) or RateLimit-Reset (epoch seconds). */
 export function readRetryAfterMs(response: Response, now: Millis = Date.now()): Millis | null {

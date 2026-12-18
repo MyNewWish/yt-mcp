@@ -20,7 +20,7 @@ async function loadWorker() {
 }
 
 function buildRequest(path: string): Request {
-  return new Request(`https://fanout.example.workers.dev${path}`);
+  return new Request(`https://yt-mcp.example.workers.dev${path}`);
 }
 
 function readAppliedMigrations(db: FakeD1): string[] {

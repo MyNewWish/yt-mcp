@@ -2,32 +2,32 @@
 // Copyright (c) 2026 MyNewWish LLC <https://mynewwish.com>
 
 /**
- * /oauth/:providerId/callback: where a network's sign-in returns the browser after the user approved
- * Fanout. Signed in (the session cookie travels on this top-level navigation); answers with redirects.
+ * /oauth/:connectorId/callback: where a network's sign-in returns the browser after the user approved
+ * yt-mcp. Signed in (the session cookie travels on this top-level navigation); answers with redirects.
  */
 import { Hono } from "hono";
 import { buildActor, recordAccountsConnected } from "../activity/activity-log";
 import { saveConnectedAccounts } from "../accounts/account-store";
-import { readProviderApp } from "../accounts/provider-app-store";
+import { readConnectorApp } from "../accounts/connector-app-store";
 import { readSessionEmail } from "../auth/sessions";
 import type { AppEnv } from "../http/app-env";
-import { ProviderError } from "../provider";
-import { findProvider } from "../providers/registry";
-import { buildCallbackUrl } from "./provider-routes";
+import { ConnectorError } from "../connector";
+import { findConnector } from "../connectors/registry";
+import { buildCallbackUrl } from "./connector-routes";
 
 /** The pending sign-in saved when it started. */
 interface ConnectState {
-  providerId: string;
+  connectorId: string;
   codeVerifier: string | null;
 }
 
 /** Mounted at /oauth. */
 export const connectCallbackRoutes = new Hono<AppEnv>();
 
-connectCallbackRoutes.get("/:providerId/callback", async (c) => {
-  const provider = findProvider(c.req.param("providerId"));
-  if (!provider || provider.connect.kind !== "oauth") return c.redirect("/providers");
-  const setupPath = `/providers/${provider.id}`;
+connectCallbackRoutes.get("/:connectorId/callback", async (c) => {
+  const connector = findConnector(c.req.param("connectorId"));
+  if (!connector || connector.connect.kind !== "oauth") return c.redirect("/connectors");
+  const setupPath = `/connectors/${connector.id}`;
   const fail = (message: string) => c.redirect(`${setupPath}?error=${encodeURIComponent(message)}`);
   const email = await readSessionEmail(c);
   if (!email) return c.redirect("/");
@@ -39,29 +39,29 @@ connectCallbackRoutes.get("/:providerId/callback", async (c) => {
     .bind(stateToken)
     .first<{ data: string; expires_at: number }>();
   const state = row ? (JSON.parse(row.data) as ConnectState) : null;
-  if (!row || !state || row.expires_at < Date.now() || state.providerId !== provider.id) return fail("That sign-in expired. Try connecting again.");
+  if (!row || !state || row.expires_at < Date.now() || state.connectorId !== connector.id) return fail("That sign-in expired. Try connecting again.");
   const denied = url.searchParams.get("error_description") ?? url.searchParams.get("error");
-  if (denied) return fail(`${provider.name} said: ${denied}`);
+  if (denied) return fail(`${connector.name} said: ${denied}`);
   const code = url.searchParams.get("code");
-  if (!code) return fail(`${provider.name} didn't send a sign-in code. Try again.`);
-  const app = await readProviderApp(c.env, provider.id);
-  if (!app) return fail(`Add your ${provider.name} app first.`);
+  if (!code) return fail(`${connector.name} didn't send a sign-in code. Try again.`);
+  const app = await readConnectorApp(c.env, connector.id);
+  if (!app) return fail(`Add your ${connector.name} app first.`);
 
   try {
-    const connected = await provider.connect.exchangeCode({
+    const connected = await connector.connect.exchangeCode({
       app,
-      redirectUri: buildCallbackUrl(url.origin, provider),
+      redirectUri: buildCallbackUrl(url.origin, connector),
       code,
       codeVerifier: state.codeVerifier,
       params: url.searchParams,
       fetch: (input, init) => fetch(input, init),
     });
-    if (connected.length === 0) return fail(`${provider.name} found no account to connect.`);
-    const accounts = await saveConnectedAccounts(c.env, provider, connected);
-    await recordAccountsConnected(c.env.DB, buildActor(c.req.raw, email), provider.id, accounts);
+    if (connected.length === 0) return fail(`${connector.name} found no account to connect.`);
+    const accounts = await saveConnectedAccounts(c.env, connector, connected);
+    await recordAccountsConnected(c.env.DB, buildActor(c.req.raw, email), connector.id, accounts);
     return c.redirect(`${setupPath}?connected=${encodeURIComponent(accounts.map((a) => a.label).join(", "))}`);
   } catch (error) {
-    if (error instanceof ProviderError) return fail(error.message);
+    if (error instanceof ConnectorError) return fail(error.message);
     throw error;
   }
 });

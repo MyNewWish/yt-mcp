@@ -3,23 +3,23 @@
 
 import { describe, expectTypeOf, it } from "vitest";
 import { z } from "zod";
-import { defineProvider, type AnyProvider, type Provider, type StepResult } from "./provider";
-import { echoProvider } from "./testing/echo-provider";
+import { defineConnector, type AnyConnector, type Connector, type StepResult } from "./connector";
+import { echoConnector } from "./testing/echo-connector";
 
-describe("Provider interface", () => {
-  it("types the publish step's options from the provider's options schema", () => {
-    expectTypeOf(echoProvider).toEqualTypeOf<Provider<typeof echoProvider.options>>();
-    type Input = Parameters<typeof echoProvider.publish>[1];
+describe("Connector interface", () => {
+  it("types the publish step's options from the connector's options schema", () => {
+    expectTypeOf(echoConnector).toEqualTypeOf<Connector<typeof echoConnector.options>>();
+    type Input = Parameters<typeof echoConnector.publish>[1];
     expectTypeOf<Input["options"]>().toEqualTypeOf<{ audience: "public" | "followers"; tags: string[] }>();
   });
 
-  it("lets every provider sit in one registry list", () => {
-    expectTypeOf(echoProvider).toExtend<AnyProvider>();
+  it("lets every connector sit in one registry list", () => {
+    expectTypeOf(echoConnector).toExtend<AnyConnector>();
   });
 
   it("refuses a publish step whose options don't match the schema", () => {
-    const { publish: _p, options: _o, validatePost: _v, estimateCost: _e, ...rest } = echoProvider;
-    defineProvider({
+    const { publish: _p, options: _o, validatePost: _v, estimateCost: _e, ...rest } = echoConnector;
+    defineConnector({
       ...rest,
       options: z.object({ title: z.string() }),
       // @ts-expect-error options.audience is not in this schema
@@ -27,9 +27,9 @@ describe("Provider interface", () => {
     });
   });
 
-  it("supports providers that connect with typed credentials and have no developer app", () => {
-    const { connect: _c, appFields: _a, ...rest } = echoProvider;
-    const credentialsProvider = defineProvider({
+  it("supports connectors that connect with typed credentials and have no developer app", () => {
+    const { connect: _c, appFields: _a, ...rest } = echoConnector;
+    const credentialsConnector = defineConnector({
       ...rest,
       appFields: [],
       connect: {
@@ -50,7 +50,7 @@ describe("Provider interface", () => {
         ],
       },
     });
-    expectTypeOf(credentialsProvider).toExtend<AnyProvider>();
+    expectTypeOf(credentialsConnector).toExtend<AnyConnector>();
   });
 
   it("has exactly three step outcomes, each reporting what it spent", () => {

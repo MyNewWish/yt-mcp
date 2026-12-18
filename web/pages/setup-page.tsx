@@ -40,13 +40,13 @@ function RequiredSecretsCard({ needsAllowedEmails, needsEncryptionKey }: { needs
             </span>
             <CopyField value={key} />
             <span className="text-muted text-sm">
-              Keep a copy somewhere safe. The key protects every saved login and Provider App secret: changing it later means reconnecting
-              each Account and saving each Provider App again.
+              Keep a copy somewhere safe. The key protects every saved login and Connector App secret: changing it later means reconnecting
+              each Account and saving each Connector App again.
             </span>
           </li>
         ) : null}
       </ul>
-      <p className="text-muted text-sm leading-relaxed">Saving a secret redeploys your Fanout in a few seconds. Then reload this page.</p>
+      <p className="text-muted text-sm leading-relaxed">Saving a secret redeploys your yt-mcp in a few seconds. Then reload this page.</p>
     </Card>
   );
 }

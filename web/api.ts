@@ -77,7 +77,7 @@ export function useApi<R extends ApiRoute>(route: R, options?: CallOptions<R>, k
       .then((data) => isCurrent && setState({ data, error: null, isLoading: false }))
       .catch((error: unknown) => {
         if (!isCurrent) return;
-        const apiError = error instanceof ApiRequestError ? error : new ApiRequestError(0, "internal", "Fanout couldn't be reached.", null);
+        const apiError = error instanceof ApiRequestError ? error : new ApiRequestError(0, "internal", "yt-mcp couldn't be reached.", null);
         setState({ data: null, error: apiError, isLoading: false });
       });
     return () => {
@@ -98,5 +98,5 @@ export interface FormError {
 /** Explains why a form's request failed. */
 export function readFormError(error: unknown): FormError {
   if (error instanceof ApiRequestError) return { message: error.message, field: error.field };
-  return { message: "Fanout couldn't be reached. Try again.", field: null };
+  return { message: "yt-mcp couldn't be reached. Try again.", field: null };
 }

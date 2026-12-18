@@ -2,14 +2,14 @@
 // Copyright (c) 2026 MyNewWish LLC <https://mynewwish.com>
 
 /**
- * The Provider contract suite (spec, seam 2). Every Provider's test file calls
- * `describeProviderContract` with recorded network answers; a new Provider must pass it.
+ * The Connector contract suite (spec, seam 2). Every Connector's test file calls
+ * `describeConnectorContract` with recorded network answers; a new Connector must pass it.
  */
 import { createMemoryCallStore, createRunOnce } from "../scheduler/run-once";
 import { describe, expect, it } from "vitest";
 import type { AccountRecord, JsonObject } from "../../shared/domain";
-import type { FieldValues } from "../../shared/provider-data";
-import { toOptionsJsonSchema, type AnyProvider, type MediaHandle, type StepContext, type StepResult } from "../provider";
+import type { FieldValues } from "../../shared/connector-data";
+import { toOptionsJsonSchema, type AnyConnector, type MediaHandle, type StepContext, type StepResult } from "../connector";
 import { runStep } from "../scheduler/run-step";
 import { createFakeNetwork, type FakeHandler, type FakeNetwork, matchesRoute } from "./fake-network";
 
@@ -24,16 +24,16 @@ export interface ContractPost {
   routes: Routes;
 }
 
-/** What the suite needs to know about one Provider. */
-export interface ProviderContractInput {
-  provider: AnyProvider;
-  /** Saved Provider App values; {} when no app is needed. */
+/** What the suite needs to know about one Connector. */
+export interface ConnectorContractInput {
+  connector: AnyConnector;
+  /** Saved Connector App values; {} when no app is needed. */
   app: FieldValues;
   /** A connected Account, as the database would hold it. */
   account: AccountRecord;
   /** Connecting: the form values (credentials) or the callback query (OAuth), and the network answers. */
   connect: { values?: FieldValues; callback?: Record<string, string>; routes: Routes };
-  /** Renewing the login; required when the Provider has tokenRefresh. */
+  /** Renewing the login; required when the Connector has tokenRefresh. */
   refresh?: { routes: Routes };
   textPost: ContractPost;
   imagePost?: ContractPost;
@@ -52,13 +52,13 @@ export interface ProviderContractInput {
 /** The most Steps one attempt may take in these tests. */
 const MAX_TEST_STEPS = 50;
 
-function buildContext(fixture: ProviderContractInput, network: FakeNetwork): StepContext {
+function buildContext(fixture: ConnectorContractInput, network: FakeNetwork): StepContext {
   return {
     app: fixture.app,
     account: structuredClone(fixture.account),
     fetch: network.fetch,
     saveTokens: async () => {},
-    runOnce: createRunOnce(createMemoryCallStore(), fixture.provider.name),
+    runOnce: createRunOnce(createMemoryCallStore(), fixture.connector.name),
     now: () => Date.now(),
   };
 }
@@ -68,7 +68,7 @@ function buildContext(fixture: ProviderContractInput, network: FakeNetwork): Ste
  * A retryable error starts a new attempt from the state the last wait saved, as the scheduler's automatic retry does.
  */
 async function publishUntilDone(
-  provider: AnyProvider,
+  connector: AnyConnector,
   ctx: StepContext,
   post: ContractPost,
   { maxAttempts = 1, shouldRepeatEachStep = false }: { maxAttempts?: number; shouldRepeatEachStep?: boolean } = {},
@@ -79,8 +79,8 @@ async function publishUntilDone(
     for (let stepNumber = 1; stepNumber <= MAX_TEST_STEPS; stepNumber++) {
       const input = { text: post.text, media: post.media, options: post.options, state, stepNumber };
       // A crash after the network answered but before the answer was saved: the same Step runs again.
-      if (shouldRepeatEachStep) await runStep(provider, ctx, input);
-      const result = await runStep(provider, ctx, input);
+      if (shouldRepeatEachStep) await runStep(connector, ctx, input);
+      const result = await runStep(connector, ctx, input);
       results.push(result);
       if (result.kind === "wait") {
         state = result.state;
@@ -97,30 +97,30 @@ function countRequests(network: FakeNetwork, route: string): number {
   return network.requests.filter((r) => matchesRoute(route, `${r.method} ${r.url.origin}${r.url.pathname}`)).length;
 }
 
-/** The checks every Provider must pass. */
-export function describeProviderContract(fixture: ProviderContractInput): void {
-  const { provider } = fixture;
+/** The checks every Connector must pass. */
+export function describeConnectorContract(fixture: ConnectorContractInput): void {
+  const { connector } = fixture;
 
-  describe(`${provider.name} meets the Provider contract`, () => {
+  describe(`${connector.name} meets the Connector contract`, () => {
     it("describes itself completely: guide, limits and an options schema", () => {
-      expect(provider.id).toMatch(/^[a-z][a-z0-9_]*$/);
-      expect(provider.guide.steps.length).toBeGreaterThan(0);
-      expect(provider.guide.summary.length).toBeGreaterThan(10);
-      expect(provider.content.maxChars).toBeGreaterThan(0);
-      expect(provider.rateLimits.every((limit) => limit.limit > 0 && limit.windowMs > 0 && limit.source.startsWith("https://"))).toBe(true);
-      expect(toOptionsJsonSchema(provider)).toMatchObject({ type: "object" });
+      expect(connector.id).toMatch(/^[a-z][a-z0-9_]*$/);
+      expect(connector.guide.steps.length).toBeGreaterThan(0);
+      expect(connector.guide.summary.length).toBeGreaterThan(10);
+      expect(connector.content.maxChars).toBeGreaterThan(0);
+      expect(connector.rateLimits.every((limit) => limit.limit > 0 && limit.windowMs > 0 && limit.source.startsWith("https://"))).toBe(true);
+      expect(toOptionsJsonSchema(connector)).toMatchObject({ type: "object" });
     });
 
     it("connects at least one Account with a login", async () => {
       const network = createFakeNetwork(fixture.connect.routes);
       const accounts =
-        provider.connect.kind === "credentials"
-          ? await provider.connect.verifyCredentials({ values: fixture.connect.values ?? {}, fetch: network.fetch })
-          : await provider.connect.exchangeCode({
+        connector.connect.kind === "credentials"
+          ? await connector.connect.verifyCredentials({ values: fixture.connect.values ?? {}, fetch: network.fetch })
+          : await connector.connect.exchangeCode({
               app: fixture.app,
-              redirectUri: `https://fanout.example.workers.dev/oauth/${provider.id}/callback`,
+              redirectUri: `https://yt-mcp.example.workers.dev/oauth/${connector.id}/callback`,
               code: fixture.connect.callback?.code ?? "code",
-              codeVerifier: provider.connect.pkce === "none" ? null : "verifier",
+              codeVerifier: connector.connect.pkce === "none" ? null : "verifier",
               params: new URLSearchParams(fixture.connect.callback ?? { code: "code" }),
               fetch: network.fetch,
             });
@@ -132,11 +132,11 @@ export function describeProviderContract(fixture: ProviderContractInput): void {
       }
     });
 
-    if (provider.tokenRefresh) {
+    if (connector.tokenRefresh) {
       it("renews a login", async () => {
-        expect(fixture.refresh, "a Provider with tokenRefresh needs a refresh fixture").toBeDefined();
+        expect(fixture.refresh, "a Connector with tokenRefresh needs a refresh fixture").toBeDefined();
         const network = createFakeNetwork(fixture.refresh?.routes ?? {});
-        const tokens = await provider.tokenRefresh!.refreshTokens({ app: fixture.app, account: structuredClone(fixture.account), fetch: network.fetch });
+        const tokens = await connector.tokenRefresh!.refreshTokens({ app: fixture.app, account: structuredClone(fixture.account), fetch: network.fetch });
 
         expect(tokens.accessToken).not.toBe("");
       });
@@ -144,7 +144,7 @@ export function describeProviderContract(fixture: ProviderContractInput): void {
 
     it("publishes a text post, creating it exactly once", async () => {
       const network = createFakeNetwork(fixture.textPost.routes);
-      const results = await publishUntilDone(provider, buildContext(fixture, network), fixture.textPost);
+      const results = await publishUntilDone(connector, buildContext(fixture, network), fixture.textPost);
       const last = results.at(-1);
 
       expect(last?.kind).toBe("done");
@@ -156,7 +156,7 @@ export function describeProviderContract(fixture: ProviderContractInput): void {
       const imagePost = fixture.imagePost;
       it("publishes a post with images, creating it exactly once", async () => {
         const network = createFakeNetwork(imagePost.routes);
-        const results = await publishUntilDone(provider, buildContext(fixture, network), imagePost);
+        const results = await publishUntilDone(connector, buildContext(fixture, network), imagePost);
 
         expect(results.at(-1)?.kind).toBe("done");
         expect(countRequests(network, fixture.createPostRoute)).toBe(1);
@@ -176,7 +176,7 @@ export function describeProviderContract(fixture: ProviderContractInput): void {
           return new Response("upstream unavailable", { status: 503 });
         });
 
-        const results = await publishUntilDone(provider, buildContext(fixture, network), videoPost, { maxAttempts: 3 });
+        const results = await publishUntilDone(connector, buildContext(fixture, network), videoPost, { maxAttempts: 3 });
 
         expect(hasFailed).toBe(true);
         expect(results.at(-1)?.kind).toBe("done");
@@ -186,7 +186,7 @@ export function describeProviderContract(fixture: ProviderContractInput): void {
 
     it("is safe to repeat any Step after a crash: the post is still created exactly once", async () => {
       const network = createFakeNetwork(fixture.textPost.routes);
-      const results = await publishUntilDone(provider, buildContext(fixture, network), fixture.textPost, { shouldRepeatEachStep: true });
+      const results = await publishUntilDone(connector, buildContext(fixture, network), fixture.textPost, { shouldRepeatEachStep: true });
 
       expect(results.at(-1)?.kind).toBe("done");
       expect(countRequests(network, fixture.createPostRoute)).toBe(1);
@@ -195,7 +195,7 @@ export function describeProviderContract(fixture: ProviderContractInput): void {
     it("reports refused content as final: no retry, no reconnect", async () => {
       const network = createFakeNetwork(fixture.textPost.routes);
       network.on(fixture.createPostRoute, fixture.rejectedResponse);
-      const results = await publishUntilDone(provider, buildContext(fixture, network), fixture.textPost);
+      const results = await publishUntilDone(connector, buildContext(fixture, network), fixture.textPost);
 
       expect(results.at(-1)).toMatchObject({ kind: "error", isRetryable: false, needsReconnect: false });
     });
@@ -203,7 +203,7 @@ export function describeProviderContract(fixture: ProviderContractInput): void {
     it("reports a rate limit as retryable, keeping the network's Retry-After", async () => {
       const network = createFakeNetwork(fixture.textPost.routes);
       network.on(fixture.createPostRoute, () => new Response(JSON.stringify({ error: "RateLimitExceeded" }), { status: 429, headers: { "retry-after": "120" } }));
-      const results = await publishUntilDone(provider, buildContext(fixture, network), fixture.textPost);
+      const results = await publishUntilDone(connector, buildContext(fixture, network), fixture.textPost);
       const last = results.at(-1);
 
       expect(last?.kind).toBe("error");
@@ -216,7 +216,7 @@ export function describeProviderContract(fixture: ProviderContractInput): void {
     it("reports a dead login as needing a reconnect", async () => {
       const network = createFakeNetwork(fixture.textPost.routes);
       network.on(fixture.createPostRoute, fixture.unauthorizedResponse);
-      const results = await publishUntilDone(provider, buildContext(fixture, network), fixture.textPost);
+      const results = await publishUntilDone(connector, buildContext(fixture, network), fixture.textPost);
       const last = results.at(-1);
 
       expect(last?.kind).toBe("error");

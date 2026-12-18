@@ -12,7 +12,7 @@ import { findAccount } from "../accounts/account-store";
 import type { Env } from "../env";
 import { PostRejectedError } from "../posts/create-post";
 import { addPostEvent, readPostDetail } from "../posts/post-store";
-import { findProvider } from "../providers/registry";
+import { findConnector } from "../connectors/registry";
 import { armDelivery } from "./delivery-alarm";
 
 /** Retries the named failed Deliveries, or every failed one when none are named. Throws PostRejectedError. */
@@ -27,9 +27,9 @@ export async function retryDeliveries(env: Env, postId: PostId, deliveryIds: rea
   }
 
   for (const delivery of failed) {
-    const name = findProvider(delivery.providerId)?.name ?? delivery.providerId;
+    const name = findConnector(delivery.connectorId)?.name ?? delivery.connectorId;
     if (delivery.retryBlock === "media_deleted") {
-      throw new PostRejectedError("media_deleted", "The files were deleted from Fanout after posting. Duplicate the post and attach them again.");
+      throw new PostRejectedError("media_deleted", "The files were deleted from yt-mcp after posting. Duplicate the post and attach them again.");
     }
     const account = await findAccount(env.DB, delivery.accountId);
     if (!account) throw new PostRejectedError("conflict", `The ${name} account was disconnected. Duplicate the post and choose another account.`);
@@ -49,7 +49,7 @@ export async function retryDeliveries(env: Env, postId: PostId, deliveryIds: rea
     ),
     ...failed.map((delivery) => {
       const account = detail.deliveries.find((d) => d.id === delivery.id)!;
-      return addPostEvent(db, { postId, deliveryId: delivery.id, type: "manual_retry", message: `Trying ${findProvider(account.providerId)?.name ?? account.providerId} again`, at: now });
+      return addPostEvent(db, { postId, deliveryId: delivery.id, type: "manual_retry", message: `Trying ${findConnector(account.connectorId)?.name ?? account.connectorId} again`, at: now });
     }),
     // Its Deliveries may start again.
     db.prepare("UPDATE posts SET status = 'publishing', updated_at = ? WHERE id = ?").bind(now, postId),

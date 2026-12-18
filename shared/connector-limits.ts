@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 MyNewWish LLC <https://mynewwish.com>
 
-/** A Provider's limits in plain words, shared by the setup wizard and the generated docs so they agree. */
-import type { ContentLimits, RateLimit } from "./provider-data";
+/** A Connector's limits in plain words, shared by the setup wizard and the generated docs so they agree. */
+import type { ContentLimits, RateLimit } from "./connector-data";
 
 /** "a day", "an hour", "every 15 minutes"… */
 export function describeWindow(windowMs: number): string {
@@ -21,7 +21,7 @@ function formatMegabytes(bytes: number): string {
 
 const ACTION_UNITS: Record<RateLimit["action"], string> = { post: "posts", upload: "uploads", quota_unit: "API quota units" };
 
-/** One line per limit, ending with how Fanout keeps to them. */
+/** One line per limit, ending with how yt-mcp keeps to them. */
 export function describeLimits(content: ContentLimits, rateLimits: RateLimit[]): string[] {
   return [
     `Up to ${content.maxChars.toLocaleString("en-US")} characters a post.`,
@@ -33,6 +33,6 @@ export function describeLimits(content: ContentLimits, rateLimits: RateLimit[]):
       (limit) =>
         `${limit.limit.toLocaleString("en-US")} ${ACTION_UNITS[limit.action]} ${describeWindow(limit.windowMs)}${limit.scope === "account" ? " per account" : " for your app"}.`,
     ),
-    "Fanout waits rather than go over, and tells you why.",
+    "yt-mcp waits rather than go over, and tells you why.",
   ];
 }

@@ -2,25 +2,25 @@
 // Copyright (c) 2026 MyNewWish LLC <https://mynewwish.com>
 
 /**
- * Provider Apps: the user's own developer app for a Provider (client ID and secret), stored encrypted.
+ * Connector Apps: the user's own developer app for a Connector (client ID and secret), stored encrypted.
  * Secret values are never sent back; saving a form that leaves a secret empty keeps the saved one.
  */
-import type { ProviderId } from "../../shared/domain";
-import type { Field, FieldValues } from "../../shared/provider-data";
+import type { ConnectorId } from "../../shared/domain";
+import type { Field, FieldValues } from "../../shared/connector-data";
 import { encryptJson } from "../crypto";
 import { decryptSaved } from "../config/key-check";
 import type { Env } from "../env";
-import type { AnyProvider } from "../provider";
+import type { AnyConnector } from "../connector";
 
-/** The saved values of a Provider's app, or null when none is saved. */
-export async function readProviderApp(env: Env, providerId: ProviderId): Promise<FieldValues | null> {
-  const row = await env.DB.prepare("SELECT values_encrypted FROM provider_apps WHERE provider_id = ?").bind(providerId).first<{ values_encrypted: string }>();
+/** The saved values of a Connector's app, or null when none is saved. */
+export async function readConnectorApp(env: Env, connectorId: ConnectorId): Promise<FieldValues | null> {
+  const row = await env.DB.prepare("SELECT values_encrypted FROM provider_apps WHERE provider_id = ?").bind(connectorId).first<{ values_encrypted: string }>();
   return row ? decryptSaved<FieldValues>(env, row.values_encrypted) : null;
 }
 
-/** The app values a Provider's calls run with: the saved ones, or {} when it needs no app. */
-export async function readAppCredentials(env: Env, provider: AnyProvider): Promise<FieldValues> {
-  return provider.appFields.length === 0 ? {} : ((await readProviderApp(env, provider.id)) ?? {});
+/** The app values a Connector's calls run with: the saved ones, or {} when it needs no app. */
+export async function readAppCredentials(env: Env, connector: AnyConnector): Promise<FieldValues> {
+  return connector.appFields.length === 0 ? {} : ((await readConnectorApp(env, connector.id)) ?? {});
 }
 
 /** Saved values split for the browser: plain values, and which secrets have a value. */
@@ -47,23 +47,23 @@ export function mergeAppValues(fields: Field[], typed: FieldValues, saved: Field
   return merged;
 }
 
-/** Saves a Provider's app values, encrypted. */
-export async function writeProviderApp(env: Env, providerId: ProviderId, values: FieldValues): Promise<void> {
+/** Saves a Connector's app values, encrypted. */
+export async function writeConnectorApp(env: Env, connectorId: ConnectorId, values: FieldValues): Promise<void> {
   await env.DB.prepare(
     `INSERT INTO provider_apps (provider_id, values_encrypted, updated_at) VALUES (?, ?, ?)
      ON CONFLICT (provider_id) DO UPDATE SET values_encrypted = excluded.values_encrypted, updated_at = excluded.updated_at`,
   )
-    .bind(providerId, await encryptJson(env.ENCRYPTION_KEY, values), Date.now())
+    .bind(connectorId, await encryptJson(env.ENCRYPTION_KEY, values), Date.now())
     .run();
 }
 
-/** Removes a Provider's saved app. */
-export async function deleteProviderApp(env: Env, providerId: ProviderId): Promise<void> {
-  await env.DB.prepare("DELETE FROM provider_apps WHERE provider_id = ?").bind(providerId).run();
+/** Removes a Connector's saved app. */
+export async function deleteConnectorApp(env: Env, connectorId: ConnectorId): Promise<void> {
+  await env.DB.prepare("DELETE FROM provider_apps WHERE provider_id = ?").bind(connectorId).run();
 }
 
-/** Providers whose app has been saved. */
-export async function listSavedAppProviderIds(db: D1Database): Promise<Set<string>> {
+/** Connectors whose app has been saved. */
+export async function listSavedAppConnectorIds(db: D1Database): Promise<Set<string>> {
   const { results } = await db.prepare("SELECT provider_id FROM provider_apps").all<{ provider_id: string }>();
   return new Set(results.map((r) => r.provider_id));
 }

@@ -1,7 +1,7 @@
 # Copy to .dev.vars for `wrangler dev`, and fill in the values you need.
 #
-# Every secret is set after the first deploy, in the Cloudflare dashboard (Workers & Pages › fanout ›
-# Settings › Variables and Secrets): your Fanout's setup page lists what is missing and offers a
+# Every secret is set after the first deploy, in the Cloudflare dashboard (Workers & Pages › yt-mcp ›
+# Settings › Variables and Secrets): your yt-mcp's setup page lists what is missing and offers a
 # generated ENCRYPTION_KEY. The Deploy to Cloudflare button asks for nothing.
 #
 # Required before anyone can sign in:
@@ -10,7 +10,7 @@
 # ALLOWED_EMAILS="you@example.com"
 # ENCRYPTION_KEY="replace with the output of: npm run generate-key"
 
-# Sign-in apps: GitHub, Google or both. After the first deploy, your Fanout's setup page shows the
+# Sign-in apps: GitHub, Google or both. After the first deploy, your yt-mcp's setup page shows the
 # callback URLs and how to create them. For local dev, create one with http://localhost:8787 URLs.
 # AUTH_GITHUB_ID=""
 # AUTH_GITHUB_SECRET=""

@@ -2,20 +2,20 @@
 // Copyright (c) 2026 MyNewWish LLC <https://mynewwish.com>
 
 /**
- * A complete Provider for an imaginary network, proving the interface is all a new network needs.
+ * A complete Connector for an imaginary network, proving the interface is all a new network needs.
  * It uses every optional part: login refresh, a live allowance, composer hints, a cost estimate,
  * extra validation and a multi-Step media upload that saves its progress between Steps.
  */
 import { z } from "zod";
-import { defineProvider, ProviderError } from "../provider";
+import { defineConnector, ConnectorError } from "../connector";
 
 /** The imaginary network's API. */
 export const ECHO_API = "https://api.echo.example";
 
 const auth = (token: string) => ({ authorization: `Bearer ${token}` });
 
-/** A Provider for the imaginary "Echo" network. */
-export const echoProvider = defineProvider({
+/** A Connector for the imaginary "Echo" network. */
+export const echoConnector = defineConnector({
   id: "echo",
   name: "Echo",
   icon: "echo",
@@ -62,7 +62,7 @@ export const echoProvider = defineProvider({
     canRefresh: (tokens) => tokens.refreshToken !== null,
     async refreshTokens({ account, fetch }) {
       const res = await fetch(`${ECHO_API}/token`, { method: "POST", body: new URLSearchParams({ refresh_token: account.tokens.refreshToken ?? "" }) });
-      if (!res.ok) throw new ProviderError("Echo refused the refresh. Reconnect the account.", { needsReconnect: true });
+      if (!res.ok) throw new ConnectorError("Echo refused the refresh. Reconnect the account.", { needsReconnect: true });
       const t = (await res.json()) as { access_token: string; refresh_token: string; expires_in: number };
       return { accessToken: t.access_token, refreshToken: t.refresh_token, expiresAt: Date.now() + t.expires_in * 1000, refreshExpiresAt: null, secret: null };
     },
@@ -113,7 +113,7 @@ export const echoProvider = defineProvider({
     });
     if (res.status === 429)
       return { kind: "error", message: "Echo rate limit", isRetryable: true, needsReconnect: false, retryAfterMs: Number(res.headers.get("retry-after") ?? 60) * 1000, spent: {} };
-    if (res.status === 401) throw new ProviderError("Echo login expired.", { needsReconnect: true });
+    if (res.status === 401) throw new ConnectorError("Echo login expired.", { needsReconnect: true });
     if (!res.ok) return { kind: "error", message: `Echo returned ${res.status}`, isRetryable: res.status >= 500, needsReconnect: false, retryAfterMs: null, spent: {} };
     const { id } = (await res.json()) as { id: string };
     return { kind: "done", platformPostId: id, url: `https://echo.example/p/${id}`, spent: { post: 1 } };

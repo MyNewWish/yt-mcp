@@ -37,7 +37,7 @@ async function post(accounts: AccountSummary[], media: Media[], schedule: object
     text: "Rye is back",
     accountIds: accounts.map((a) => a.id),
     mediaIds: media.map((m) => m.id),
-    optionsByProvider: { youtube: { title: "Rye day" } },
+    optionsByConnector: { youtube: { title: "Rye day" } },
     schedule,
   });
   if ((schedule as { kind: string }).kind === "now") await world.env.DELIVERY.runAlarms();

@@ -6,8 +6,13 @@ Spec: `../spec.md` ("Glossary changes", "Starting point"); `GLOSSARY.md`; `CODIN
 
 **Blocked by:** 02
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] `npm run check` passes
-- [ ] `grep -rni provider` outside `migrations/` and outside outside-protocol names (OAuth `provider` fields) finds nothing
-- [ ] Dashboard pages and the MCP tool descriptions say Connector
+- [x] `npm run check` passes
+- [x] `grep -rni provider` outside `migrations/` and outside outside-protocol names (OAuth `provider` fields) finds nothing
+- [x] Dashboard pages and the MCP tool descriptions say Connector
+
+## Notes
+
+- Kept on purpose: SQL names (`provider_id`, `provider_apps`, `text_by_provider`, `options_by_provider`) until 05's fresh schema; the sign-in code (`worker/auth/`, sign-in Providers), deleted in 04; `workers-oauth-provider` and React's `Context.Provider`.
+- Also renamed the brand Fanout to yt-mcp in code and UI text (key-derivation and key-check strings included: nothing is released). The footer's source link still points at Fanout's repo until this repo has a home.

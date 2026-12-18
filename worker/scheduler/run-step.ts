@@ -2,8 +2,8 @@
 // Copyright (c) 2026 MyNewWish LLC <https://mynewwish.com>
 
 import type { ErrorTraits } from "../../shared/domain";
-import type { AnyProvider, StepContext, StepInput, StepResult } from "../provider";
-import { ProviderError } from "../provider";
+import type { AnyConnector, StepContext, StepInput, StepResult } from "../connector";
+import { ConnectorError } from "../connector";
 
 /** An error result; final (not retryable, no reconnect) unless the traits say otherwise. */
 export function createErrorResult(message: string, traits: Partial<ErrorTraits> = {}): StepResult {
@@ -11,17 +11,17 @@ export function createErrorResult(message: string, traits: Partial<ErrorTraits> 
 }
 
 /**
- * Runs one publish Step and always returns a StepResult: a thrown ProviderError keeps its traits, and
- * any other thrown error counts as retryable (the Provider interface's rule).
+ * Runs one publish Step and always returns a StepResult: a thrown ConnectorError keeps its traits, and
+ * any other thrown error counts as retryable (the Connector interface's rule).
  */
-export async function runStep(provider: AnyProvider, ctx: StepContext, input: StepInput<unknown>): Promise<StepResult> {
+export async function runStep(connector: AnyConnector, ctx: StepContext, input: StepInput<unknown>): Promise<StepResult> {
   try {
-    return await provider.publish(ctx, input as StepInput<never>);
+    return await connector.publish(ctx, input as StepInput<never>);
   } catch (error) {
-    if (error instanceof ProviderError) {
+    if (error instanceof ConnectorError) {
       return createErrorResult(error.message, { isRetryable: error.isRetryable, needsReconnect: error.needsReconnect, retryAfterMs: error.retryAfterMs });
     }
     const message = error instanceof Error ? error.message : String(error);
-    return createErrorResult(`${provider.name} failed: ${message}`, { isRetryable: true });
+    return createErrorResult(`${connector.name} failed: ${message}`, { isRetryable: true });
   }
 }

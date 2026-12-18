@@ -4,17 +4,17 @@
 /** Writing a Post once for several Accounts, and editing drafts and scheduled Posts (design: Composer). */
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Link, useNavigate, useParams } from "react-router";
-import type { AccountSummary, PostDetail, ProviderSummary } from "../../shared/api";
+import type { AccountSummary, PostDetail, ConnectorSummary } from "../../shared/api";
 import { findMediaProblems } from "../../shared/check-media";
 import { countText } from "../../shared/count-text";
-import { MEDIA_TYPES, type AccountId, type BudgetCheck, type JsonObject, type Media, type MediaId, type PostId, type ProviderId, type Schedule } from "../../shared/domain";
-import type { ComposerHints } from "../../shared/provider-data";
+import { MEDIA_TYPES, type AccountId, type BudgetCheck, type JsonObject, type Media, type MediaId, type PostId, type ConnectorId, type Schedule } from "../../shared/domain";
+import type { ComposerHints } from "../../shared/connector-data";
 import { fromWallTime, toWallTime } from "../../shared/wall-time";
 import { callApi, readFormError, useApi, type FormError } from "../api";
 import { INPUT_CLASS } from "../components/field-input";
 import { MediaTile } from "../components/media-tile";
-import { listMissingOptions, listOptions, mergeHints, ProviderOptionsCard } from "../components/provider-options";
-import { ProviderMark } from "../components/provider-mark";
+import { listMissingOptions, listOptions, mergeHints, ConnectorOptionsCard } from "../components/connector-options";
+import { ConnectorMark } from "../components/connector-mark";
 import { buttonClass, Card, Notice } from "../components/ui";
 import { formatWhen } from "../format";
 import { formatDuration, formatSize, uploadFile } from "../media";
@@ -64,7 +64,7 @@ export function EditPostPage() {
 function Composer({ existing }: { existing: PostDetail | null }) {
   const { bootstrap, reloadBootstrap } = useBootstrap();
   const navigate = useNavigate();
-  const { accounts, providers } = bootstrap;
+  const { accounts, connectors } = bootstrap;
   const { timezone } = bootstrap.settings;
   const existingPost = existing?.post ?? null;
   const [selectedIds, setSelectedIds] = useState<string[]>(existing?.deliveries.map((d) => d.accountId) ?? []);
@@ -72,17 +72,17 @@ function Composer({ existing }: { existing: PostDetail | null }) {
   const [when, setWhen] = useState<WhenKind>(existingPost?.status === "scheduled" ? "later" : existingPost ? "draft" : "now");
   const [wallTime, setWallTime] = useState(existingPost?.scheduledAt ? toWallTime(existingPost.scheduledAt, timezone) : "");
   const [media, setMedia] = useState<Media[]>(existing?.media ?? []);
-  const [optionsByProvider, setOptionsByProvider] = useState<Partial<Record<ProviderId, JsonObject>>>(existingPost?.optionsByProvider ?? {});
+  const [optionsByConnector, setOptionsByConnector] = useState<Partial<Record<ConnectorId, JsonObject>>>(existingPost?.optionsByConnector ?? {});
   const [error, setError] = useState<FormError | null>(null);
   const [isBusy, setIsBusy] = useState(false);
-  const providerOf = (account: AccountSummary) => providers.find((p) => p.id === account.providerId);
-  const chosenProviders = providers.filter((p) => accounts.some((a) => selectedIds.includes(a.id) && a.providerId === p.id));
-  const overLimit = chosenProviders.filter((p) => countText(text, p.content.charCount) > p.content.maxChars);
-  const mediaProblems = chosenProviders.flatMap((p) => findMediaProblems(p.name, p.content, media));
+  const connectorOf = (account: AccountSummary) => connectors.find((p) => p.id === account.connectorId);
+  const chosenConnectors = connectors.filter((p) => accounts.some((a) => selectedIds.includes(a.id) && a.connectorId === p.id));
+  const overLimit = chosenConnectors.filter((p) => countText(text, p.content.charCount) > p.content.maxChars);
+  const mediaProblems = chosenConnectors.flatMap((p) => findMediaProblems(p.name, p.content, media));
   const scheduledAt = fromWallTime(wallTime, timezone);
-  const hintsByProvider = useComposerHints(accounts, providers, selectedIds);
-  const hintProblems = chosenProviders.flatMap((p) => {
-    const state = hintsByProvider.get(p.id);
+  const hintsByConnector = useComposerHints(accounts, connectors, selectedIds);
+  const hintProblems = chosenConnectors.flatMap((p) => {
+    const state = hintsByConnector.get(p.id);
     if (!state) return [];
     if (state.error) return [state.error];
     if (state.isLoading) return [`Loading the ${p.name} account's settings…`];
@@ -90,8 +90,8 @@ function Composer({ existing }: { existing: PostDetail | null }) {
     const tooLong = maxMs ? media.find((m) => m.kind === "video" && m.durationMs !== null && m.durationMs > maxMs) : undefined;
     return tooLong ? [`This ${p.name} account takes videos up to ${formatDuration(maxMs!)}; ${tooLong.filename} is longer.`] : [];
   });
-  const missingOptions = chosenProviders.flatMap((p) => listMissingOptions(p.optionsSchema, optionsByProvider[p.id] ?? {}).map((title) => `${p.name}: choose “${title}”.`));
-  const optionFields = chosenProviders.flatMap((p) => listOptions(p.optionsSchema).map(([key]) => `optionsByProvider.${p.id}.${key}`));
+  const missingOptions = chosenConnectors.flatMap((p) => listMissingOptions(p.optionsSchema, optionsByConnector[p.id] ?? {}).map((title) => `${p.name}: choose “${title}”.`));
+  const optionFields = chosenConnectors.flatMap((p) => listOptions(p.optionsSchema).map(([key]) => `optionsByConnector.${p.id}.${key}`));
 
   function toggle(id: string) {
     setSelectedIds((ids) => (ids.includes(id) ? ids.filter((x) => x !== id) : [...ids, id]));
@@ -101,8 +101,8 @@ function Composer({ existing }: { existing: PostDetail | null }) {
     setError(null);
     setIsBusy(true);
     try {
-      const chosenOptions = Object.fromEntries(chosenProviders.map((p) => [p.id, optionsByProvider[p.id] ?? {}]));
-      const body = { text, accountIds: selectedIds as AccountId[], mediaIds: media.map((m) => m.id), optionsByProvider: chosenOptions, schedule };
+      const chosenOptions = Object.fromEntries(chosenConnectors.map((p) => [p.id, optionsByConnector[p.id] ?? {}]));
+      const body = { text, accountIds: selectedIds as AccountId[], mediaIds: media.map((m) => m.id), optionsByConnector: chosenOptions, schedule };
       const detail = existingPost
         ? await callApi("PATCH /api/posts/:postId", { params: { postId: existingPost.id }, body })
         : await callApi("POST /api/posts", { body });
@@ -127,7 +127,7 @@ function Composer({ existing }: { existing: PostDetail | null }) {
       <div className="mx-auto flex max-w-[1160px] flex-col gap-6 px-6 pt-8 pb-14">
         <h1 className="font-display text-3xl font-bold">New post</h1>
         <Notice tone="info">
-          Connect an account first. <Link to="/providers">Set up a provider</Link>, then come back to write your post.
+          Connect an account first. <Link to="/connectors">Set up a connector</Link>, then come back to write your post.
         </Notice>
       </div>
     );
@@ -166,7 +166,7 @@ function Composer({ existing }: { existing: PostDetail | null }) {
           <div role="group" aria-labelledby="post-to" className="flex flex-wrap gap-2">
             {accounts.map((account) => {
               const isOn = selectedIds.includes(account.id);
-              const provider = providerOf(account);
+              const connector = connectorOf(account);
               const isBlocked = account.status === "needs_reconnect";
               return (
                 <button
@@ -178,8 +178,8 @@ function Composer({ existing }: { existing: PostDetail | null }) {
                   onClick={() => toggle(account.id)}
                   className={`inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-full border px-3.5 text-sm font-semibold disabled:cursor-not-allowed disabled:opacity-50 ${isOn ? "bg-soft text-accent border-accent" : "bg-panel text-text border-line"}`}
                 >
-                  <ProviderMark providerId={account.providerId} name={provider?.name ?? account.providerId} size={22} />
-                  {provider?.name ?? account.providerId} · {account.label}
+                  <ConnectorMark connectorId={account.connectorId} name={connector?.name ?? account.connectorId} size={22} />
+                  {connector?.name ?? account.connectorId} · {account.label}
                   {isOn ? " ✓" : ""}
                 </button>
               );
@@ -203,20 +203,20 @@ function Composer({ existing }: { existing: PostDetail | null }) {
               placeholder="What do you want to share?"
             />
           </label>
-          <TextCounters text={text} providers={chosenProviders} />
+          <TextCounters text={text} connectors={chosenConnectors} />
           {error?.field === "text" ? <FieldError message={error.message} /> : null}
         </Card>
         <MediaCard media={media} onChange={setMedia} problems={mediaProblems} serverError={error?.field === "mediaIds" ? error.message : null} />
-        {chosenProviders.map((provider) => (
-          <ProviderOptionsCard
-            key={provider.id}
-            provider={provider}
-            accountLabels={accounts.filter((a) => a.providerId === provider.id && selectedIds.includes(a.id)).map((a) => a.label)}
-            values={optionsByProvider[provider.id] ?? {}}
-            hints={hintsByProvider.get(provider.id)?.hints ?? null}
+        {chosenConnectors.map((connector) => (
+          <ConnectorOptionsCard
+            key={connector.id}
+            connector={connector}
+            accountLabels={accounts.filter((a) => a.connectorId === connector.id && selectedIds.includes(a.id)).map((a) => a.label)}
+            values={optionsByConnector[connector.id] ?? {}}
+            hints={hintsByConnector.get(connector.id)?.hints ?? null}
             errorField={error?.field ?? null}
             errorMessage={error?.message ?? null}
-            onChange={(values) => setOptionsByProvider((all) => ({ ...all, [provider.id]: values }))}
+            onChange={(values) => setOptionsByConnector((all) => ({ ...all, [connector.id]: values }))}
           />
         ))}
       </div>
@@ -275,18 +275,18 @@ function Composer({ existing }: { existing: PostDetail | null }) {
   );
 }
 
-/** Hints for one Provider's chosen Accounts: loading, failed, or merged. */
-interface ProviderHintsState {
+/** Hints for one Connector's chosen Accounts: loading, failed, or merged. */
+interface ConnectorHintsState {
   isLoading: boolean;
   error: string | null;
   hints: ComposerHints | null;
 }
 
-/** Loads composer hints (once each) for the chosen Accounts of Providers that have them. */
-function useComposerHints(accounts: AccountSummary[], providers: ProviderSummary[], selectedIds: string[]): Map<string, ProviderHintsState> {
+/** Loads composer hints (once each) for the chosen Accounts of Connectors that have them. */
+function useComposerHints(accounts: AccountSummary[], connectors: ConnectorSummary[], selectedIds: string[]): Map<string, ConnectorHintsState> {
   const [byAccount, setByAccount] = useState<Record<string, ComposerHints | { error: string }>>({});
   const requested = useRef(new Set<string>());
-  const chosen = accounts.filter((a) => selectedIds.includes(a.id) && providers.some((p) => p.id === a.providerId && p.hasComposerHints));
+  const chosen = accounts.filter((a) => selectedIds.includes(a.id) && connectors.some((p) => p.id === a.connectorId && p.hasComposerHints));
   useEffect(() => {
     for (const account of chosen) {
       if (requested.current.has(account.id)) continue;
@@ -297,12 +297,12 @@ function useComposerHints(accounts: AccountSummary[], providers: ProviderSummary
       );
     }
   });
-  const result = new Map<string, ProviderHintsState>();
-  for (const providerId of new Set(chosen.map((a) => a.providerId))) {
-    const loaded = chosen.filter((a) => a.providerId === providerId).map((a) => byAccount[a.id]);
+  const result = new Map<string, ConnectorHintsState>();
+  for (const connectorId of new Set(chosen.map((a) => a.connectorId))) {
+    const loaded = chosen.filter((a) => a.connectorId === connectorId).map((a) => byAccount[a.id]);
     const failure = loaded.find((h): h is { error: string } => h !== undefined && "error" in h);
     const hints = loaded.filter((h): h is ComposerHints => h !== undefined && !("error" in h));
-    result.set(providerId, { isLoading: loaded.includes(undefined), error: failure?.error ?? null, hints: mergeHints(hints) });
+    result.set(connectorId, { isLoading: loaded.includes(undefined), error: failure?.error ?? null, hints: mergeHints(hints) });
   }
   return result;
 }
@@ -315,17 +315,17 @@ function FieldError({ message }: { message: string }) {
   );
 }
 
-/** "Bluesky 118 / 300" for every chosen Provider, red when over. */
-function TextCounters({ text, providers }: { text: string; providers: ProviderSummary[] }) {
-  if (providers.length === 0) return null;
+/** "Bluesky 118 / 300" for every chosen Connector, red when over. */
+function TextCounters({ text, connectors }: { text: string; connectors: ConnectorSummary[] }) {
+  if (connectors.length === 0) return null;
   return (
     <div className="flex flex-wrap gap-x-4 gap-y-1 text-[13px]" aria-live="polite">
-      {providers.map((provider) => {
-        const length = countText(text, provider.content.charCount);
-        const isOver = length > provider.content.maxChars;
+      {connectors.map((connector) => {
+        const length = countText(text, connector.content.charCount);
+        const isOver = length > connector.content.maxChars;
         return (
-          <span key={provider.id} className={isOver ? "text-bad font-semibold" : "text-muted"}>
-            {provider.name} {length.toLocaleString()} / {provider.content.maxChars.toLocaleString()}
+          <span key={connector.id} className={isOver ? "text-bad font-semibold" : "text-muted"}>
+            {connector.name} {length.toLocaleString()} / {connector.content.maxChars.toLocaleString()}
           </span>
         );
       })}
@@ -389,7 +389,7 @@ function MediaCard({ media, onChange, problems, serverError }: { media: Media[];
         <input type="file" multiple accept={MEDIA_TYPES.join(",")} className="sr-only" onChange={(e) => (void addFiles(e.target.files), (e.target.value = ""))} />
       </label>
       <p className="text-muted m-0 text-[13px]">
-        JPEG, PNG, GIF, WebP, MP4, MOV or WebM, up to 100 MB each. Files are deleted from Fanout once every account has the post; the post then links to the copies on
+        JPEG, PNG, GIF, WebP, MP4, MOV or WebM, up to 100 MB each. Files are deleted from yt-mcp once every account has the post; the post then links to the copies on
         the networks.
       </p>
       {[...problems, ...(serverError ? [serverError] : []), ...(uploadError ? [uploadError] : [])].map((problem) => (
@@ -422,8 +422,8 @@ function DailyLimitsCard({ accountIds, at }: { accountIds: AccountId[]; at: numb
   const waiting = checks.filter((c) => !c.isWithinBudget);
   const nameOf = (accountId: AccountId) => {
     const account = bootstrap.accounts.find((a) => a.id === accountId);
-    const provider = bootstrap.providers.find((p) => p.id === account?.providerId);
-    return `${provider?.name ?? "An account"} · ${account?.label ?? ""}`;
+    const connector = bootstrap.connectors.find((p) => p.id === account?.connectorId);
+    return `${connector?.name ?? "An account"} · ${account?.label ?? ""}`;
   };
   return (
     <Card>

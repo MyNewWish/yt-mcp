@@ -8,7 +8,7 @@
  * asks the user to check, never a second send.
  */
 import type { JsonValue } from "../../shared/domain";
-import { ProviderError, type RunOnce } from "../provider";
+import { ConnectorError, type RunOnce } from "../connector";
 
 /** A guarded call as stored: started, or finished with its answer. */
 export type GuardedCall = { isFinished: false } | { isFinished: true; value: JsonValue };
@@ -21,25 +21,25 @@ export interface GuardedCallStore {
 }
 
 /** Builds the Step context's runOnce over a store. */
-export function createRunOnce(store: GuardedCallStore, providerName: string): RunOnce {
+export function createRunOnce(store: GuardedCallStore, connectorName: string): RunOnce {
   return async <T extends JsonValue>(key: string, call: () => Promise<T>): Promise<T> => {
     const unconfirmed = (why: string) =>
-      new ProviderError(`${why}, so it may already be posted. Check ${providerName} before you retry, so it isn't posted twice.`);
+      new ConnectorError(`${why}, so it may already be posted. Check ${connectorName} before you retry, so it isn't posted twice.`);
     const saved = await store.load(key);
     if (saved?.isFinished) return saved.value as T;
-    if (saved) throw unconfirmed(`Fanout stopped while sending this to ${providerName}`);
+    if (saved) throw unconfirmed(`yt-mcp stopped while sending this to ${connectorName}`);
     await store.save(key, { isFinished: false });
     let value: T;
     try {
       value = await call();
     } catch (error) {
-      // A ProviderError means the network answered and nothing was posted: the call may be made again.
-      if (error instanceof ProviderError) {
+      // A ConnectorError means the network answered and nothing was posted: the call may be made again.
+      if (error instanceof ConnectorError) {
         await store.clear(key);
         throw error;
       }
       // Anything else (a lost connection) leaves the outcome unknown: final, never sent again by itself.
-      throw unconfirmed(`${providerName} didn't confirm the post (${error instanceof Error ? error.message : String(error)})`);
+      throw unconfirmed(`${connectorName} didn't confirm the post (${error instanceof Error ? error.message : String(error)})`);
     }
     await store.save(key, { isFinished: true, value });
     return value;

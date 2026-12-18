@@ -6,7 +6,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AccountSummary, PostDetail } from "../../shared/api";
 import type { BudgetCheck } from "../../shared/domain";
-import { youtubeProvider } from "../providers/youtube/youtube";
+import { youtubeConnector } from "../connectors/youtube/youtube";
 import { YOUTUBE_START_UPLOAD } from "../testing/fake-youtube";
 import { createPostingHarness, type PostingHarness } from "../testing/posting-harness";
 
@@ -19,17 +19,17 @@ const NEXT_RESET_AT = Date.UTC(2026, 11, 18, 8);
 let world: PostingHarness;
 let rye: AccountSummary;
 let crumb: AccountSummary;
-const declaredLimits = youtubeProvider.rateLimits;
+const declaredLimits = youtubeConnector.rateLimits;
 
 beforeEach(async () => {
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(START_AT);
-  youtubeProvider.rateLimits = declaredLimits.map((limit) => (limit.action === "upload" ? { ...limit, limit: 2 } : limit));
+  youtubeConnector.rateLimits = declaredLimits.map((limit) => (limit.action === "upload" ? { ...limit, limit: 2 } : limit));
   world = await createPostingHarness();
   [rye, crumb] = (await world.connectYouTube()) as [AccountSummary, AccountSummary];
 });
 afterEach(() => {
-  youtubeProvider.rateLimits = declaredLimits;
+  youtubeConnector.rateLimits = declaredLimits;
   vi.useRealTimers();
   vi.unstubAllGlobals();
 });
@@ -104,7 +104,7 @@ describe("YouTube's daily upload limit", () => {
 
     for (const channel of [rye, crumb]) {
       expect(accounts.find((a) => a.id === channel.id)?.budgets).toContainEqual(
-        expect.objectContaining({ providerId: "youtube", action: "upload", limit: 2, usedCount: 1, remainingCount: 1, resetAt: NEXT_RESET_AT, source: "declared" }),
+        expect.objectContaining({ connectorId: "youtube", action: "upload", limit: 2, usedCount: 1, remainingCount: 1, resetAt: NEXT_RESET_AT, source: "declared" }),
       );
     }
   });

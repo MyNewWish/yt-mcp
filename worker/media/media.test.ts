@@ -139,7 +139,7 @@ describe("thumbnails", () => {
   it("refuses an oversized thumbnail from its declared length, and one for a file already deleted", async () => {
     const media = await uploadMedia("video/mp4");
     const tooLarge = await world.call<ApiError>("PUT", `/api/media/${media.id}/thumbnail`, createBytes(10), { "content-type": "image/webp", "content-length": String(50 * 1024 * 1024) });
-    const { body: post } = await world.call<PostDetail>("POST", "/api/posts", { text: "hi", accountIds: [ana.id], mediaIds: [media.id], optionsByProvider: YOUTUBE_OPTIONS, schedule: { kind: "now" } });
+    const { body: post } = await world.call<PostDetail>("POST", "/api/posts", { text: "hi", accountIds: [ana.id], mediaIds: [media.id], optionsByConnector: YOUTUBE_OPTIONS, schedule: { kind: "now" } });
     await world.env.DELIVERY.runAlarms();
 
     const late = await world.call<ApiError>("PUT", `/api/media/${media.id}/thumbnail`, createBytes(100), { "content-type": "image/webp" });
@@ -169,7 +169,7 @@ describe("posting a video to YouTube", () => {
       text: "",
       accountIds: [ana.id],
       mediaIds: [video.id],
-      optionsByProvider: YOUTUBE_OPTIONS,
+      optionsByConnector: YOUTUBE_OPTIONS,
       schedule: { kind: "now" },
     });
     await world.env.DELIVERY.runAlarms();
@@ -187,7 +187,7 @@ describe("posting a video to YouTube", () => {
     const image = await uploadMedia("image/jpeg");
     const videos = [await uploadMedia("video/mp4"), await uploadMedia("video/mp4")];
     const post = (mediaIds: string[]) =>
-      world.call<ApiError>("POST", "/api/posts", { text: "hi", accountIds: [ana.id], mediaIds, optionsByProvider: YOUTUBE_OPTIONS, schedule: { kind: "now" } });
+      world.call<ApiError>("POST", "/api/posts", { text: "hi", accountIds: [ana.id], mediaIds, optionsByConnector: YOUTUBE_OPTIONS, schedule: { kind: "now" } });
 
     const tooMany = await post(videos.map((m) => m.id));
     const mixed = await post([image.id, videos[0]!.id]);
@@ -218,7 +218,7 @@ describe("posting a video to YouTube", () => {
       text: "With a loaf",
       accountIds: [ana.id],
       mediaIds: [video.id],
-      optionsByProvider: YOUTUBE_OPTIONS,
+      optionsByConnector: YOUTUBE_OPTIONS,
       schedule: { kind: "now" },
     });
     // As if the stray-upload sweep removed it between the check and the save.
