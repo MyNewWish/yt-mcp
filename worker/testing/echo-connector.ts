@@ -60,9 +60,9 @@ export const echoConnector = defineConnector({
     refreshAheadMs: 5 * 60_000,
     isRenewedInBackground: false,
     canRefresh: (tokens) => tokens.refreshToken !== null,
-    async refreshTokens({ account, fetch }) {
-      const res = await fetch(`${ECHO_API}/token`, { method: "POST", body: new URLSearchParams({ refresh_token: account.tokens.refreshToken ?? "" }) });
-      if (!res.ok) throw new ConnectorError("Echo refused the refresh. Reconnect the account.", { needsReconnect: true });
+    async refreshTokens({ channel, fetch }) {
+      const res = await fetch(`${ECHO_API}/token`, { method: "POST", body: new URLSearchParams({ refresh_token: channel.tokens.refreshToken ?? "" }) });
+      if (!res.ok) throw new ConnectorError("Echo refused the refresh. Reconnect the channel.", { needsReconnect: true });
       const t = (await res.json()) as { access_token: string; refresh_token: string; expires_in: number };
       return { accessToken: t.access_token, refreshToken: t.refresh_token, expiresAt: Date.now() + t.expires_in * 1000, refreshExpiresAt: null, secret: null };
     },
@@ -76,7 +76,7 @@ export const echoConnector = defineConnector({
     allowsMixedMedia: false,
   },
   rateLimits: [
-    { scope: "account", action: "post", limit: 50, windowMs: 86_400_000, window: { kind: "rolling" }, source: "https://developers.echo.example/limits" },
+    { scope: "channel", action: "post", limit: 50, windowMs: 86_400_000, window: { kind: "rolling" }, source: "https://developers.echo.example/limits" },
     { scope: "app", action: "quota_unit", limit: 1_000, windowMs: 86_400_000, window: { kind: "fixed", resetsAt: "utc_midnight" }, source: "https://developers.echo.example/limits" },
   ],
   options: z.object({
@@ -84,24 +84,24 @@ export const echoConnector = defineConnector({
     audience: z.enum(["public", "followers"]).meta({ title: "Who can see it" }),
     tags: z.array(z.string().max(30)).max(5).default([]).meta({ title: "Tags" }),
   }),
-  async readAllowance({ account, fetch }) {
-    const res = await fetch(`${ECHO_API}/me/limits`, { headers: auth(account.tokens.accessToken) });
+  async readAllowance({ channel, fetch }) {
+    const res = await fetch(`${ECHO_API}/me/limits`, { headers: auth(channel.tokens.accessToken) });
     const l = (await res.json()) as { posts_left: number; posts_max: number; resets: number };
     return [{ action: "post", limit: l.posts_max, remainingCount: l.posts_left, resetAt: l.resets }];
   },
-  async loadComposerHints({ account }) {
-    return { notices: [`Posting as @${account.username ?? "unknown"}`], choicesByOption: { audience: ["public", "followers"] }, disabledOptions: [], maxVideoDurationMs: null };
+  async loadComposerHints({ channel }) {
+    return { notices: [`Posting as @${channel.username ?? "unknown"}`], choicesByOption: { audience: ["public", "followers"] }, disabledOptions: [], maxVideoDurationMs: null };
   },
   // Each image upload costs 10 quota units on top of the post.
   estimateCost: (post) => ({ post: 1, quota_unit: post.media.length * 10 }),
   validatePost: (post) => (post.options.tags.some((t) => post.text.includes(`#${t}`)) ? ["A tag is already in the text as a hashtag."] : []),
   async publish(ctx, input) {
-    const headers = { ...auth(ctx.account.tokens.accessToken), "content-type": "application/json" };
+    const headers = { ...auth(ctx.channel.tokens.accessToken), "content-type": "application/json" };
     const uploaded = (input.state.uploaded as string[] | undefined) ?? [];
     const next = input.media[uploaded.length];
     // One image per Step, so a big post never runs into the per-Step limits.
     if (next) {
-      const res = await ctx.fetch(`${ECHO_API}/media`, { method: "POST", headers: auth(ctx.account.tokens.accessToken), body: await new Response(await next.open()).arrayBuffer() });
+      const res = await ctx.fetch(`${ECHO_API}/media`, { method: "POST", headers: auth(ctx.channel.tokens.accessToken), body: await new Response(await next.open()).arrayBuffer() });
       if (!res.ok) return { kind: "error", message: `Echo media upload returned ${res.status}`, isRetryable: res.status >= 500, needsReconnect: false, retryAfterMs: null, spent: {} };
       const { media_id } = (await res.json()) as { media_id: string };
       return { kind: "wait", afterMs: 1000, state: { uploaded: [...uploaded, media_id] }, spent: { quota_unit: 10 } };

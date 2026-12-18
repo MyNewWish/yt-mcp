@@ -4,7 +4,7 @@
 // Rate-limit Budgets: postponing instead of failing (spec "Scheduling, retries and budgets", seam 1).
 // YouTube's Budgets are per App and reset at midnight Pacific; the tests shrink the daily uploads to 2.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { AccountSummary, PostDetail } from "../../shared/api";
+import type { ChannelSummary, PostDetail } from "../../shared/api";
 import type { BudgetCheck } from "../../shared/domain";
 import { youtubeConnector } from "../connectors/youtube/youtube";
 import { YOUTUBE_START_UPLOAD } from "../testing/fake-youtube";
@@ -17,8 +17,8 @@ const START_AT = Date.UTC(2026, 11, 17, 10, 0);
 const NEXT_RESET_AT = Date.UTC(2026, 11, 18, 8);
 
 let world: PostingHarness;
-let rye: AccountSummary;
-let crumb: AccountSummary;
+let rye: ChannelSummary;
+let crumb: ChannelSummary;
 const declaredLimits = youtubeConnector.rateLimits;
 
 beforeEach(async () => {
@@ -26,7 +26,7 @@ beforeEach(async () => {
   vi.setSystemTime(START_AT);
   youtubeConnector.rateLimits = declaredLimits.map((limit) => (limit.action === "upload" ? { ...limit, limit: 2 } : limit));
   world = await createPostingHarness();
-  [rye, crumb] = (await world.connectYouTube()) as [AccountSummary, AccountSummary];
+  [rye, crumb] = (await world.connectYouTube()) as [ChannelSummary, ChannelSummary];
 });
 afterEach(() => {
   youtubeConnector.rateLimits = declaredLimits;
@@ -34,8 +34,8 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-async function publishNow(title: string, account = rye): Promise<PostDetail> {
-  const { body } = await world.postVideo([account], { title });
+async function publishNow(title: string, channel = rye): Promise<PostDetail> {
+  const { body } = await world.postVideo([channel], { title });
   // YouTube uploads in Steps: start the session, then send the video.
   await advanceTo(Date.now() + 30_000);
   return world.readPost(body.post.id);
@@ -46,8 +46,8 @@ async function advanceTo(at: number): Promise<void> {
   vi.setSystemTime(at);
 }
 
-async function listAccounts(): Promise<AccountSummary[]> {
-  return (await world.call<AccountSummary[]>("GET", "/api/accounts")).body;
+async function listChannels(): Promise<ChannelSummary[]> {
+  return (await world.call<ChannelSummary[]>("GET", "/api/channels")).body;
 }
 
 const listTitles = () => world.youtube.videos.map((v) => v.metadata.snippet.title);
@@ -100,10 +100,10 @@ describe("YouTube's daily upload limit", () => {
   it("shows the App's remaining allowance on each channel", async () => {
     await publishNow("one");
 
-    const accounts = await listAccounts();
+    const channels = await listChannels();
 
     for (const channel of [rye, crumb]) {
-      expect(accounts.find((a) => a.id === channel.id)?.budgets).toContainEqual(
+      expect(channels.find((a) => a.id === channel.id)?.budgets).toContainEqual(
         expect.objectContaining({ connectorId: "youtube", action: "upload", limit: 2, usedCount: 1, remainingCount: 1, resetAt: NEXT_RESET_AT, source: "declared" }),
       );
     }
@@ -113,10 +113,10 @@ describe("YouTube's daily upload limit", () => {
     await publishNow("one");
     await publishNow("two");
 
-    const { body } = await world.call<BudgetCheck[]>("POST", "/api/budgets/check", { accountIds: [rye.id, crumb.id], at: Date.now() });
+    const { body } = await world.call<BudgetCheck[]>("POST", "/api/budgets/check", { channelIds: [rye.id, crumb.id], at: Date.now() });
 
     // The check weighs a "post" action, which YouTube doesn't spend, so isWithinBudget stays true; the upload status shows the wait.
-    expect(body.map((check) => [check.accountId, check.statuses.find((s) => s.action === "upload")])).toEqual([
+    expect(body.map((check) => [check.channelId, check.statuses.find((s) => s.action === "upload")])).toEqual([
       [rye.id, expect.objectContaining({ remainingCount: 0, resetAt: NEXT_RESET_AT })],
       [crumb.id, expect.objectContaining({ remainingCount: 0, resetAt: NEXT_RESET_AT })],
     ]);

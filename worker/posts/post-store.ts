@@ -3,7 +3,7 @@
 
 /** Posts, Deliveries and their timeline in D1. */
 import type { Page, PostDetail, PostSummary } from "../../shared/api";
-import type { AccountId, Delivery, DeliveryError, DeliveryId, Post, PostEvent, PostEventType, PostId, PostStatus, ConnectorId } from "../../shared/domain";
+import type { ChannelId, Delivery, DeliveryError, DeliveryId, Post, PostEvent, PostEventType, PostId, PostStatus, ConnectorId } from "../../shared/domain";
 import type { Env } from "../env";
 import { listMediaRows, toMedia } from "../media/media-store";
 
@@ -15,8 +15,8 @@ interface PostRow {
   seq: number;
   id: string;
   text: string;
-  text_by_provider: string;
-  options_by_provider: string;
+  text_by_connector: string;
+  options_by_connector: string;
   media_ids: string;
   status: PostStatus;
   scheduled_at: number | null;
@@ -30,8 +30,8 @@ interface PostRow {
 export interface DeliveryRow {
   id: string;
   post_id: string;
-  account_id: string;
-  provider_id: string;
+  channel_id: string;
+  connector_id: string;
   position: number;
   status: Delivery["status"];
   attempt_count: number;
@@ -61,8 +61,8 @@ export function toPost(row: PostRow): Post {
   return {
     id: row.id as PostId,
     text: row.text,
-    textByConnector: JSON.parse(row.text_by_provider) as Post["textByConnector"],
-    optionsByConnector: JSON.parse(row.options_by_provider) as Post["optionsByConnector"],
+    textByConnector: JSON.parse(row.text_by_connector) as Post["textByConnector"],
+    optionsByConnector: JSON.parse(row.options_by_connector) as Post["optionsByConnector"],
     mediaIds: JSON.parse(row.media_ids) as Post["mediaIds"],
     status: row.status,
     scheduledAt: row.scheduled_at,
@@ -77,8 +77,8 @@ function toDelivery(row: DeliveryRow): Delivery {
   return {
     id: row.id as DeliveryId,
     postId: row.post_id as PostId,
-    accountId: row.account_id as AccountId,
-    connectorId: row.provider_id,
+    channelId: row.channel_id as ChannelId,
+    connectorId: row.connector_id,
     status: row.status,
     attemptCount: row.attempt_count,
     autoRetryCount: row.auto_retry_count,
@@ -127,7 +127,7 @@ export async function readPostDetail(env: Env, id: PostId, origin: string): Prom
 /** Which posts to list. */
 export interface PostListInput {
   status?: PostStatus;
-  accountId?: AccountId;
+  channelId?: ChannelId;
   connectorId?: ConnectorId;
   search?: string;
   cursor?: string;
@@ -143,8 +143,8 @@ export async function listPostSummaries(env: Env, query: PostListInput, origin: 
   const cursorSeq = query.cursor ? Number(query.cursor) : null;
   if (cursorSeq !== null && Number.isFinite(cursorSeq)) (where.push("seq < ?"), params.push(cursorSeq));
   if (query.status) (where.push("status = ?"), params.push(query.status));
-  if (query.accountId) (where.push("id IN (SELECT post_id FROM deliveries WHERE account_id = ?)"), params.push(query.accountId));
-  if (query.connectorId) (where.push("id IN (SELECT post_id FROM deliveries WHERE provider_id = ?)"), params.push(query.connectorId));
+  if (query.channelId) (where.push("id IN (SELECT post_id FROM deliveries WHERE channel_id = ?)"), params.push(query.channelId));
+  if (query.connectorId) (where.push("id IN (SELECT post_id FROM deliveries WHERE connector_id = ?)"), params.push(query.connectorId));
   if (query.search) (where.push("text LIKE ? ESCAPE '\\'"), params.push(`%${query.search.replace(/[\\%_]/g, (c) => `\\${c}`)}%`));
   const sql = `SELECT * FROM posts ${where.length ? `WHERE ${where.join(" AND ")}` : ""} ORDER BY seq DESC LIMIT ?`;
   const { results } = await db.prepare(sql).bind(...params, limit + 1).all<PostRow>();
@@ -152,9 +152,9 @@ export async function listPostSummaries(env: Env, query: PostListInput, origin: 
   const deliveries = rows.length
     ? (
         await db
-          .prepare(`SELECT id, post_id, account_id, provider_id, status, url FROM deliveries WHERE post_id IN (${rows.map(() => "?").join(", ")}) ORDER BY position`)
+          .prepare(`SELECT id, post_id, channel_id, connector_id, status, url FROM deliveries WHERE post_id IN (${rows.map(() => "?").join(", ")}) ORDER BY position`)
           .bind(...rows.map((r) => r.id))
-          .all<Pick<DeliveryRow, "id" | "post_id" | "account_id" | "provider_id" | "status" | "url">>()
+          .all<Pick<DeliveryRow, "id" | "post_id" | "channel_id" | "connector_id" | "status" | "url">>()
       ).results
     : [];
   const mediaRows = await listMediaRows(db, rows.flatMap((r) => toPost(r).mediaIds));
@@ -167,7 +167,7 @@ export async function listPostSummaries(env: Env, query: PostListInput, origin: 
       ...toPost(row),
       deliveries: deliveries
         .filter((d) => d.post_id === row.id)
-        .map((d) => ({ id: d.id as DeliveryId, accountId: d.account_id as AccountId, connectorId: d.provider_id, status: d.status, url: d.url })),
+        .map((d) => ({ id: d.id as DeliveryId, channelId: d.channel_id as ChannelId, connectorId: d.connector_id, status: d.status, url: d.url })),
       thumbnailUrls: thumbnailUrlsByPost.get(row.id) ?? [],
     })),
     nextCursor: results.length > limit ? String(rows.at(-1)!.seq) : null,

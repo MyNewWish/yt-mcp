@@ -9,8 +9,10 @@
  * and the Worker's handlers are checked against one table. Rules: CODING_STANDARDS.md section 4.
  */
 import type {
-  Account,
-  AccountId,
+  Channel,
+  ChannelId,
+  Connection,
+  ConnectionId,
   ActivityEntryId,
   BudgetCheck,
   BudgetStatus,
@@ -95,13 +97,13 @@ export interface ConnectorSummary {
   summary: string;
   /** True once the Connector App's required fields are saved; always true when no app is needed. */
   isAppConfigured: boolean;
-  accountCount: number;
+  channelCount: number;
   content: ContentLimits;
   /** The Connector's options as JSON Schema, for generating the composer's fields. */
   optionsSchema: JsonObject;
-  /** True when the composer must load each Account's hints before posting (TikTok's creator info). */
+  /** True when the composer must load each Channel's hints before posting (TikTok's creator info). */
   hasComposerHints: boolean;
-  /** Dashboard page that sets the Connector up and connects Accounts. */
+  /** Dashboard page that sets the Connector up and connects Channels. */
   setupUrl: string;
 }
 
@@ -120,16 +122,16 @@ export interface ConnectorDetail extends ConnectorSummary {
   rateLimits: RateLimit[];
 }
 
-/** One Account in a list. */
-export interface AccountSummary extends Account {
-  /** Whole days until the Account must be reconnected; null when it refreshes itself. */
+/** One Channel in a list. */
+export interface ChannelSummary extends Channel {
+  /** Whole days until the Channel must be reconnected; null when it refreshes itself. */
   reconnectInDays: number | null;
   budgets: BudgetStatus[];
 }
 
 /** One Post in a list. */
 export interface PostSummary extends Post {
-  deliveries: Pick<Delivery, "id" | "accountId" | "connectorId" | "status" | "url">[];
+  deliveries: Pick<Delivery, "id" | "channelId" | "connectorId" | "status" | "url">[];
   thumbnailUrls: string[];
 }
 
@@ -151,7 +153,7 @@ export interface Bootstrap {
   instanceUrl: string;
   settings: Settings;
   connectors: ConnectorSummary[];
-  accounts: AccountSummary[];
+  channels: ChannelSummary[];
   unreadNotificationCount: number;
   /** Every configuration problem, warnings included. */
   configurationProblems: ConfigurationProblem[];
@@ -161,7 +163,7 @@ export interface Bootstrap {
 export interface PostInput {
   text: string;
   textByConnector?: Partial<Record<ConnectorId, string>>;
-  accountIds: AccountId[];
+  channelIds: ChannelId[];
   mediaIds?: MediaId[];
   optionsByConnector?: Partial<Record<ConnectorId, JsonObject>>;
   schedule: Schedule;
@@ -182,9 +184,9 @@ export const ACTIVITY_ACTIONS = [
   "post_delete",
   "post_retry",
   "post_duplicate",
-  "account_connect",
-  "account_update",
-  "account_remove",
+  "channel_connect",
+  "channel_update",
+  "connection_remove",
   "connector_app_save",
   "connector_app_remove",
   "settings_update",
@@ -199,7 +201,7 @@ export const ACTIVITY_VIAS = ["dashboard", "mcp"] as const;
 export type ActivityVia = (typeof ACTIVITY_VIAS)[number];
 
 /** What kind of thing an Activity entry is about. */
-export const ACTIVITY_TARGET_KINDS = ["post", "account", "connector_app", "settings", "media"] as const;
+export const ACTIVITY_TARGET_KINDS = ["post", "channel", "connection", "connector_app", "settings", "media"] as const;
 /** What kind of thing an Activity entry is about. */
 export type ActivityTargetKind = (typeof ACTIVITY_TARGET_KINDS)[number];
 
@@ -233,7 +235,7 @@ export interface ActivityEntry extends ActivitySource {
   at: Millis;
   action: ActivityAction;
   target: ActivityTarget | null;
-  /** True when the target is a Post or Account that no longer exists, so there's nothing to open. */
+  /** True when the target is a Post or Channel that no longer exists, so there's nothing to open. */
   isTargetDeleted: boolean;
   /** Action-specific facts, such as the Post mode or the changed settings' names. */
   detail: JsonObject | null;
@@ -310,21 +312,22 @@ export interface ApiRoutes {
   /** OAuth Connectors return a URL to send the browser to; credential Connectors connect at once. Error: connector_app_missing. */
   "POST /api/connectors/:connectorId/connect": Route<{
     params: { connectorId: ConnectorId };
-    body: { values?: FieldValues; reconnectAccountId?: AccountId };
-    res: { redirectUrl: string } | { accounts: AccountSummary[] };
+    body: { values?: FieldValues; reconnectChannelId?: ChannelId };
+    res: { redirectUrl: string } | { channels: ChannelSummary[] };
   }>;
 
-  "GET /api/accounts": Route<{ res: AccountSummary[] }>;
-  "PATCH /api/accounts/:accountId": Route<{ params: { accountId: AccountId }; body: { label?: string }; res: AccountSummary }>;
-  "DELETE /api/accounts/:accountId": Route<{ params: { accountId: AccountId }; res: NoContent }>;
-  /** Read when the Account is picked in the composer. Error: needs_reconnect. */
-  "GET /api/accounts/:accountId/composer-hints": Route<{ params: { accountId: AccountId }; res: ComposerHints }>;
+  "GET /api/channels": Route<{ res: ChannelSummary[] }>;
+  "PATCH /api/channels/:channelId": Route<{ params: { channelId: ChannelId }; body: { label?: string }; res: ChannelSummary }>;
+  "GET /api/connections": Route<{ res: Connection[] }>;
+  "DELETE /api/connections/:connectionId": Route<{ params: { connectionId: ConnectionId }; res: NoContent }>;
+  /** Read when the Channel is picked in the composer. Error: needs_reconnect. */
+  "GET /api/channels/:channelId/composer-hints": Route<{ params: { channelId: ChannelId }; res: ComposerHints }>;
 
-  /** Whether Posts to these Accounts at this time fit their Budgets, so the composer can warn first. */
-  "POST /api/budgets/check": Route<{ body: { accountIds: AccountId[]; at: Millis }; res: BudgetCheck[] }>;
+  /** Whether Posts to these Channels at this time fit their Budgets, so the composer can warn first. */
+  "POST /api/budgets/check": Route<{ body: { channelIds: ChannelId[]; at: Millis }; res: BudgetCheck[] }>;
 
   "GET /api/posts": Route<{
-    query: { status?: PostStatus; accountId?: AccountId; connectorId?: ConnectorId; search?: string; cursor?: string; limit?: number };
+    query: { status?: PostStatus; channelId?: ChannelId; connectorId?: ConnectorId; search?: string; cursor?: string; limit?: number };
     res: Page<PostSummary>;
   }>;
   /** Errors: validation, connector_app_missing, needs_reconnect. */

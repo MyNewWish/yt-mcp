@@ -141,7 +141,7 @@ async function requestTokens(fetch: Fetch, app: AppCredentials, params: Record<s
 
 /** Asks YouTube how much of the upload it has: the next byte to send, or the finished video. */
 async function readUploadProgress(ctx: StepContext, sessionUrl: string, sizeBytes: number): Promise<{ nextByte: number } | { videoId: string } | "expired"> {
-  const response = await ctx.fetch(sessionUrl, { method: "PUT", headers: { authorization: `Bearer ${ctx.account.tokens.accessToken}`, "content-range": `bytes */${sizeBytes}` } });
+  const response = await ctx.fetch(sessionUrl, { method: "PUT", headers: { authorization: `Bearer ${ctx.channel.tokens.accessToken}`, "content-range": `bytes */${sizeBytes}` } });
   if (response.status === 200 || response.status === 201) {
     const data = await readJson(response);
     if (typeof data.id === "string") return { videoId: data.id };
@@ -161,7 +161,7 @@ function startSession(ctx: StepContext, video: MediaHandle, description: string,
     const response = await ctx.fetch(`${UPLOAD_API}/videos?uploadType=resumable&part=snippet,status`, {
       method: "POST",
       headers: {
-        authorization: `Bearer ${ctx.account.tokens.accessToken}`,
+        authorization: `Bearer ${ctx.channel.tokens.accessToken}`,
         "content-type": "application/json; charset=UTF-8",
         "x-upload-content-length": String(video.sizeBytes),
         "x-upload-content-type": video.type,
@@ -195,7 +195,7 @@ async function continueUpload(ctx: StepContext, video: MediaHandle, description:
     const bytes = await new Response(await video.open({ offset: nextByte, length: end - nextByte + 1 })).arrayBuffer();
     const response = await ctx.fetch(state.sessionUrl, {
       method: "PUT",
-      headers: { authorization: `Bearer ${ctx.account.tokens.accessToken}`, "content-type": video.type, "content-range": `bytes ${nextByte}-${end}/${video.sizeBytes}` },
+      headers: { authorization: `Bearer ${ctx.channel.tokens.accessToken}`, "content-type": video.type, "content-range": `bytes ${nextByte}-${end}/${video.sizeBytes}` },
       body: bytes,
     });
     if (response.status === 200 || response.status === 201) {
@@ -227,7 +227,7 @@ async function continueThumbnail(ctx: StepContext, state: YouTubeState, thumbnai
   const videoId = state.videoId!;
   if (!thumbnail) return buildDone(videoId);
   if (state.phase === "processing") {
-    const data = await callGoogle(ctx.fetch, `${API}/videos?part=processingDetails&id=${encodeURIComponent(videoId)}`, ctx.account.tokens.accessToken, "YouTube processing check");
+    const data = await callGoogle(ctx.fetch, `${API}/videos?part=processingDetails&id=${encodeURIComponent(videoId)}`, ctx.channel.tokens.accessToken, "YouTube processing check");
     const [item] = Array.isArray(data.items) ? (data.items as JsonObject[]) : [];
     const status = ((item?.processingDetails ?? {}) as JsonObject).processingStatus;
     const isWaiting = status !== "succeeded" && status !== "failed" && status !== "terminated" && state.checkCount < MAX_PROCESSING_CHECK_COUNT;
@@ -236,7 +236,7 @@ async function continueThumbnail(ctx: StepContext, state: YouTubeState, thumbnai
   }
   const response = await ctx.fetch(`${UPLOAD_API}/thumbnails/set?videoId=${encodeURIComponent(videoId)}`, {
     method: "POST",
-    headers: { authorization: `Bearer ${ctx.account.tokens.accessToken}`, "content-type": thumbnail.type },
+    headers: { authorization: `Bearer ${ctx.channel.tokens.accessToken}`, "content-type": thumbnail.type },
     body: await new Response(await thumbnail.open()).arrayBuffer(),
   });
   if (!response.ok) {
@@ -340,7 +340,7 @@ export const youtubeConnector = defineConnector({
     // A day's notice is enough for a login that only lasts 7 days.
     expiryWarningMs: 86_400_000,
     canRefresh: (tokens) => tokens.refreshToken !== null,
-    refreshTokens: (ctx) => requestTokens(ctx.fetch, ctx.app, { grant_type: "refresh_token", refresh_token: ctx.account.tokens.refreshToken ?? "" }, "YouTube login renewal failed", ctx.account.tokens),
+    refreshTokens: (ctx) => requestTokens(ctx.fetch, ctx.app, { grant_type: "refresh_token", refresh_token: ctx.channel.tokens.refreshToken ?? "" }, "YouTube login renewal failed", ctx.channel.tokens),
   },
   content: {
     maxChars: 5000,

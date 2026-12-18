@@ -5,7 +5,7 @@
 import type { Bootstrap, Settings } from "../../shared/api";
 import { readConfigurationProblems } from "../config/configuration-checks";
 import type { Env } from "../env";
-import { listAccounts, toAccountSummary } from "../accounts/account-store";
+import { listChannels, toChannelSummary } from "../channels/channel-store";
 import { countUnreadNotifications } from "../notifications/notification-store";
 import { readSetting, recordInstanceUrl } from "../settings";
 import { listConnectorSummaries } from "./connector-routes";
@@ -25,7 +25,7 @@ export async function buildBootstrap(env: Env, origin: string): Promise<Bootstra
     instanceUrl: origin,
     settings: await readSettings(env),
     connectors: await listConnectorSummaries(env),
-    accounts: await Promise.all((await listAccounts(env.DB)).map((account) => toAccountSummary(env.DB, account, Date.now()))),
+    channels: await Promise.all((await listChannels(env.DB)).map((channel) => toChannelSummary(env.DB, channel, Date.now()))),
     unreadNotificationCount: await countUnreadNotifications(env.DB),
     configurationProblems: await readConfigurationProblems(env),
   };

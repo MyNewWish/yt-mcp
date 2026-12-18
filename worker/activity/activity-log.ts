@@ -7,7 +7,7 @@
  */
 import type { MiddlewareHandler } from "hono";
 import type { ActivityAction, ActivityEntry, ActivityOutcome, ActivitySource, ActivityTarget, ActivityTargetKind, ActivityVia, Page } from "../../shared/api";
-import type { Account, ActivityEntryId, JsonObject, ConnectorId } from "../../shared/domain";
+import type { Channel, ActivityEntryId, JsonObject, ConnectorId } from "../../shared/domain";
 import type { AppEnv } from "../http/app-env";
 
 /** How long entries are kept before the cron deletes them. */
@@ -49,7 +49,7 @@ interface ActivityRow {
   user_agent: string | null;
   outcome: ActivityOutcome;
   failure: string | null;
-  /** 1 when the target Post or Account no longer exists; computed by the list query. */
+  /** 1 when the target Post or Channel no longer exists; computed by the list query. */
   is_target_deleted: number;
 }
 
@@ -85,12 +85,11 @@ export async function recordActivity(db: D1Database, actor: Actor, input: Activi
   try {
     await db
       .prepare(
-        `INSERT INTO activity (at, email, via, client_id, client_name, action, target_kind, target_id, target_label, detail, ip, country, user_agent, outcome, failure)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO activity (at, via, client_id, client_name, action, target_kind, target_id, target_label, detail, ip, country, user_agent, outcome, failure)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .bind(
         now,
-        "",
         actor.via,
         actor.clientId,
         actor.clientName,
@@ -111,10 +110,10 @@ export async function recordActivity(db: D1Database, actor: Actor, input: Activi
   }
 }
 
-/** Records one account_connect entry per Account a connection saved, as both ways of connecting do. */
-export async function recordAccountsConnected(db: D1Database, actor: Actor, connectorId: ConnectorId, accounts: Account[]): Promise<void> {
-  for (const account of accounts) {
-    await recordActivity(db, actor, { action: "account_connect", target: { kind: "account", id: account.id, label: account.label }, detail: { connectorId } });
+/** Records one channel_connect entry per Channel a connection saved, as both ways of connecting do. */
+export async function recordChannelsConnected(db: D1Database, actor: Actor, connectorId: ConnectorId, channels: Channel[]): Promise<void> {
+  for (const channel of channels) {
+    await recordActivity(db, actor, { action: "channel_connect", target: { kind: "channel", id: channel.id, label: channel.label }, detail: { connectorId } });
   }
 }
 
@@ -145,7 +144,8 @@ export async function listActivity(db: D1Database, cursor: string | undefined): 
       `SELECT activity.*, CASE
          WHEN target_id IS NULL THEN 0
          WHEN target_kind = 'post' THEN NOT EXISTS (SELECT 1 FROM posts WHERE posts.id = activity.target_id)
-         WHEN target_kind = 'account' THEN NOT EXISTS (SELECT 1 FROM accounts WHERE accounts.id = activity.target_id)
+         WHEN target_kind = 'channel' THEN NOT EXISTS (SELECT 1 FROM channels WHERE channels.id = activity.target_id)
+         WHEN target_kind = 'connection' THEN NOT EXISTS (SELECT 1 FROM connections WHERE connections.id = activity.target_id)
          ELSE 0 END AS is_target_deleted
        FROM activity WHERE id < ? ORDER BY id DESC LIMIT ?`,
     )

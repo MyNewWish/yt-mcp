@@ -3,13 +3,14 @@
 
 // Publishing a video post now, through the Worker and the Delivery alarms (spec, seam 1).
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { AccountSummary, ApiError, Page, PostDetail, PostSummary } from "../../shared/api";
+import type { ChannelSummary, ApiError, Page, PostDetail, PostSummary } from "../../shared/api";
+import type { Connection } from "../../shared/domain";
 import { YOUTUBE_START_UPLOAD, YOUTUBE_UPLOAD } from "../testing/fake-youtube";
 import { createPostingHarness, type PostingHarness } from "../testing/posting-harness";
 
 let world: PostingHarness;
-let rye: AccountSummary;
-let crumb: AccountSummary;
+let rye: ChannelSummary;
+let crumb: ChannelSummary;
 
 beforeEach(async () => {
   world = await createPostingHarness();
@@ -19,15 +20,21 @@ beforeEach(async () => {
 });
 afterEach(() => vi.unstubAllGlobals());
 
-async function publishNow(text: string, accounts: AccountSummary[]): Promise<PostDetail> {
-  const { status, body } = await world.postVideo(accounts, { text });
+/** Signs in once more, reaching only this channel. */
+async function connectOnly(platformId: string): Promise<void> {
+  world.youtube.channels = world.youtube.channels.filter((c) => c.id === platformId);
+  await world.connectYouTube();
+}
+
+async function publishNow(text: string, channels: ChannelSummary[]): Promise<PostDetail> {
+  const { status, body } = await world.postVideo(channels, { text });
   expect(status).toBe(200);
   return body;
 }
 
-/** A post body that is valid apart from the text and accounts given, for checks that read the error. */
-async function buildPostBody(text: string, accountIds: string[]): Promise<Record<string, unknown>> {
-  return { text, mediaIds: [(await world.uploadVideo()).id], accountIds, optionsByConnector: { youtube: { title: "Rye day" } }, schedule: { kind: "now" } };
+/** A post body that is valid apart from the text and channels given, for checks that read the error. */
+async function buildPostBody(text: string, channelIds: string[]): Promise<Record<string, unknown>> {
+  return { text, mediaIds: [(await world.uploadVideo()).id], channelIds, optionsByConnector: { youtube: { title: "Rye day" } }, schedule: { kind: "now" } };
 }
 
 /** Whether a request to the upload route sends bytes, rather than asks how many arrived. */
@@ -42,7 +49,7 @@ describe("publishing a video post now", () => {
     expect(created.post.status).toBe("publishing");
     expect(created.deliveries.map((d) => d.status)).toEqual(["pending", "pending"]);
     expect(post).toMatchObject({ status: "published", publishedAt: expect.any(Number) });
-    expect(deliveries.map((d) => [d.accountId, d.status, d.attemptCount])).toEqual([
+    expect(deliveries.map((d) => [d.channelId, d.status, d.attemptCount])).toEqual([
       [rye.id, "published", 1],
       [crumb.id, "published", 1],
     ]);
@@ -107,17 +114,14 @@ describe("publishing a video post now", () => {
   });
 
   it("fails a Delivery whose login is dead, asks for a reconnect, and still publishes the others", async () => {
-    const startUpload = world.youtube.routes[YOUTUBE_START_UPLOAD]!;
-    let startCount = 0;
-    // Both channels share one sign-in, so the refusal goes to whichever Delivery starts first.
-    world.network.on(YOUTUBE_START_UPLOAD, (request) =>
-      ++startCount === 1 ? Response.json({ error: { code: 401, message: "Invalid Credentials", errors: [{ reason: "authError" }] } }, { status: 401 }) : startUpload(request),
-    );
+    // Crumb Shots is also reached by a second sign-in; the first, the only one reaching Rye, is revoked.
+    await connectOnly("UC_crumb");
+    world.youtube.revokeSignIn(1);
 
     const created = await publishNow("Half and half", [rye, crumb]);
     await world.env.DELIVERY.runAlarms();
     const { post, deliveries, events } = await world.readPost(created.post.id);
-    const accounts = (await world.call<AccountSummary[]>("GET", "/api/accounts")).body;
+    const channels = (await world.call<ChannelSummary[]>("GET", "/api/channels")).body;
     const failed = deliveries.find((d) => d.status === "failed");
 
     expect(post.status).toBe("partial");
@@ -126,22 +130,25 @@ describe("publishing a video post now", () => {
       retryBlock: "needs_reconnect",
       error: { message: expect.stringContaining("Reconnect"), needsReconnect: true },
     });
-    expect(accounts.find((a) => a.id === failed?.accountId)?.status).toBe("needs_reconnect");
+    expect(channels.find((a) => a.id === failed?.channelId)?.status).toBe("needs_reconnect");
     expect(events.map((e) => e.type)).toContain("failed");
   });
 });
 
-describe("disconnecting an account", () => {
-  it("stops its unfinished Deliveries and says why, leaving other accounts' Deliveries alone", async () => {
+describe("disconnecting a sign-in", () => {
+  it("stops unfinished Deliveries to the channels only it reached, and says why, leaving other channels' Deliveries alone", async () => {
+    // Rye is also reached by a second sign-in, so only Crumb Shots goes with the first.
+    await connectOnly("UC_rye");
     const created = await publishNow("Before you go", [rye, crumb]);
+    const [, first] = (await world.call<Connection[]>("GET", "/api/connections")).body;
 
-    expect((await world.call("DELETE", `/api/accounts/${crumb.id}`)).status).toBe(204);
+    expect((await world.call("DELETE", `/api/connections/${first!.id}`)).status).toBe(204);
     await world.env.DELIVERY.runAlarms();
     const { post, deliveries } = await world.readPost(created.post.id);
 
     expect(world.youtube.videos).toHaveLength(1);
-    expect(deliveries.find((d) => d.accountId === rye.id)?.status).toBe("published");
-    expect(deliveries.find((d) => d.accountId === crumb.id)).toMatchObject({ status: "failed", error: { message: "The account was disconnected." } });
+    expect(deliveries.find((d) => d.channelId === rye.id)?.status).toBe("published");
+    expect(deliveries.find((d) => d.channelId === crumb.id)).toMatchObject({ status: "failed", error: { message: "The channel was disconnected." } });
     expect(post.status).toBe("partial");
   });
 });
@@ -154,18 +161,18 @@ describe("checking a post before it is accepted", () => {
     expect(body.error).toMatchObject({ code: "validation", field: "text", message: expect.stringContaining("YouTube") });
   });
 
-  it("asks for text or a file, and for at least one account", async () => {
+  it("asks for text or a file, and for at least one channel", async () => {
     const empty = await world.call<ApiError>("POST", "/api/posts", { ...(await buildPostBody("  ", [rye.id])), mediaIds: [] });
     const nobody = await world.call<ApiError>("POST", "/api/posts", await buildPostBody("hi", []));
-    const stranger = await world.call<ApiError>("POST", "/api/posts", await buildPostBody("hi", ["acc_nope"]));
+    const stranger = await world.call<ApiError>("POST", "/api/posts", await buildPostBody("hi", ["ch_nope"]));
 
     expect(empty.body.error).toMatchObject({ code: "validation", field: "text" });
-    expect(nobody.body.error).toMatchObject({ code: "validation", field: "accountIds" });
-    expect(stranger.body.error).toMatchObject({ code: "validation", field: "accountIds" });
+    expect(nobody.body.error).toMatchObject({ code: "validation", field: "channelIds" });
+    expect(stranger.body.error).toMatchObject({ code: "validation", field: "channelIds" });
   });
 
-  it("refuses an account that must be reconnected first", async () => {
-    world.env.DB.rows("UPDATE accounts SET status = 'needs_reconnect' RETURNING id");
+  it("refuses a channel that must be reconnected first", async () => {
+    world.env.DB.rows("UPDATE connections SET status = 'needs_reconnect' RETURNING id");
 
     const { status, body } = await world.call<ApiError>("POST", "/api/posts", await buildPostBody("hi", [rye.id]));
 
@@ -185,7 +192,7 @@ describe("the posts list", () => {
 
     expect(page1.items.map((p) => p.text)).toEqual(["third", "second"]);
     expect(page2).toMatchObject({ items: [expect.objectContaining({ text: "first" })], nextCursor: null });
-    expect(page1.items[0]?.deliveries).toEqual([expect.objectContaining({ accountId: rye.id, connectorId: "youtube", status: "published" })]);
+    expect(page1.items[0]?.deliveries).toEqual([expect.objectContaining({ channelId: rye.id, connectorId: "youtube", status: "published" })]);
     expect(published.items).toHaveLength(3);
   });
 

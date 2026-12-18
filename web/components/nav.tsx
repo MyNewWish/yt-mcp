@@ -9,7 +9,7 @@ import { Logo } from "./ui";
 const LINKS = [
   { to: "/posts", label: "Posts" },
   { to: "/compose", label: "New post" },
-  { to: "/accounts", label: "Accounts" },
+  { to: "/channels", label: "Channels" },
   { to: "/connectors", label: "Connectors" },
   { to: "/activity", label: "Activity" },
   { to: "/settings", label: "Settings" },

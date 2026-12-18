@@ -11,7 +11,7 @@ import { ConfigurationBanner } from "./components/configuration-banner";
 import { Footer } from "./components/footer";
 import { Nav } from "./components/nav";
 import { Notice } from "./components/ui";
-import { AccountsPage } from "./pages/accounts-page";
+import { ChannelsPage } from "./pages/channels-page";
 import { ActivityPage } from "./pages/activity-page";
 import { ComposerPage, EditPostPage } from "./pages/composer-page";
 import { PostDetailPage } from "./pages/post-detail-page";
@@ -39,7 +39,7 @@ export function App() {
         <Route path="/posts/:postId/edit" element={<EditPostPage />} />
         <Route path="/connectors" element={<ConnectorsPage />} />
         <Route path="/connectors/:connectorId" element={<ConnectorSetupPage />} />
-        <Route path="/accounts" element={<AccountsPage />} />
+        <Route path="/channels" element={<ChannelsPage />} />
         <Route path="/settings" element={<SettingsPage />} />
         <Route path="/notifications" element={<NotificationsPage />} />
         <Route path="/activity" element={<ActivityPage />} />

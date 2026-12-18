@@ -11,8 +11,10 @@ type Id<Brand extends string> = string & { readonly __brand: Brand };
 
 /** Lower-case slug declared by a Connector module, e.g. "bluesky". The one unbranded id (see CODING_STANDARDS.md). */
 export type ConnectorId = string;
-/** Identifies an Account. */
-export type AccountId = Id<"AccountId">;
+/** Identifies a Channel. */
+export type ChannelId = Id<"ChannelId">;
+/** Identifies a Connection. */
+export type ConnectionId = Id<"ConnectionId">;
 /** Identifies a Post. */
 export type PostId = Id<"PostId">;
 /** Identifies a Delivery. */
@@ -38,37 +40,37 @@ export type JsonObject = { [key: string]: JsonValue };
 export interface ErrorTraits {
   /** False when another automatic attempt can't help (rejected content, expired login). */
   isRetryable: boolean;
-  /** The Account must be reconnected before this can succeed. */
+  /** The Channel must be reconnected before this can succeed. */
   needsReconnect: boolean;
   /** The network said when to come back (Retry-After, usage headers). */
   retryAfterMs: Millis | null;
 }
 
-// ---------- accounts ----------
+// ---------- channels ----------
 
-/** Whether an Account can be posted to. */
-export const ACCOUNT_STATUSES = ["active", "needs_reconnect"] as const;
-/** Whether an Account can be posted to. */
-export type AccountStatus = (typeof ACCOUNT_STATUSES)[number];
+/** Whether a Channel (or a Connection) can be posted through: needs_reconnect once every Connection reaching it does. */
+export const CHANNEL_STATUSES = ["active", "needs_reconnect"] as const;
+/** Whether a Channel can be posted to. */
+export type ChannelStatus = (typeof CHANNEL_STATUSES)[number];
 
-/** A connected social account as clients see it. Never carries tokens. */
-export interface Account {
-  id: AccountId;
+/** A connected social channel as clients see it. Never carries tokens. */
+export interface Channel {
+  id: ChannelId;
   connectorId: ConnectorId;
-  /** The network's own id for this account; unique per Connector. */
+  /** The network's own id for this channel; unique per Connector. */
   platformUserId: string;
-  /** User-chosen, to tell similar accounts apart. Defaults to the username. */
+  /** User-chosen, to tell similar channels apart. Defaults to the username. */
   label: string;
   username: string | null;
   displayName: string | null;
   avatarUrl: string | null;
-  status: AccountStatus;
+  status: ChannelStatus;
   /** When the login stops working and can't refresh itself; null when it refreshes or never expires. */
   reconnectAt: Millis | null;
   createdAt: Millis;
 }
 
-/** An Account's login, stored encrypted; only Connectors and the scheduler see it. */
+/** A Channel's login, stored encrypted; only Connectors and the scheduler see it. */
 export interface Tokens {
   accessToken: string;
   refreshToken: string | null;
@@ -78,8 +80,21 @@ export interface Tokens {
   secret: string | null;
 }
 
-/** The server's full Account, including its login. Never sent to a client. */
-export interface AccountRecord extends Account {
+/** One sign-in to a network, reaching one or more Channels. Never carries tokens. */
+export interface Connection {
+  id: ConnectionId;
+  connectorId: ConnectorId;
+  status: ChannelStatus;
+  /** When the login stops working and can't refresh itself; null when it refreshes or never expires. */
+  reconnectAt: Millis | null;
+  connectedAt: Millis;
+  channelIds: ChannelId[];
+}
+
+/** The server's full Channel, with the login of the Connection it uses. Never sent to a client. */
+export interface ChannelRecord extends Channel {
+  /** The Connection whose login this is: the most recently connected one that doesn't need reconnecting. */
+  connectionId: ConnectionId;
   tokens: Tokens;
   /** Connector-specific data saved at connect time (e.g. Bluesky PDS URL). */
   meta: JsonObject;
@@ -161,11 +176,11 @@ export interface DeliveryError extends ErrorTraits {
   message: string;
 }
 
-/** One Post going to one Account. */
+/** One Post going to one Channel. */
 export interface Delivery {
   id: DeliveryId;
   postId: PostId;
-  accountId: AccountId;
+  channelId: ChannelId;
   connectorId: ConnectorId;
   status: DeliveryStatus;
   /** Attempts made, including the first. */
@@ -206,11 +221,11 @@ export type BudgetAction = (typeof BUDGET_ACTIONS)[number];
 /** How much of each action something uses. */
 export type BudgetCost = Partial<Record<BudgetAction, number>>;
 
-/** Remaining allowance for one Account (or the whole Connector App) and one action. */
+/** Remaining allowance for one Channel (or the whole Connector App) and one action. */
 export interface BudgetStatus {
   connectorId: ConnectorId;
-  /** Null when the limit is shared by every Account of the Connector App. */
-  accountId: AccountId | null;
+  /** Null when the limit is shared by every Channel of the Connector App. */
+  channelId: ChannelId | null;
   action: BudgetAction;
   limit: number;
   usedCount: number;
@@ -220,9 +235,9 @@ export interface BudgetStatus {
   source: "declared" | "network";
 }
 
-/** Whether a Post to one Account fits its Budget at a given time. */
+/** Whether a Post to one Channel fits its Budget at a given time. */
 export interface BudgetCheck {
-  accountId: AccountId;
+  channelId: ChannelId;
   at: Millis;
   isWithinBudget: boolean;
   /** The earliest time it would fit; equals `at` when it fits. */
@@ -233,7 +248,7 @@ export interface BudgetCheck {
 // ---------- notifications ----------
 
 /** What a Notification is about. */
-export const NOTIFICATION_KINDS = ["delivery_failed", "account_needs_reconnect", "login_expiring", "key_mismatch"] as const;
+export const NOTIFICATION_KINDS = ["delivery_failed", "channel_needs_reconnect", "login_expiring", "key_mismatch"] as const;
 /** What a Notification is about. */
 export type NotificationKind = (typeof NOTIFICATION_KINDS)[number];
 
@@ -242,11 +257,11 @@ export interface Notification {
   id: NotificationId;
   kind: NotificationKind;
   message: string;
-  /** Plain-words next step, e.g. "Reconnect the account, then press Retry." */
+  /** Plain-words next step, e.g. "Reconnect the channel, then press Retry." */
   suggestion: string | null;
   postId: PostId | null;
   deliveryId: DeliveryId | null;
-  accountId: AccountId | null;
+  channelId: ChannelId | null;
   createdAt: Millis;
   readAt: Millis | null;
 }

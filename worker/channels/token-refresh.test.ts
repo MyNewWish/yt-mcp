@@ -4,7 +4,7 @@
 // Renewing logins in the background, once at a time, and warning before ones that can't renew expire
 // (spec "Scheduling, retries and budgets" cron, stories 36–37; seam 1).
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { AccountSummary, Page, PostDetail } from "../../shared/api";
+import type { ChannelSummary, Page, PostDetail } from "../../shared/api";
 import type { Notification } from "../../shared/domain";
 import { createPostingHarness, type PostingHarness } from "../testing/posting-harness";
 import { answerRenewingNetwork, renewingConnector, REVOKED_NAME_PREFIX, type RenewingNetwork } from "../testing/renewing-connector";
@@ -33,9 +33,9 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-async function connect(name: string, canRenew = true): Promise<AccountSummary> {
-  const { body } = await world.call<{ accounts: AccountSummary[] }>("POST", `/api/connectors/${renewingConnector.id}/connect`, { values: { name, canRenew: canRenew ? "yes" : "no" } });
-  return body.accounts[0]!;
+async function connect(name: string, canRenew = true): Promise<ChannelSummary> {
+  const { body } = await world.call<{ channels: ChannelSummary[] }>("POST", `/api/connectors/${renewingConnector.id}/connect`, { values: { name, canRenew: canRenew ? "yes" : "no" } });
+  return body.channels[0]!;
 }
 
 /** Runs the cron. */
@@ -74,9 +74,9 @@ describe("renewing in the background", () => {
   it("renews before publishing with an expired login, and publishes with the new one", async () => {
     await connect("ana");
     vi.setSystemTime(Date.now() + 2 * 60 * MINUTE_MS);
-    const account = (await world.call<AccountSummary[]>("GET", "/api/accounts")).body[0]!;
+    const channel = (await world.call<ChannelSummary[]>("GET", "/api/channels")).body[0]!;
 
-    const { body } = await world.call<PostDetail>("POST", "/api/posts", { text: "hello", accountIds: [account.id], schedule: { kind: "now" } });
+    const { body } = await world.call<PostDetail>("POST", "/api/posts", { text: "hello", channelIds: [channel.id], schedule: { kind: "now" } });
     await world.env.DELIVERY.runAlarms();
 
     expect((await world.readPost(body.post.id)).post.status).toBe("published");
@@ -90,18 +90,18 @@ describe("renewing in the background", () => {
     await runCron();
     vi.setSystemTime(Date.now() + 15 * MINUTE_MS);
     await runCron();
-    const accounts = (await world.call<AccountSummary[]>("GET", "/api/accounts")).body;
+    const channels = (await world.call<ChannelSummary[]>("GET", "/api/channels")).body;
 
-    expect(accounts[0]?.status).toBe("needs_reconnect");
-    expect(await listNotifications()).toEqual([expect.objectContaining({ kind: "account_needs_reconnect", accountId: accounts[0]?.id })]);
+    expect(channels[0]?.status).toBe("needs_reconnect");
+    expect(await listNotifications()).toEqual([expect.objectContaining({ kind: "channel_needs_reconnect", message: expect.stringContaining(channels[0]!.label) })]);
   });
 });
 
 describe("logins that can't renew", () => {
   it("knows when they stop working", async () => {
-    const account = await connect("li", false);
+    const channel = await connect("li", false);
 
-    expect(account.reconnectInDays).toBe(60);
+    expect(channel.reconnectInDays).toBe(60);
   });
 
   it("warns once, seven days before, then asks for a reconnect when it has expired", async () => {
@@ -116,15 +116,15 @@ describe("logins that can't renew", () => {
     const warned = await listNotifications();
     vi.setSystemTime(Date.now() + 7 * DAY_MS);
     await runCron();
-    const accounts = (await world.call<AccountSummary[]>("GET", "/api/accounts")).body;
+    const channels = (await world.call<ChannelSummary[]>("GET", "/api/channels")).body;
 
     expect(beforeWindow).toEqual([]);
     expect(warned).toEqual([expect.objectContaining({ kind: "login_expiring", message: expect.stringContaining("6 days") })]);
-    expect(accounts[0]?.status).toBe("needs_reconnect");
+    expect(channels[0]?.status).toBe("needs_reconnect");
     expect(renewing.renewals).toEqual([]);
   });
 
-  it("clears the reconnect request when the account is connected again", async () => {
+  it("clears the reconnect request when the channel is connected again", async () => {
     await connect("li", false);
     vi.setSystemTime(Date.now() + 61 * DAY_MS);
     await runCron();

@@ -9,22 +9,22 @@ import { buttonClass, Card, Notice, PageTitle, Pill } from "../components/ui";
 import { formatWhen } from "../format";
 import { useBootstrap } from "../session";
 
-/** Counts a list in a detail field, e.g. "3 accounts". */
+/** Counts a list in a detail field, e.g. "3 channels". */
 function describeCount(value: unknown, unit: string): string {
   const count = Array.isArray(value) ? value.length : 0;
   return `${count} ${unit}${count === 1 ? "" : "s"}`;
 }
 
-/** A plain sentence for an entry, e.g. "Scheduled a Post for 3 accounts". */
+/** A plain sentence for an entry, e.g. "Scheduled a Post for 3 channels". */
 function describeEntry(entry: ActivityEntry): string {
   const detail = entry.detail ?? {};
   const label = entry.target?.label ? ` ${entry.target.label}` : "";
   switch (entry.action) {
     case "post_create": {
-      const accounts = describeCount(detail.accountIds, "account");
-      if (detail.mode === "draft") return `Saved a draft Post for ${accounts}`;
-      if (detail.mode === "now") return `Published a Post to ${accounts}`;
-      return `Scheduled a Post for ${accounts}`;
+      const channels = describeCount(detail.channelIds, "channel");
+      if (detail.mode === "draft") return `Saved a draft Post for ${channels}`;
+      if (detail.mode === "now") return `Published a Post to ${channels}`;
+      return `Scheduled a Post for ${channels}`;
     }
     case "post_update":
       return "Edited a Post";
@@ -34,12 +34,12 @@ function describeEntry(entry: ActivityEntry): string {
       return "Retried a Delivery";
     case "post_duplicate":
       return "Duplicated a Post";
-    case "account_connect":
-      return `Connected Account${label}`;
-    case "account_update":
-      return `Renamed Account${label}`;
-    case "account_remove":
-      return `Removed Account${label}`;
+    case "channel_connect":
+      return `Connected Channel${label}`;
+    case "channel_update":
+      return `Renamed Channel${label}`;
+    case "connection_remove":
+      return `Disconnected${label}`;
     case "connector_app_save":
       return `Saved the${label} Connector App`;
     case "connector_app_remove":
@@ -57,8 +57,8 @@ function findTargetPath(entry: ActivityEntry): string | null {
   switch (entry.target.kind) {
     case "post":
       return `/posts/${entry.target.id}`;
-    case "account":
-      return "/accounts";
+    case "channel":
+      return "/channels";
     case "connector_app":
       return `/connectors/${entry.target.id}`;
     default:

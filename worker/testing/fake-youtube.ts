@@ -31,7 +31,10 @@ export interface FakeYouTube {
   thumbnails: { videoId: string; sizeBytes: number }[];
   /** Status checks before a video counts as processed. */
   processingCheckCount: number;
+  /** What the next sign-in lists; each sign-in gets its own login, numbered from 1. */
   channels: { id: string; snippet: Record<string, unknown> }[];
+  /** Revokes sign-in `n`'s login: renewals get invalid_grant and its access tokens 401. */
+  revokeSignIn(n: number): void;
   reset(): void;
 }
 
@@ -39,6 +42,11 @@ const googleError = (status: number, reason: string, message: string) => Respons
 
 export function createFakeYouTube(): FakeYouTube {
   let nextId = 1;
+  let signInCount = 0;
+  const revokedSignIns = new Set<number>();
+  // Sign-in 1 keeps the plain names older tests read; later ones are suffixed.
+  const suffix = (n: number) => (n === 1 ? "" : `-${n}`);
+  const signInOf = (token: string) => Number(/-(\d+)$/.exec(token)?.[1] ?? 1);
   const checksById = new Map<string, number>();
   const defaultChannels = () => [
     { id: "UC_rye", snippet: { title: "Rye & Co.", customUrl: "@ryeandco", thumbnails: { default: { url: "https://yt3.ggpht.com/rye.jpg" } } } },
@@ -51,6 +59,7 @@ export function createFakeYouTube(): FakeYouTube {
     thumbnails: [],
     processingCheckCount: 1,
     channels: defaultChannels(),
+    revokeSignIn: (n) => revokedSignIns.add(n),
     reset: () => {
       fake.sessions.clear();
       fake.videos.length = 0;
@@ -58,19 +67,26 @@ export function createFakeYouTube(): FakeYouTube {
       fake.processingCheckCount = 1;
       fake.channels = defaultChannels();
       checksById.clear();
+      revokedSignIns.clear();
     },
   };
-  const isAuthorized = (request: Request) => request.headers.get("authorization")?.startsWith("Bearer ya29.") ?? false;
+  const isAuthorized = (request: Request) => {
+    const token = /^Bearer (ya29\..*)$/.exec(request.headers.get("authorization") ?? "")?.[1];
+    return token !== undefined && !revokedSignIns.has(signInOf(token));
+  };
   fake.routes = {
     [YOUTUBE_TOKEN]: async (request) => {
       const form = new URLSearchParams(await request.text());
       if (!form.get("client_secret")) return Response.json({ error: "invalid_client", error_description: "The OAuth client was not found." }, { status: 401 });
       if (form.get("grant_type") === "authorization_code") {
         if (!form.get("code_verifier")) return Response.json({ error: "invalid_grant", error_description: "Missing code verifier." }, { status: 400 });
-        return Response.json({ access_token: "ya29.first", expires_in: 3599, refresh_token: "1//refresh", scope: "youtube.upload youtube.readonly", token_type: "Bearer" });
+        const n = ++signInCount;
+        return Response.json({ access_token: `ya29.first${suffix(n)}`, expires_in: 3599, refresh_token: `1//refresh${suffix(n)}`, scope: "youtube.upload youtube.readonly", token_type: "Bearer" });
       }
+      const n = signInOf(form.get("refresh_token") ?? "");
+      if (revokedSignIns.has(n)) return Response.json({ error: "invalid_grant", error_description: "Token has been expired or revoked." }, { status: 400 });
       // A renewal answers without a new refresh token, as Google does.
-      return Response.json({ access_token: "ya29.renewed", expires_in: 3599, token_type: "Bearer" });
+      return Response.json({ access_token: `ya29.renewed${suffix(n)}`, expires_in: 3599, token_type: "Bearer" });
     },
     [`GET ${YOUTUBE_API}/channels`]: (request) => {
       if (!isAuthorized(request)) return googleError(401, "authError", "Invalid Credentials");

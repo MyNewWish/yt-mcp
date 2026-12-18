@@ -93,7 +93,7 @@ export function PostsPage() {
               <tr className="text-muted text-left text-xs font-semibold tracking-wide uppercase">
                 <th scope="col" className="w-[46%] px-4 py-3">Post</th>
                 <th scope="col" className="px-4 py-3">When</th>
-                <th scope="col" className="px-4 py-3">Accounts</th>
+                <th scope="col" className="px-4 py-3">Channels</th>
                 <th scope="col" className="px-4 py-3">Status</th>
               </tr>
             </thead>

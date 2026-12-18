@@ -5,7 +5,7 @@
  * The Worker's bindings and configuration. Secrets come from `.dev.vars` (or the container's
  * environment): never from the repo or the database, and never changeable from inside the app.
  */
-import type { AccountObject } from "./scheduler/account-object";
+import type { ConnectionObject } from "./scheduler/connection-object";
 import type { DeliveryObject } from "./scheduler/delivery-object";
 import type { MaintenanceObject } from "./maintenance/maintenance-object";
 
@@ -15,8 +15,8 @@ export interface Env {
   MEDIA: R2Bucket;
   /** One object per Delivery; its alarm is the schedule. */
   DELIVERY: DurableObjectNamespace<DeliveryObject>;
-  /** One object per Account; serialises token refreshes (rotating refresh tokens work only once). */
-  ACCOUNT: DurableObjectNamespace<AccountObject>;
+  /** One object per Channel; serialises token refreshes (rotating refresh tokens work only once). */
+  CONNECTION: DurableObjectNamespace<ConnectionObject>;
   /** One object; its alarm runs upkeep every 15 minutes. */
   MAINTENANCE: DurableObjectNamespace<MaintenanceObject>;
   ASSETS: Fetcher;

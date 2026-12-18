@@ -3,7 +3,7 @@
 
 // Automatic and manual retries, and the dashboard notifications they raise (spec "Retries and notifications", seam 1).
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { AccountSummary, ApiError, Bootstrap, Page, PostDetail } from "../../shared/api";
+import type { ChannelSummary, ApiError, Bootstrap, Page, PostDetail } from "../../shared/api";
 import type { Notification } from "../../shared/domain";
 import { YOUTUBE_START_UPLOAD } from "../testing/fake-youtube";
 import { createPostingHarness, type PostingHarness } from "../testing/posting-harness";
@@ -11,8 +11,8 @@ import { createPostingHarness, type PostingHarness } from "../testing/posting-ha
 const MINUTE_MS = 60_000;
 
 let world: PostingHarness;
-let rye: AccountSummary;
-let crumb: AccountSummary;
+let rye: ChannelSummary;
+let crumb: ChannelSummary;
 /** What YouTube answers to each upload start, in order; once used up, it accepts. */
 let answers: ("busy" | "refuse" | "logged_out")[];
 
@@ -21,7 +21,7 @@ const googleError = (status: number, reason: string, message: string) => Respons
 beforeEach(async () => {
   vi.useFakeTimers({ toFake: ["Date"] });
   world = await createPostingHarness();
-  [rye, crumb] = (await world.connectYouTube()) as [AccountSummary, AccountSummary];
+  [rye, crumb] = (await world.connectYouTube()) as [ChannelSummary, ChannelSummary];
   answers = [];
   const startUpload = world.youtube.routes[YOUTUBE_START_UPLOAD]!;
   world.network.on(YOUTUBE_START_UPLOAD, async (request) => {
@@ -37,8 +37,8 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-async function publishNow(accounts: AccountSummary[] = [rye]): Promise<PostDetail> {
-  return (await world.postVideo(accounts, { text: "Rye is back" })).body;
+async function publishNow(channels: ChannelSummary[] = [rye]): Promise<PostDetail> {
+  return (await world.postVideo(channels, { text: "Rye is back" })).body;
 }
 
 /** Runs every alarm due up to `at`, moving the clock with them, and leaves the clock at `at`. */
@@ -152,7 +152,7 @@ describe("the Retry button", () => {
 
   it("refuses until a dead login is reconnected", async () => {
     const failed = await failForGood();
-    await world.env.DB.prepare("UPDATE accounts SET status = 'needs_reconnect' WHERE id = ?").bind(rye.id).run();
+    world.env.DB.rows("UPDATE connections SET status = 'needs_reconnect'");
 
     const refused = await world.call<ApiError>("POST", `/api/posts/${failed.post.id}/retry`, {});
 

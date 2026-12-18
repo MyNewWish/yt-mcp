@@ -6,9 +6,9 @@
  * checked, scheduled and retried exactly like one made in the composer.
  */
 import type { NeedsBrowser, PostInput } from "../../shared/api";
-import type { AccountId, DeliveryId, MediaId, PostId, ConnectorId, Schedule } from "../../shared/domain";
+import type { ChannelId, DeliveryId, MediaId, PostId, ConnectorId, Schedule } from "../../shared/domain";
 import type { Actor } from "../activity/activity-log";
-import { listAccounts, toAccountSummary } from "../accounts/account-store";
+import { listChannels, toChannelSummary } from "../channels/channel-store";
 import { checkBudgets } from "../api/budget-routes";
 import { listConnectorSummaries } from "../api/connector-routes";
 import type { Env } from "../env";
@@ -54,7 +54,7 @@ async function changePost<T>(ctx: ToolContext, change: () => Promise<T>): Promis
     return await change();
   } catch (error) {
     if (!(error instanceof PostRejectedError)) throw error;
-    if (error.code === "needs_reconnect") return { needsBrowser: true, url: `${ctx.origin}/accounts`, message: error.message };
+    if (error.code === "needs_reconnect") return { needsBrowser: true, url: `${ctx.origin}/channels`, message: error.message };
     if (error.code === "connector_app_missing") return { needsBrowser: true, url: `${ctx.origin}/connectors`, message: error.message };
     throw new ToolError(error.field ? `${error.message} (${error.field})` : error.message);
   }
@@ -69,7 +69,7 @@ async function createPostOnce(ctx: ToolContext, input: PostInput, key: string | 
   const db = ctx.env.DB;
   const now = Date.now();
   await db.prepare("DELETE FROM mcp_idempotency_keys WHERE key = ? AND created_at <= ?").bind(key, now - IDEMPOTENCY_KEY_LIFETIME_MS).run();
-  const claim = await db.prepare("INSERT OR IGNORE INTO mcp_idempotency_keys (email, key, post_id, created_at) VALUES ('', ?, NULL, ?)").bind(key, now).run();
+  const claim = await db.prepare("INSERT OR IGNORE INTO mcp_idempotency_keys (key, post_id, created_at) VALUES (?, NULL, ?)").bind(key, now).run();
   if (claim.meta.changes === 0) {
     const row = await db.prepare("SELECT post_id FROM mcp_idempotency_keys WHERE key = ?").bind(key).first<{ post_id: string | null }>();
     if (!row?.post_id) throw new ToolError("A post with this idempotencyKey is still being created. Call get_post or list_posts in a moment instead of creating it again.");
@@ -102,16 +102,16 @@ export const TOOL_HANDLERS: { [K in McpToolName]: (ctx: ToolContext, input: McpI
     // An agent can't follow a path: give it the full dashboard URL.
     return (await listConnectorSummaries(ctx.env)).map((p) => ({ ...p, setupUrl: `${ctx.origin}${p.setupUrl}` }));
   },
-  async list_accounts(ctx, input) {
+  async list_channels(ctx, input) {
     const now = Date.now();
-    const accounts = (await listAccounts(ctx.env.DB)).filter((a) => !input.connectorId || a.connectorId === input.connectorId);
-    return Promise.all(accounts.map((a) => toAccountSummary(ctx.env.DB, a, now)));
+    const channels = (await listChannels(ctx.env.DB)).filter((a) => !input.connectorId || a.connectorId === input.connectorId);
+    return Promise.all(channels.map((a) => toChannelSummary(ctx.env.DB, a, now)));
   },
   async get_limits(ctx, input) {
-    const accountIds = (input.accountIds as AccountId[] | undefined) ?? (await listAccounts(ctx.env.DB)).map((a) => a.id);
+    const channelIds = (input.channelIds as ChannelId[] | undefined) ?? (await listChannels(ctx.env.DB)).map((a) => a.id);
     const at = input.at ? Math.max(Date.parse(input.at), Date.now()) : Date.now();
-    const checks = await checkBudgets(ctx.env, accountIds, at);
-    if (!checks) throw new ToolError("One of those accounts no longer exists. Use list_accounts for current ids.");
+    const checks = await checkBudgets(ctx.env, channelIds, at);
+    if (!checks) throw new ToolError("One of those channels no longer exists. Use list_channels for current ids.");
     return checks;
   },
   async create_media_upload(ctx, input) {
@@ -137,7 +137,7 @@ export const TOOL_HANDLERS: { [K in McpToolName]: (ctx: ToolContext, input: McpI
     const post: PostInput = {
       text: input.text,
       textByConnector: input.textByConnector as PostInput["textByConnector"],
-      accountIds: input.accountIds as AccountId[],
+      channelIds: input.channelIds as ChannelId[],
       mediaIds: input.mediaIds as MediaId[] | undefined,
       optionsByConnector: input.optionsByConnector as PostInput["optionsByConnector"],
       schedule: toSchedule(input.schedule),
@@ -154,7 +154,7 @@ export const TOOL_HANDLERS: { [K in McpToolName]: (ctx: ToolContext, input: McpI
     return readPostOrFail(ctx, input.postId);
   },
   async list_posts(ctx, input) {
-    return listPostSummaries(ctx.env, { ...input, accountId: input.accountId as AccountId | undefined, connectorId: input.connectorId as ConnectorId | undefined }, ctx.origin);
+    return listPostSummaries(ctx.env, { ...input, channelId: input.channelId as ChannelId | undefined, connectorId: input.connectorId as ConnectorId | undefined }, ctx.origin);
   },
   async delete_post(ctx, input) {
     if (!(await deletePost(ctx.env, input.postId as PostId))) throw new ToolError("No such post. Use list_posts to find its id.");

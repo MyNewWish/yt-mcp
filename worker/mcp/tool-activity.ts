@@ -30,7 +30,7 @@ export const TOOL_ACTIVITY: { [K in McpToolName]?: ToolActivity<K> } = {
   create_post: (input, result) => ({
     action: "post_create",
     target: { kind: "post", id: findPostId(result) },
-    detail: { ...describeScheduleDetail(toSchedule(input.schedule)), accountIds: input.accountIds },
+    detail: { ...describeScheduleDetail(toSchedule(input.schedule)), channelIds: input.channelIds },
   }),
   update_post: (input) => ({
     action: "post_update",

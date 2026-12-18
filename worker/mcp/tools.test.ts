@@ -7,12 +7,12 @@ import { buildMcpTools, MCP_TOOL_NAMES } from "./tools";
 import { echoConnector } from "../testing/echo-connector";
 
 const tools = buildMcpTools([echoConnector]);
-const accountId = "acc_1";
+const channelId = "ch_1";
 
 describe("MCP tools", () => {
   it("offers exactly the agreed tools", () => {
     expect([...MCP_TOOL_NAMES].sort()).toEqual(
-      ["create_media_upload", "create_post", "delete_post", "get_limits", "get_post", "list_accounts", "list_posts", "list_connectors", "retry_delivery", "update_post"].sort(),
+      ["create_media_upload", "create_post", "delete_post", "get_limits", "get_post", "list_channels", "list_posts", "list_connectors", "retry_delivery", "update_post"].sort(),
     );
     expect(Object.keys(tools).sort()).toEqual([...MCP_TOOL_NAMES].sort());
   });
@@ -20,7 +20,7 @@ describe("MCP tools", () => {
   it("accepts a scheduled post with an ISO time and Connector options, applying the Connector's defaults", () => {
     const input = tools.create_post.input.parse({
       text: "Hello",
-      accountIds: [accountId],
+      channelIds: [channelId],
       schedule: { kind: "at", at: "2026-12-20T09:00:00+01:00" },
       optionsByConnector: { echo: { audience: "followers" } },
     });
@@ -29,21 +29,21 @@ describe("MCP tools", () => {
   });
 
   it("requires options the network makes the user choose", () => {
-    const result = tools.create_post.input.safeParse({ text: "x", accountIds: [accountId], schedule: { kind: "now" }, optionsByConnector: { echo: {} } });
+    const result = tools.create_post.input.safeParse({ text: "x", channelIds: [channelId], schedule: { kind: "now" }, optionsByConnector: { echo: {} } });
     expect(result.success).toBe(false);
     expect(result.error?.issues[0]?.path).toEqual(["optionsByConnector", "echo", "audience"]);
   });
 
   it("rejects options for a Connector that isn't installed, and invalid Connector options", () => {
-    expect(tools.create_post.input.safeParse({ text: "x", accountIds: [accountId], schedule: { kind: "now" }, optionsByConnector: { nope: {} } }).success).toBe(false);
+    expect(tools.create_post.input.safeParse({ text: "x", channelIds: [channelId], schedule: { kind: "now" }, optionsByConnector: { nope: {} } }).success).toBe(false);
     expect(
-      tools.create_post.input.safeParse({ text: "x", accountIds: [accountId], schedule: { kind: "now" }, optionsByConnector: { echo: { audience: "everyone" } } }).success,
+      tools.create_post.input.safeParse({ text: "x", channelIds: [channelId], schedule: { kind: "now" }, optionsByConnector: { echo: { audience: "everyone" } } }).success,
     ).toBe(false);
   });
 
-  it("rejects a post with no accounts, and a time without a time zone offset", () => {
-    expect(tools.create_post.input.safeParse({ text: "x", accountIds: [], schedule: { kind: "now" } }).success).toBe(false);
-    expect(tools.create_post.input.safeParse({ text: "x", accountIds: [accountId], schedule: { kind: "at", at: "2026-12-20T09:00:00" } }).success).toBe(false);
+  it("rejects a post with no channels, and a time without a time zone offset", () => {
+    expect(tools.create_post.input.safeParse({ text: "x", channelIds: [], schedule: { kind: "now" } }).success).toBe(false);
+    expect(tools.create_post.input.safeParse({ text: "x", channelIds: [channelId], schedule: { kind: "at", at: "2026-12-20T09:00:00" } }).success).toBe(false);
   });
 
   it("only accepts the safe media types and sizes for uploads", () => {
@@ -58,7 +58,7 @@ describe("MCP tools", () => {
   });
 
   it("checks limits for a future time", () => {
-    expect(tools.get_limits.input.parse({ accountIds: [accountId], at: "2026-12-20T09:00:00Z" })).toEqual({ accountIds: [accountId], at: "2026-12-20T09:00:00Z" });
+    expect(tools.get_limits.input.parse({ channelIds: [channelId], at: "2026-12-20T09:00:00Z" })).toEqual({ channelIds: [channelId], at: "2026-12-20T09:00:00Z" });
   });
 
   it("publishes JSON Schema an MCP client can read, including each Connector's options", () => {

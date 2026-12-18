@@ -5,7 +5,7 @@
 // and its Activity entries name it by its User-Agent.
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { AccountSummary, ActivityEntry, Page, PostDetail } from "../../shared/api";
+import type { ChannelSummary, ActivityEntry, Page, PostDetail } from "../../shared/api";
 import worker from "../index";
 import { ORIGIN } from "../testing/api-client";
 import { createFakeContext, TEST_MCP_KEY } from "../testing/fake-env";
@@ -17,14 +17,14 @@ const USER_AGENT = "claude-code/2.1.0 (cli)";
 const CLIENT_NAME = "claude-code/2.1.0";
 
 let world: PostingHarness;
-let channels: AccountSummary[];
-let account: AccountSummary;
+let channels: ChannelSummary[];
+let channel: ChannelSummary;
 const YOUTUBE_OPTIONS = { youtube: { title: "Rye day" } };
 
 beforeEach(async () => {
   world = await createPostingHarness();
   channels = await world.connectYouTube();
-  account = channels[0]!;
+  channel = channels[0]!;
 });
 
 /** A video uploaded in the dashboard, for a post YouTube will take. */
@@ -85,7 +85,7 @@ describe("the MCP key", () => {
 
     const tools = (await client.listTools()).tools.map((t) => t.name);
 
-    expect(tools).toEqual(expect.arrayContaining(["list_accounts", "create_post", "create_media_upload"]));
+    expect(tools).toEqual(expect.arrayContaining(["list_channels", "create_post", "create_media_upload"]));
   });
 });
 
@@ -94,12 +94,12 @@ describe("the tools", () => {
     const client = await connectMcp();
 
     const tools = (await client.listTools()).tools.map((t) => t.name);
-    const accounts = await callTool<AccountSummary[]>(client, "list_accounts");
+    const listed = await callTool<ChannelSummary[]>(client, "list_channels");
     // Tomorrow at 09:00 in UTC+01:00, written as an agent would.
     const at = new Date(Date.now() + 86_400_000).toISOString().slice(0, 10) + "T09:00:00+01:00";
     const created = await callTool<PostDetail>(client, "create_post", {
       text: "Rye from an agent",
-      accountIds: [account.id],
+      channelIds: [channel.id],
       mediaIds: [await uploadVideoId()],
       optionsByConnector: YOUTUBE_OPTIONS,
       schedule: { kind: "at", at },
@@ -108,14 +108,14 @@ describe("the tools", () => {
     const seen = await world.readPost(post.post.id);
 
     expect(tools).toContain("create_post");
-    expect((accounts.value as AccountSummary[]).map((a) => a.id).sort()).toEqual(channels.map((c) => c.id).sort());
+    expect((listed.value as ChannelSummary[]).map((a) => a.id).sort()).toEqual(channels.map((c) => c.id).sort());
     expect(seen.post).toMatchObject({ status: "scheduled", scheduledAt: Date.parse(at) });
     expect(seen.events.map((e) => e.message)).toContain("Created from an MCP client");
   });
 
   it("publishes once for a repeated idempotency key", async () => {
     const client = await connectMcp();
-    const input = { text: "Once only", accountIds: [account.id], mediaIds: [await uploadVideoId()], optionsByConnector: YOUTUBE_OPTIONS, schedule: { kind: "now" }, idempotencyKey: "agent-42" };
+    const input = { text: "Once only", channelIds: [channel.id], mediaIds: [await uploadVideoId()], optionsByConnector: YOUTUBE_OPTIONS, schedule: { kind: "now" }, idempotencyKey: "agent-42" };
 
     const first = await callTool<PostDetail>(client, "create_post", input);
     const second = await callTool<PostDetail>(client, "create_post", input);
@@ -130,20 +130,20 @@ describe("the tools", () => {
 
     const mediaIds = [await uploadVideoId()];
 
-    const refused = await callTool(client, "create_post", { text: "x".repeat(5001), accountIds: [account.id], mediaIds, optionsByConnector: YOUTUBE_OPTIONS, schedule: { kind: "now" }, idempotencyKey: "k" });
-    const fixed = await callTool<PostDetail>(client, "create_post", { text: "Rye", accountIds: [account.id], mediaIds, optionsByConnector: YOUTUBE_OPTIONS, schedule: { kind: "now" }, idempotencyKey: "k" });
+    const refused = await callTool(client, "create_post", { text: "x".repeat(5001), channelIds: [channel.id], mediaIds, optionsByConnector: YOUTUBE_OPTIONS, schedule: { kind: "now" }, idempotencyKey: "k" });
+    const fixed = await callTool<PostDetail>(client, "create_post", { text: "Rye", channelIds: [channel.id], mediaIds, optionsByConnector: YOUTUBE_OPTIONS, schedule: { kind: "now" }, idempotencyKey: "k" });
 
     expect(refused).toMatchObject({ isError: true, value: expect.stringContaining("5,000") });
     expect(fixed.isError).toBe(false);
   });
 
-  it("sends the agent to the dashboard when an account must be reconnected", async () => {
-    await world.env.DB.prepare("UPDATE accounts SET status = 'needs_reconnect'").run();
+  it("sends the agent to the dashboard when a channel must be reconnected", async () => {
+    await world.env.DB.prepare("UPDATE connections SET status = 'needs_reconnect'").run();
     const client = await connectMcp();
 
-    const result = await callTool(client, "create_post", { text: "Hi", accountIds: [account.id], mediaIds: [await uploadVideoId()], optionsByConnector: YOUTUBE_OPTIONS, schedule: { kind: "now" } });
+    const result = await callTool(client, "create_post", { text: "Hi", channelIds: [channel.id], mediaIds: [await uploadVideoId()], optionsByConnector: YOUTUBE_OPTIONS, schedule: { kind: "now" } });
 
-    expect(result.value).toMatchObject({ needsBrowser: true, url: `${ORIGIN}/accounts` });
+    expect(result.value).toMatchObject({ needsBrowser: true, url: `${ORIGIN}/channels` });
   });
 
   it("uploads media through a single-use URL and posts it", async () => {
@@ -159,7 +159,7 @@ describe("the tools", () => {
     const first = await put();
     const again = await put();
     const forged = await worker.fetch(new Request(upload.uploadUrl.replace("size=2048", "size=99"), { method: "PUT", headers: upload.headers, body: bytes }), world.env, createFakeContext());
-    const created = await callTool<PostDetail>(client, "create_post", { text: "Fresh loaf", accountIds: [account.id], mediaIds: [upload.mediaId], optionsByConnector: YOUTUBE_OPTIONS, schedule: { kind: "draft" } });
+    const created = await callTool<PostDetail>(client, "create_post", { text: "Fresh loaf", channelIds: [channel.id], mediaIds: [upload.mediaId], optionsByConnector: YOUTUBE_OPTIONS, schedule: { kind: "draft" } });
 
     expect(first.status).toBe(200);
     expect(again.status).toBe(409);
@@ -178,7 +178,7 @@ describe("Activity", () => {
   it("records a state-changing tool call under the client its User-Agent names", async () => {
     const client = await connectMcp();
 
-    const created = await callTool<PostDetail>(client, "create_post", { text: "Rye", accountIds: [account.id], schedule: { kind: "draft" } });
+    const created = await callTool<PostDetail>(client, "create_post", { text: "Rye", channelIds: [channel.id], schedule: { kind: "draft" } });
     const entries = await readMcpActivity();
 
     expect(entries).toEqual([
@@ -188,7 +188,7 @@ describe("Activity", () => {
         clientId: CLIENT_NAME,
         clientName: CLIENT_NAME,
         target: { kind: "post", id: (created.value as PostDetail).post.id, label: null },
-        detail: { mode: "draft", accountIds: [account.id] },
+        detail: { mode: "draft", channelIds: [channel.id] },
         outcome: "ok",
       }),
     ]);
@@ -196,7 +196,7 @@ describe("Activity", () => {
 
   it("records a replayed create_post with the same idempotency key once", async () => {
     const client = await connectMcp();
-    const input = { text: "Rye", accountIds: [account.id], schedule: { kind: "draft" }, idempotencyKey: "rye-1" };
+    const input = { text: "Rye", channelIds: [channel.id], schedule: { kind: "draft" }, idempotencyKey: "rye-1" };
 
     const first = await callTool<PostDetail>(client, "create_post", input);
     const replay = await callTool<PostDetail>(client, "create_post", input);
@@ -207,7 +207,7 @@ describe("Activity", () => {
 
   it("records a retry with the retried Delivery ids, as the dashboard does", async () => {
     world.network.on(YOUTUBE_START_UPLOAD, () => Response.json({ error: { code: 400, message: "Invalid video", errors: [{ reason: "invalidVideoMetadata", message: "Invalid video" }] } }, { status: 400 }));
-    const { body: failed } = await world.postVideo([account]);
+    const { body: failed } = await world.postVideo([channel]);
     await world.env.DELIVERY.runAlarms({ until: Date.now() + 60_000 });
     world.network.on(YOUTUBE_START_UPLOAD, world.youtube.routes[YOUTUBE_START_UPLOAD]!);
     const client = await connectMcp();
@@ -221,7 +221,7 @@ describe("Activity", () => {
     const client = await connectMcp();
 
     await callTool(client, "list_connectors");
-    await callTool(client, "list_accounts");
+    await callTool(client, "list_channels");
     await callTool(client, "get_limits");
     await callTool(client, "list_posts");
 
@@ -231,21 +231,21 @@ describe("Activity", () => {
   it("records a refused change as failed, with the reason the agent was given", async () => {
     const client = await connectMcp("cursor/1.4 (darwin)");
 
-    const refused = await callTool(client, "create_post", { text: "x".repeat(5001), accountIds: [account.id], mediaIds: [await uploadVideoId()], optionsByConnector: YOUTUBE_OPTIONS, schedule: { kind: "now" } });
+    const refused = await callTool(client, "create_post", { text: "x".repeat(5001), channelIds: [channel.id], mediaIds: [await uploadVideoId()], optionsByConnector: YOUTUBE_OPTIONS, schedule: { kind: "now" } });
     const missing = await callTool(client, "delete_post", { postId: "post_gone" });
 
     expect(await readMcpActivity()).toEqual([
-      expect.objectContaining({ action: "post_create", clientId: "cursor/1.4", clientName: "cursor/1.4", target: { kind: "post", id: null, label: null }, detail: { mode: "now", accountIds: [account.id] }, outcome: "failed", failure: refused.value }),
+      expect.objectContaining({ action: "post_create", clientId: "cursor/1.4", clientName: "cursor/1.4", target: { kind: "post", id: null, label: null }, detail: { mode: "now", channelIds: [channel.id] }, outcome: "failed", failure: refused.value }),
       expect.objectContaining({ action: "post_delete", target: { kind: "post", id: "post_gone", label: null }, outcome: "failed", failure: missing.value }),
     ]);
     expect(refused.value).toContain("5,000");
   });
 
   it("records a change that needs the dashboard as failed, with what the agent was told", async () => {
-    await world.env.DB.prepare("UPDATE accounts SET status = 'needs_reconnect'").run();
+    await world.env.DB.prepare("UPDATE connections SET status = 'needs_reconnect'").run();
     const client = await connectMcp();
 
-    const result = await callTool<{ message: string }>(client, "create_post", { text: "Hi", accountIds: [account.id], mediaIds: [await uploadVideoId()], optionsByConnector: YOUTUBE_OPTIONS, schedule: { kind: "now" } });
+    const result = await callTool<{ message: string }>(client, "create_post", { text: "Hi", channelIds: [channel.id], mediaIds: [await uploadVideoId()], optionsByConnector: YOUTUBE_OPTIONS, schedule: { kind: "now" } });
 
     expect(await readMcpActivity()).toEqual([expect.objectContaining({ action: "post_create", outcome: "failed", failure: (result.value as { message: string }).message })]);
   });
@@ -254,7 +254,7 @@ describe("Activity", () => {
   const STATE_CHANGING_CALLS: Record<string, { action: ActivityEntry["action"]; call(client: Client): Promise<string> }> = {
     create_post: {
       action: "post_create",
-      call: async (client) => ((await callTool<PostDetail>(client, "create_post", { text: "Rye", accountIds: [account.id], schedule: { kind: "draft" } })).value as PostDetail).post.id,
+      call: async (client) => ((await callTool<PostDetail>(client, "create_post", { text: "Rye", channelIds: [channel.id], schedule: { kind: "draft" } })).value as PostDetail).post.id,
     },
     update_post: {
       action: "post_update",
@@ -289,7 +289,7 @@ describe("Activity", () => {
 
   /** A draft made in the dashboard, so it records no MCP entry. */
   async function draftPost(): Promise<string> {
-    return (await world.call<PostDetail>("POST", "/api/posts", { text: "Rye", accountIds: [account.id], schedule: { kind: "draft" } })).body.post.id;
+    return (await world.call<PostDetail>("POST", "/api/posts", { text: "Rye", channelIds: [channel.id], schedule: { kind: "draft" } })).body.post.id;
   }
 
   async function uploadMedia(client: Client): Promise<{ mediaId: string; response: Response }> {

@@ -2,7 +2,7 @@
 // Copyright (c) 2026 MyNewWish LLC <https://mynewwish.com>
 
 import { beforeEach, describe, expect, it } from "vitest";
-import type { AccountId, AccountRecord, JsonObject } from "../../../shared/domain";
+import type { ChannelId, ChannelRecord, ConnectionId, JsonObject } from "../../../shared/domain";
 import type { MediaHandle, StepContext, StepResult } from "../../connector";
 import { createMemoryCallStore, createRunOnce } from "../../scheduler/run-once";
 import { runStep } from "../../scheduler/run-step";
@@ -18,8 +18,9 @@ beforeEach(() => fakeYouTube.reset());
 const app = { clientId: "123-abc.apps.googleusercontent.com", clientSecret: "GOCSPX-secret" };
 const DAY_MS = 86_400_000;
 const MB = 1024 * 1024;
-const account: AccountRecord = {
-  id: "acc_yt" as AccountId,
+const channel: ChannelRecord = {
+  id: "ch_yt" as ChannelId,
+  connectionId: "con_yt" as ConnectionId,
   connectorId: "youtube",
   platformUserId: "UC_rye",
   label: "Rye & Co.",
@@ -37,7 +38,7 @@ const options = { title: "Shaping rye" };
 describeConnectorContract({
   connector: youtubeConnector,
   app,
-  account,
+  channel,
   connect: { callback: { code: "4/auth-code", state: "s" }, routes: fakeYouTube.routes },
   refresh: { routes: fakeYouTube.routes },
   // YouTube posts only video: the "text post" is a short video whose text is its description.
@@ -58,7 +59,7 @@ describeConnectorContract({
 describe("YouTube specifics", () => {
   function createContext() {
     const network = createFakeNetwork(fakeYouTube.routes);
-    const ctx: StepContext = { app, account: structuredClone(account), fetch: network.fetch, saveTokens: async () => {}, now: Date.now, runOnce: createRunOnce(createMemoryCallStore(), "YouTube") };
+    const ctx: StepContext = { app, channel: structuredClone(channel), fetch: network.fetch, saveTokens: async () => {}, now: Date.now, runOnce: createRunOnce(createMemoryCallStore(), "YouTube") };
     return { network, ctx };
   }
 
@@ -72,12 +73,12 @@ describe("YouTube specifics", () => {
     throw new Error("Still waiting");
   }
 
-  it("makes an Account of every channel the Google account manages", async () => {
+  it("makes a Channel of every channel the Google account manages", async () => {
     const network = createFakeNetwork(fakeYouTube.routes);
 
-    const accounts = await (youtubeConnector.connect as Extract<typeof youtubeConnector.connect, { kind: "oauth" }>).exchangeCode({ app, redirectUri: "https://yt-mcp.example/oauth/youtube/callback", code: "c", codeVerifier: "v", params: new URLSearchParams(), fetch: network.fetch });
+    const channels = await (youtubeConnector.connect as Extract<typeof youtubeConnector.connect, { kind: "oauth" }>).exchangeCode({ app, redirectUri: "https://yt-mcp.example/oauth/youtube/callback", code: "c", codeVerifier: "v", params: new URLSearchParams(), fetch: network.fetch });
 
-    expect(accounts.map((a) => [a.platformUserId, a.displayName, a.username])).toEqual([
+    expect(channels.map((a) => [a.platformUserId, a.displayName, a.username])).toEqual([
       ["UC_rye", "Rye & Co.", "ryeandco"],
       ["UC_crumb", "Crumb Shots", "crumbshots"],
     ]);
@@ -101,7 +102,7 @@ describe("YouTube specifics", () => {
 
     const tokens = await youtubeConnector.tokenRefresh!.refreshTokens(ctx);
 
-    expect(tokens).toMatchObject({ accessToken: "ya29.renewed", refreshToken: "1//refresh", refreshExpiresAt: account.tokens.refreshExpiresAt });
+    expect(tokens).toMatchObject({ accessToken: "ya29.renewed", refreshToken: "1//refresh", refreshExpiresAt: channel.tokens.refreshExpiresAt });
   });
 
   it("sends the title, description, tags, visibility, made-for-kids and category", async () => {

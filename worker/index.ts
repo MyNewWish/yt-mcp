@@ -9,7 +9,8 @@
  */
 import { Hono } from "hono";
 import { attachActor } from "./activity/activity-log";
-import { accountRoutes } from "./api/account-routes";
+import { channelRoutes } from "./api/channel-routes";
+import { connectionRoutes } from "./api/connection-routes";
 import { activityRoutes } from "./api/activity-routes";
 import { budgetRoutes } from "./api/budget-routes";
 import { connectCallbackRoutes } from "./api/connect-callback-routes";
@@ -32,7 +33,7 @@ import { addSecurityHeaders } from "./http/security-headers";
 import { handleMcp } from "./mcp/mcp-handler";
 import { isLocalRequest } from "./http/local-host";
 
-export { AccountObject } from "./scheduler/account-object";
+export { ConnectionObject } from "./scheduler/connection-object";
 export { DeliveryObject } from "./scheduler/delivery-object";
 export { MaintenanceObject } from "./maintenance/maintenance-object";
 
@@ -59,7 +60,7 @@ app.use(async (c, next) => {
 
 // Public, but only with a valid signed link.
 app.route("/media", mediaLinkRoutes);
-// A network's sign-in returns here when connecting an Account.
+// A network's sign-in returns here when connecting a Channel.
 app.route("/oauth", connectCallbackRoutes);
 
 app.use("/api/*", requireSameOrigin());
@@ -70,7 +71,8 @@ const dashboard = new Hono<AppEnv>();
 dashboard.use(attachActor());
 dashboard.get("/bootstrap", async (c) => c.json(await buildBootstrap(c.env, new URL(c.req.url).origin)));
 dashboard.route("/connectors", connectorRoutes);
-dashboard.route("/accounts", accountRoutes);
+dashboard.route("/channels", channelRoutes);
+dashboard.route("/connections", connectionRoutes);
 dashboard.route("/posts", postRoutes);
 dashboard.route("/settings", settingsRoutes);
 dashboard.route("/media", mediaApiRoutes);

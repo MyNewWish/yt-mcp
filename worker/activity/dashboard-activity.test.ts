@@ -3,20 +3,20 @@
 
 // Activity entries for dashboard actions, through the Worker (spec "Actions recorded").
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { AccountSummary, ActivityEntry, Page, PostDetail } from "../../shared/api";
-import type { Media } from "../../shared/domain";
+import type { ChannelSummary, ActivityEntry, Page, PostDetail } from "../../shared/api";
+import type { Connection, Media } from "../../shared/domain";
 import { YOUTUBE_START_UPLOAD } from "../testing/fake-youtube";
 import { createPostingHarness, type PostingHarness } from "../testing/posting-harness";
 
 const YOUTUBE_APP = { clientId: "123-abc.apps.googleusercontent.com", clientSecret: "GOCSPX-secret", publishingStatus: "In production" };
 
 let world: PostingHarness;
-let ana: AccountSummary;
-let ben: AccountSummary;
+let ana: ChannelSummary;
+let ben: ChannelSummary;
 
 beforeEach(async () => {
   world = await createPostingHarness();
-  [ana, ben] = (await world.connectYouTube()) as [AccountSummary, AccountSummary];
+  [ana, ben] = (await world.connectYouTube()) as [ChannelSummary, ChannelSummary];
 });
 afterEach(() => vi.unstubAllGlobals());
 
@@ -80,7 +80,7 @@ const RECORDED_ROUTES: RecordedRoute[] = [
   recorded("POST /api/posts", () => world.uploadVideo(), async (video) => {
     const at = Date.now() + 3_600_000;
     const { body } = await world.postVideo([ana], { mediaIds: [video.id], schedule: { kind: "at", at } });
-    return { action: "post_create", target: { kind: "post", id: body.post.id, label: null }, detail: { mode: "at", scheduledAt: at, accountIds: [ana.id] } };
+    return { action: "post_create", target: { kind: "post", id: body.post.id, label: null }, detail: { mode: "at", scheduledAt: at, channelIds: [ana.id] } };
   }),
   recorded("PATCH /api/posts/:postId", createDraft, async (draft) => {
     const at = Date.now() + 7_200_000;
@@ -99,18 +99,23 @@ const RECORDED_ROUTES: RecordedRoute[] = [
     const { body } = await world.call<PostDetail>("POST", `/api/posts/${draft.post.id}/duplicate`, {});
     return { action: "post_duplicate", target: { kind: "post", id: body.post.id, label: null }, detail: { fromPostId: draft.post.id } };
   }),
-  recorded("PATCH /api/accounts/:accountId", nothing, async () => {
-    await world.call("PATCH", `/api/accounts/${ana.id}`, { label: "Ana's bakery" });
-    return { action: "account_update", target: { kind: "account", id: ana.id, label: "Ana's bakery" } };
+  recorded("PATCH /api/channels/:channelId", nothing, async () => {
+    await world.call("PATCH", `/api/channels/${ana.id}`, { label: "Ana's bakery" });
+    return { action: "channel_update", target: { kind: "channel", id: ana.id, label: "Ana's bakery" } };
   }),
-  recorded("DELETE /api/accounts/:accountId", nothing, async () => {
-    await world.call("DELETE", `/api/accounts/${ana.id}`);
-    return { action: "account_remove", target: { kind: "account", id: ana.id, label: ana.label } };
+  recorded("DELETE /api/connections/:connectionId", nothing, async () => {
+    const [connection] = (await world.call<Connection[]>("GET", "/api/connections")).body;
+    await world.call("DELETE", `/api/connections/${connection!.id}`);
+    return {
+      action: "connection_remove",
+      target: { kind: "connection", id: connection!.id, label: "YouTube sign-in" },
+      detail: { connectorId: "youtube", removedChannelIds: [ana.id, ben.id] },
+    };
   }),
   recorded("GET /oauth/:connectorId/callback", startConnectingNewChannel, async (callbackPath) => {
     await world.call("GET", callbackPath);
-    const seed = (await world.call<AccountSummary[]>("GET", "/api/accounts")).body.find((a) => a.label === "seedloaf")!;
-    return { action: "account_connect", target: { kind: "account", id: seed.id, label: seed.label }, detail: { connectorId: "youtube" } };
+    const seed = (await world.call<ChannelSummary[]>("GET", "/api/channels")).body.find((a) => a.label === "seedloaf")!;
+    return { action: "channel_connect", target: { kind: "channel", id: seed.id, label: seed.label }, detail: { connectorId: "youtube" } };
   }),
   recorded("PUT /api/connectors/:connectorId/app", nothing, async () => {
     await world.call("PUT", "/api/connectors/youtube/app", { values: YOUTUBE_APP });
@@ -157,35 +162,37 @@ describe("dashboard actions", () => {
 
   it("records nothing when a request is refused before anything changed", async () => {
     const entries = await recordedBy(async () => {
-      await world.call("PATCH", `/api/accounts/${ana.id}`, { label: "" });
+      await world.call("PATCH", `/api/channels/${ana.id}`, { label: "" });
       await world.call("PATCH", "/api/settings", { timezone: "Mars/Olympus" });
-      await world.call("POST", "/api/posts", { text: "", accountIds: [], schedule: { kind: "now" } });
+      await world.call("POST", "/api/posts", { text: "", channelIds: [], schedule: { kind: "now" } });
       await world.call("DELETE", "/api/posts/post_missing");
     });
 
     expect(entries).toEqual([]);
   });
 
-  it("says when an entry's Post or Account no longer exists, so the page doesn't link to it", async () => {
+  it("says when an entry's Post, Channel or Connection no longer exists, so the page doesn't link to it", async () => {
     const kept = await createDraft();
     const deleted = await createDraft();
     await world.call("DELETE", `/api/posts/${deleted.post.id}`);
-    await world.call("DELETE", `/api/accounts/${ana.id}`);
+    const [connection] = (await world.call<Connection[]>("GET", "/api/connections")).body;
+    await world.call("DELETE", `/api/connections/${connection!.id}`);
 
     const entries = await readActivity();
     const isDeleted = (kind: string, id: string) => entries.filter((e) => e.target?.kind === kind && e.target.id === id).map((e) => e.isTargetDeleted);
 
     expect(isDeleted("post", kept.post.id)).toEqual([false]);
     expect(isDeleted("post", deleted.post.id)).toEqual([true, true]);
-    expect(isDeleted("account", ana.id)).toContain(true);
-    expect(isDeleted("account", ana.id).every(Boolean)).toBe(true);
+    expect(isDeleted("channel", ana.id)).toContain(true);
+    expect(isDeleted("channel", ana.id).every(Boolean)).toBe(true);
+    expect(isDeleted("connection", connection!.id)).toEqual([true]);
   });
 
-  it("records a Post published now with every Account it went to", async () => {
+  it("records a Post published now with every Channel it went to", async () => {
     const video = await world.uploadVideo();
 
     const entries = await recordedBy(() => world.postVideo([ana, ben], { mediaIds: [video.id] }));
 
-    expect(entries).toEqual([expect.objectContaining({ action: "post_create", detail: { mode: "now", accountIds: [ana.id, ben.id] } })]);
+    expect(entries).toEqual([expect.objectContaining({ action: "post_create", detail: { mode: "now", channelIds: [ana.id, ben.id] } })]);
   });
 });

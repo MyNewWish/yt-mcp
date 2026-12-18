@@ -3,7 +3,7 @@
 
 /** Everything a posting test needs: a dashboard caller, a fake YouTube with two channels, and shortcuts. */
 import { vi } from "vitest";
-import type { AccountSummary, PostDetail } from "../../shared/api";
+import type { ChannelSummary, PostDetail } from "../../shared/api";
 import type { Media } from "../../shared/domain";
 import { createDashboardCaller, type ApiCaller } from "./api-client";
 import { createFakeEnv, type FakeEnv } from "./fake-env";
@@ -24,12 +24,12 @@ export interface PostingHarness {
   network: FakeNetwork;
   call: ApiCaller;
   youtube: FakeYouTube;
-  /** Saves the Google Cloud app and signs in once: every channel of the fake becomes an Account. */
-  connectYouTube(): Promise<AccountSummary[]>;
+  /** Saves the Google Cloud app and signs in once: every channel of the fake becomes a Channel. */
+  connectYouTube(): Promise<ChannelSummary[]>;
   /** Uploads a small video. */
   uploadVideo(sizeBytes?: number): Promise<Media>;
   /** Posts a freshly uploaded video (unless mediaIds are given) to these channels, now unless scheduled otherwise. */
-  postVideo(accounts: AccountSummary[], input?: VideoPostInput): Promise<{ status: number; body: PostDetail }>;
+  postVideo(channels: ChannelSummary[], input?: VideoPostInput): Promise<{ status: number; body: PostDetail }>;
   readPost(id: string): Promise<PostDetail>;
   /** Upload sessions started at YouTube: one per video sent. */
   countUploadStarts(): number;
@@ -54,15 +54,15 @@ export async function createPostingHarness(): Promise<PostingHarness> {
       await call("PUT", "/api/connectors/youtube/app", { values: { clientId: "123-abc.apps.googleusercontent.com", clientSecret: "GOCSPX-secret", publishingStatus: "In production" } });
       const { body } = await call<{ redirectUrl: string }>("POST", "/api/connectors/youtube/connect", {});
       await call("GET", `/oauth/youtube/callback?code=c&state=${new URL(body.redirectUrl).searchParams.get("state")}`);
-      return (await call<AccountSummary[]>("GET", "/api/accounts")).body.filter((a) => a.connectorId === "youtube");
+      return (await call<ChannelSummary[]>("GET", "/api/channels")).body.filter((a) => a.connectorId === "youtube");
     },
     uploadVideo,
-    async postVideo(accounts, input = {}) {
+    async postVideo(channels, input = {}) {
       const mediaIds = input.mediaIds ?? [(await uploadVideo()).id];
       return call<PostDetail>("POST", "/api/posts", {
         text: input.text ?? "How we shape rye",
         mediaIds,
-        accountIds: accounts.map((a) => a.id),
+        channelIds: channels.map((a) => a.id),
         optionsByConnector: { youtube: { title: input.title ?? "Rye day" } },
         schedule: input.schedule ?? { kind: "now" },
       });

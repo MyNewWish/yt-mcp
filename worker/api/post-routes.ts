@@ -6,7 +6,7 @@ import { Hono } from "hono";
 import { describeScheduleDetail, findRetriedDeliveryIds } from "../activity/activity-detail";
 import { recordActivity } from "../activity/activity-log";
 import type { PostInput } from "../../shared/api";
-import { POST_STATUSES, type AccountId, type DeliveryId, type PostId, type PostStatus } from "../../shared/domain";
+import { POST_STATUSES, type ChannelId, type DeliveryId, type PostId, type PostStatus } from "../../shared/domain";
 import type { AppEnv } from "../http/app-env";
 import { createErrorResponse } from "../http/errors";
 import { readJsonObject } from "../http/field-values";
@@ -26,7 +26,7 @@ postRoutes.get("/", async (c) => {
       c.env,
       {
       status,
-      accountId: query.accountId as AccountId | undefined,
+      channelId: query.channelId as ChannelId | undefined,
       connectorId: query.connectorId,
       search: query.search?.trim() || undefined,
       cursor: query.cursor,
@@ -46,7 +46,7 @@ postRoutes.post("/", async (c) => {
     await recordActivity(c.env.DB, c.get("actor"), {
       action: "post_create",
       target: { kind: "post", id: detail.post.id },
-      detail: { ...describeScheduleDetail(input.schedule), accountIds: input.accountIds },
+      detail: { ...describeScheduleDetail(input.schedule), channelIds: input.channelIds },
     });
     return c.json(detail);
   } catch (error) {

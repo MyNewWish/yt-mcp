@@ -3,12 +3,12 @@
 
 /**
  * The Retry button (and the MCP retry tool): exactly one attempt per failed Delivery, with no automatic
- * retries and no notification after it. Refused while an attempt runs, while the Account needs
+ * retries and no notification after it. Refused while an attempt runs, while the Channel needs
  * reconnecting, and once the Post's media was deleted.
  */
 import type { PostDetail } from "../../shared/api";
 import type { DeliveryId, PostId } from "../../shared/domain";
-import { findAccount } from "../accounts/account-store";
+import { findChannel } from "../channels/channel-store";
 import type { Env } from "../env";
 import { PostRejectedError } from "../posts/create-post";
 import { addPostEvent, readPostDetail } from "../posts/post-store";
@@ -31,9 +31,9 @@ export async function retryDeliveries(env: Env, postId: PostId, deliveryIds: rea
     if (delivery.retryBlock === "media_deleted") {
       throw new PostRejectedError("media_deleted", "The files were deleted from yt-mcp after posting. Duplicate the post and attach them again.");
     }
-    const account = await findAccount(env.DB, delivery.accountId);
-    if (!account) throw new PostRejectedError("conflict", `The ${name} account was disconnected. Duplicate the post and choose another account.`);
-    if (account.status === "needs_reconnect") throw new PostRejectedError("needs_reconnect", `Reconnect ${name} · ${account.label} first, then try again.`);
+    const channel = await findChannel(env.DB, delivery.channelId);
+    if (!channel) throw new PostRejectedError("conflict", `The ${name} channel was disconnected. Duplicate the post and choose another channel.`);
+    if (channel.status === "needs_reconnect") throw new PostRejectedError("needs_reconnect", `Reconnect ${name} · ${channel.label} first, then try again.`);
   }
 
   const now = Date.now();
@@ -48,8 +48,8 @@ export async function retryDeliveries(env: Env, postId: PostId, deliveryIds: rea
         .bind(now, now, delivery.id),
     ),
     ...failed.map((delivery) => {
-      const account = detail.deliveries.find((d) => d.id === delivery.id)!;
-      return addPostEvent(db, { postId, deliveryId: delivery.id, type: "manual_retry", message: `Trying ${findConnector(account.connectorId)?.name ?? account.connectorId} again`, at: now });
+      const channel = detail.deliveries.find((d) => d.id === delivery.id)!;
+      return addPostEvent(db, { postId, deliveryId: delivery.id, type: "manual_retry", message: `Trying ${findConnector(channel.connectorId)?.name ?? channel.connectorId} again`, at: now });
     }),
     // Its Deliveries may start again.
     db.prepare("UPDATE posts SET status = 'publishing', updated_at = ? WHERE id = ?").bind(now, postId),

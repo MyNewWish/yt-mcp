@@ -6,9 +6,9 @@
  * yt-mcp. Signed in (the session cookie travels on this top-level navigation); answers with redirects.
  */
 import { Hono } from "hono";
-import { buildActor, recordAccountsConnected } from "../activity/activity-log";
-import { saveConnectedAccounts } from "../accounts/account-store";
-import { readConnectorApp } from "../accounts/connector-app-store";
+import { buildActor, recordChannelsConnected } from "../activity/activity-log";
+import { saveConnectedChannels } from "../channels/channel-store";
+import { readConnectorApp } from "../channels/connector-app-store";
 import type { AppEnv } from "../http/app-env";
 import { ConnectorError } from "../connector";
 import { findConnector } from "../connectors/registry";
@@ -53,10 +53,10 @@ connectCallbackRoutes.get("/:connectorId/callback", async (c) => {
       params: url.searchParams,
       fetch: (input, init) => fetch(input, init),
     });
-    if (connected.length === 0) return fail(`${connector.name} found no account to connect.`);
-    const accounts = await saveConnectedAccounts(c.env, connector, connected);
-    await recordAccountsConnected(c.env.DB, buildActor(c.req.raw), connector.id, accounts);
-    return c.redirect(`${setupPath}?connected=${encodeURIComponent(accounts.map((a) => a.label).join(", "))}`);
+    if (connected.length === 0) return fail(`${connector.name} found no channel to connect.`);
+    const channels = await saveConnectedChannels(c.env, connector, connected);
+    await recordChannelsConnected(c.env.DB, buildActor(c.req.raw), connector.id, channels);
+    return c.redirect(`${setupPath}?connected=${encodeURIComponent(channels.map((a) => a.label).join(", "))}`);
   } catch (error) {
     if (error instanceof ConnectorError) return fail(error.message);
     throw error;

@@ -6,11 +6,11 @@
  * outcome is saved in the Delivery's own storage (the journal) before it is written to D1, and a saved
  * outcome is recorded again instead of calling the network again.
  */
-import type { AccountId, BudgetCost, DeliveryError, DeliveryId, JsonObject, PostId, ConnectorId } from "../../shared/domain";
+import type { ChannelId, ConnectionId, BudgetCost, DeliveryError, DeliveryId, JsonObject, PostId, ConnectorId } from "../../shared/domain";
 import { toWallTime } from "../../shared/wall-time";
-import { findReconnectAt, markAccountNeedsReconnect, readAccountRecord, saveAccountTokens } from "../accounts/account-store";
-import { readAppCredentials } from "../accounts/connector-app-store";
-import { isRenewalDue, requestRenewal } from "../accounts/token-refresh";
+import { findReconnectAt, markConnectionNeedsReconnect, readChannelRecord, saveConnectionTokens } from "../channels/channel-store";
+import { readAppCredentials } from "../channels/connector-app-store";
+import { isRenewalDue, requestRenewal } from "../channels/token-refresh";
 import { describeLimitWindow, findEarliestFit, recordSpending, refreshNetworkAllowance, releasePost, reservePost } from "../budgets/budget-store";
 import { KeyMismatchError } from "../config/key-check";
 import type { Env } from "../env";
@@ -37,6 +37,8 @@ export interface StepOutcome {
   target: string;
   /** Saved data couldn't be decrypted: the key-mismatch Notification stands in for the Delivery's own. */
   isKeyMismatch?: boolean;
+  /** The Connection whose login the Step used: the one a refused login marks. */
+  connectionId?: ConnectionId;
 }
 
 /** When the Delivery's next Step runs, and whether it starts a new attempt (a retry) from Step 1. */
@@ -81,7 +83,7 @@ export async function runDeliveryStep(env: Env, deliveryId: DeliveryId, stepNumb
            WHERE id = ? AND status IN ('pending', 'postponed') AND (SELECT status FROM posts WHERE posts.id = deliveries.post_id) IN ('scheduled', 'publishing')`,
         ).bind(now, delivery.id),
         // The attempt's post counts against the Budget now; released if the attempt fails.
-        reservePost(env.DB, delivery.provider_id as ConnectorId, delivery.account_id as AccountId, delivery.id, now),
+        reservePost(env.DB, delivery.connector_id as ConnectorId, delivery.channel_id as ChannelId, delivery.id, now),
         // The first Delivery to start moves a scheduled Post to publishing; say so once.
         env.DB.prepare(
           `INSERT INTO post_events (post_id, delivery_id, type, message, created_at)
@@ -95,7 +97,7 @@ export async function runDeliveryStep(env: Env, deliveryId: DeliveryId, stepNumb
     }
     outcome = await attemptStep(env, delivery, stepNumber, journal.calls).catch((error: unknown): StepOutcome => {
       if (!(error instanceof KeyMismatchError)) throw error;
-      const target = findConnector(delivery.provider_id)?.name ?? delivery.provider_id;
+      const target = findConnector(delivery.connector_id)?.name ?? delivery.connector_id;
       return { result: createErrorResult(error.message), at: Date.now(), target, isKeyMismatch: true };
     });
     await journal.save(outcome);
@@ -107,21 +109,24 @@ export async function runDeliveryStep(env: Env, deliveryId: DeliveryId, stepNumb
 
 /** Calls the Connector for one Step. Failures to read our own data throw; the Connector's never do. */
 async function attemptStep(env: Env, delivery: DeliveryRow, stepNumber: number, calls: GuardedCallStore): Promise<StepOutcome> {
-  const connector = findConnector(delivery.provider_id);
+  const connector = findConnector(delivery.connector_id);
   const post = await findPostRow(env.DB, delivery.post_id as PostId);
-  let account = await readAccountRecord(env, delivery.account_id as AccountId);
-  const target = `${connector?.name ?? delivery.provider_id} · ${account?.label ?? "a disconnected account"}`;
+  let channel = await readChannelRecord(env, delivery.channel_id as ChannelId);
+  const target = `${connector?.name ?? delivery.connector_id} · ${channel?.label ?? "a disconnected channel"}`;
   const fail = (message: string): StepOutcome => ({ result: createErrorResult(message), at: Date.now(), target });
   if (!post) return fail("The post was deleted.");
-  if (!connector) return fail(`yt-mcp no longer supports ${delivery.provider_id}.`);
-  if (!account) return fail("This account was disconnected.");
-  // Renew a login that is about to expire first, through the Account's object so it happens once.
-  if (isRenewalDue(connector, account.tokens, Date.now())) {
-    const renewal = await requestRenewal(env, account.id);
-    if (renewal === "needs_reconnect") {
-      return { result: createErrorResult(`${connector.name} needs you to reconnect this account.`, { needsReconnect: true }), at: Date.now(), target };
-    }
-    if (renewal === "renewed") account = (await readAccountRecord(env, account.id)) ?? account;
+  if (!connector) return fail(`yt-mcp no longer supports ${delivery.connector_id}.`);
+  if (!channel) return fail("This channel was disconnected.");
+  // Renew a login that is about to expire first, through the Connection's object so it happens once. A
+  // refused renewal marks that Connection, and the Channel moves on to its next one.
+  while (channel.status === "active" && isRenewalDue(connector, channel.tokens, Date.now())) {
+    const renewal = await requestRenewal(env, channel.connectionId);
+    if (renewal !== "renewed" && renewal !== "needs_reconnect") break;
+    channel = (await readChannelRecord(env, channel.id)) ?? channel;
+    if (renewal === "renewed") break;
+  }
+  if (channel.status === "needs_reconnect") {
+    return { result: createErrorResult(`${connector.name} needs you to reconnect this channel.`, { needsReconnect: true }), at: Date.now(), target };
   }
 
   const mediaIds = JSON.parse(post.media_ids) as string[];
@@ -130,28 +135,28 @@ async function attemptStep(env: Env, delivery: DeliveryRow, stepNumber: number, 
   if (mediaRows.some((m) => m.deleted_at !== null)) return fail("The post's media was deleted, so it can't be posted again. Duplicate the post and attach the files again.");
   // Networks that fetch media themselves need a public address: the one recorded from dashboard visits.
   const media = await createMediaHandles(env, mediaRows, (await readSetting(env.DB, "instance_url")) ?? "");
-  const options = (JSON.parse(post.options_by_provider) as Record<string, JsonObject>)[connector.id] ?? {};
+  const options = (JSON.parse(post.options_by_connector) as Record<string, JsonObject>)[connector.id] ?? {};
   // Files options point at (YouTube's thumbnail), by option key.
   const optionMediaIds = listOptionMediaKeys(connector).flatMap((key) => (typeof options[key] === "string" ? [[key, options[key]] as const] : []));
   const optionMediaRows = await listMediaRows(env.DB, optionMediaIds.map(([, id]) => id));
   if (optionMediaRows.length !== optionMediaIds.length || optionMediaRows.some((m) => m.deleted_at !== null)) return fail("An image the post's options point at is missing from yt-mcp. Edit the post and choose it again.");
   const optionHandles = await createMediaHandles(env, optionMediaRows, (await readSetting(env.DB, "instance_url")) ?? "");
   const optionMedia = Object.fromEntries(optionMediaIds.map(([key, id]) => [key, optionHandles.find((h) => h.id === id)!]));
-  const text = (JSON.parse(post.text_by_provider) as Record<string, string>)[connector.id]?.trim() || post.text;
+  const text = (JSON.parse(post.text_by_connector) as Record<string, string>)[connector.id]?.trim() || post.text;
   let result = await runStep(
     connector,
     {
       app: await readAppCredentials(env, connector),
-      account,
+      channel,
       fetch: (input, init) => fetch(input, init),
       runOnce: createRunOnce(calls, connector.name),
       saveTokens: async (tokens) => {
-        account.tokens = tokens;
+        channel.tokens = tokens;
         try {
-          await saveAccountTokens(env, account.id, tokens, findReconnectAt(connector, tokens));
+          await saveConnectionTokens(env, channel.connectionId, tokens, findReconnectAt(connector, tokens));
         } catch (error) {
           // Publish with the new login anyway; the next Step renews again if it must.
-          console.error(`Couldn't save renewed tokens for account ${account.id}:`, error);
+          console.error(`Couldn't save renewed tokens for channel ${channel.id}:`, error);
         }
       },
       now: () => Date.now(),
@@ -161,15 +166,15 @@ async function attemptStep(env: Env, delivery: DeliveryRow, stepNumber: number, 
   if (result.kind === "wait" && stepNumber >= RETRY_POLICY.maxStepsPerAttempt) {
     result = createErrorResult(`${connector.name} kept processing for too long. Try again later.`);
   }
-  return { result, at: Date.now(), target };
+  return { result, at: Date.now(), target, connectionId: channel.connectionId };
 }
 
 /** Writes an outcome to D1. Safe to repeat with the same outcome. */
-async function recordOutcome(env: Env, delivery: DeliveryRow, { result, at, target, isKeyMismatch }: StepOutcome): Promise<NextStep | null> {
+async function recordOutcome(env: Env, delivery: DeliveryRow, { result, at, target, isKeyMismatch, connectionId }: StepOutcome): Promise<NextStep | null> {
   const db = env.DB;
   const postId = delivery.post_id as PostId;
   const deliveryId = delivery.id as DeliveryId;
-  const spending = recordSpending(db, delivery.provider_id as ConnectorId, delivery.account_id as AccountId, deliveryId, result.spent, at);
+  const spending = recordSpending(db, delivery.connector_id as ConnectorId, delivery.channel_id as ChannelId, deliveryId, result.spent, at);
   switch (result.kind) {
     case "done":
       await db.batch([
@@ -215,15 +220,27 @@ async function recordOutcome(env: Env, delivery: DeliveryRow, { result, at, targ
         ]);
         return { afterMs: delayMs, isNewAttempt: true };
       }
+      if (result.needsReconnect && connectionId && (await hasOtherWorkingConnection(db, delivery.channel_id as ChannelId, connectionId))) {
+        // That sign-in is dead but another reaches the Channel: mark it and go again at once with the next one.
+        await db.batch([
+          markConnectionNeedsReconnect(db, connectionId),
+          db.prepare("UPDATE deliveries SET status = 'pending', error = ?, run_at = ?, updated_at = ? WHERE id = ? AND status = 'running'").bind(JSON.stringify(error), at, at, deliveryId),
+          addPostEvent(db, { postId, deliveryId, type: "retry", message: `${target}: a sign-in was refused; retrying with another one`, at }),
+          releasePost(db, deliveryId),
+          ...spending,
+          ...refreshPostStatus(db, postId, at),
+        ]);
+        return { afterMs: 0, isNewAttempt: true };
+      }
       const failedMessage = retriesUsed > 0 ? `${target} failed after ${retriesUsed} automatic ${retriesUsed === 1 ? "retry" : "retries"}: ${result.message}` : `${target} failed: ${result.message}`;
       await db.batch([
+        ...(result.needsReconnect && connectionId ? [markConnectionNeedsReconnect(db, connectionId)] : []),
         db
           .prepare(
             `UPDATE deliveries SET status = 'failed', error = ?, retry_block = ?, state = '{}', updated_at = ?
              WHERE id = ? AND status = 'running'`,
           )
           .bind(JSON.stringify(error), result.needsReconnect ? "needs_reconnect" : null, at, deliveryId),
-        ...(result.needsReconnect ? [markAccountNeedsReconnect(db, delivery.account_id as AccountId)] : []),
         addPostEvent(db, { postId, deliveryId, type: "failed", message: failedMessage, at }),
         releasePost(db, deliveryId),
         ...spending,
@@ -234,10 +251,10 @@ async function recordOutcome(env: Env, delivery: DeliveryRow, { result, at, targ
               raiseNotification(db, {
                 kind: "delivery_failed",
                 message: failedMessage,
-                suggestion: result.needsReconnect ? "Reconnect the account, then press Try again on the post." : "Check the post, then press Try again.",
+                suggestion: result.needsReconnect ? "Reconnect the channel, then press Try again on the post." : "Check the post, then press Try again.",
                 postId,
                 deliveryId,
-                accountId: delivery.account_id as AccountId,
+                channelId: delivery.channel_id as ChannelId,
                 at,
               }),
             ]),
@@ -261,28 +278,28 @@ export async function abandonDelivery(env: Env, deliveryId: DeliveryId, message:
   const postId = row.post_id as PostId;
   await env.DB.batch([
     addPostEvent(env.DB, { postId, deliveryId, type: "failed", message, at: now }),
-    raiseNotification(env.DB, { kind: "delivery_failed", message, suggestion: "Press Try again on the post.", postId, deliveryId, accountId: null, at: now }),
+    raiseNotification(env.DB, { kind: "delivery_failed", message, suggestion: "Press Try again on the post.", postId, deliveryId, channelId: null, at: now }),
     ...refreshPostStatus(env.DB, postId, now),
   ]);
 }
 
 /**
- * Postpones a Delivery whose post doesn't fit its Account's Budget now, until the earliest time it
+ * Postpones a Delivery whose post doesn't fit its Channel's Budget now, until the earliest time it
  * does, saying why. Returns when to look again, or null when it fits.
  */
 async function postponeIfOverBudget(env: Env, delivery: DeliveryRow, now: number): Promise<NextStep | null> {
-  const connector = findConnector(delivery.provider_id);
+  const connector = findConnector(delivery.connector_id);
   if (!connector || (connector.rateLimits.length === 0 && !connector.readAllowance)) return null;
-  const accountId = delivery.account_id as AccountId;
+  const channelId = delivery.channel_id as ChannelId;
   if (connector.readAllowance) {
     // A changed key fails the Delivery when it runs, with that reason.
-    const account = await readAccountRecord(env, accountId).catch((error: unknown) => {
+    const channel = await readChannelRecord(env, channelId).catch((error: unknown) => {
       if (error instanceof KeyMismatchError) return null;
       throw error;
     });
-    if (account) await refreshNetworkAllowance(env.DB, connector, { app: await readAppCredentials(env, connector), account, fetch: (input, init) => fetch(input, init) }, now);
+    if (channel) await refreshNetworkAllowance(env.DB, connector, { app: await readAppCredentials(env, connector), channel, fetch: (input, init) => fetch(input, init) }, now);
   }
-  const fit = await findEarliestFit(env.DB, connector, accountId, await estimateCost(env, delivery), now);
+  const fit = await findEarliestFit(env.DB, connector, channelId, await estimateCost(env, delivery), now);
   if (fit.earliestAt <= now) return null;
 
   const timeZone = (await readSetting(env.DB, "timezone")) ?? "UTC";
@@ -307,12 +324,12 @@ async function postponeIfOverBudget(env: Env, delivery: DeliveryRow, now: number
 
 /** What the Delivery's post will use: the Connector's estimate (YouTube's quota units), or one post. */
 async function estimateCost(env: Env, delivery: DeliveryRow): Promise<BudgetCost> {
-  const connector = findConnector(delivery.provider_id);
+  const connector = findConnector(delivery.connector_id);
   const post = connector?.estimateCost ? await findPostRow(env.DB, delivery.post_id as PostId) : null;
   if (!connector?.estimateCost || !post) return { post: 1 };
   const media = (await listMediaRows(env.DB, JSON.parse(post.media_ids) as string[])).map(toMediaFacts);
-  const options = (JSON.parse(post.options_by_provider) as Record<string, JsonObject>)[connector.id] ?? {};
-  const text = (JSON.parse(post.text_by_provider) as Record<string, string>)[connector.id]?.trim() || post.text;
+  const options = (JSON.parse(post.options_by_connector) as Record<string, JsonObject>)[connector.id] ?? {};
+  const text = (JSON.parse(post.text_by_connector) as Record<string, string>)[connector.id]?.trim() || post.text;
   return connector.estimateCost({ text, media, options: connector.options.parse(options) });
 }
 
@@ -322,15 +339,24 @@ function describeWait(ms: number): string {
   return minutes < 120 ? `${Math.max(1, minutes)} min` : `${Math.round(minutes / 60)} h`;
 }
 
-/** Fails every unfinished Delivery to an Account and stops their alarms, e.g. when it is disconnected. */
-export async function stopAccountDeliveries(env: Env, accountId: AccountId, message: string): Promise<void> {
+/** Whether a Connection other than this one still reaches the Channel and works. */
+async function hasOtherWorkingConnection(db: D1Database, channelId: ChannelId, connectionId: ConnectionId): Promise<boolean> {
+  const row = await db
+    .prepare("SELECT 1 FROM connection_channels cc JOIN connections co ON co.id = cc.connection_id WHERE cc.channel_id = ? AND co.id != ? AND co.status = 'active' LIMIT 1")
+    .bind(channelId, connectionId)
+    .first();
+  return row !== null;
+}
+
+/** Fails every unfinished Delivery to a Channel and stops their alarms, e.g. when it is disconnected. */
+export async function stopChannelDeliveries(env: Env, channelId: ChannelId, message: string): Promise<void> {
   const now = Date.now();
   const error: DeliveryError = { message, isRetryable: false, needsReconnect: true, retryAfterMs: null };
   const { results } = await env.DB.prepare(
     `UPDATE deliveries SET status = 'failed', error = ?, retry_block = 'needs_reconnect', state = '{}', updated_at = ?
-     WHERE account_id = ? AND status IN ('pending', 'running', 'postponed') RETURNING id, post_id`,
+     WHERE channel_id = ? AND status IN ('pending', 'running', 'postponed') RETURNING id, post_id`,
   )
-    .bind(JSON.stringify(error), now, accountId)
+    .bind(JSON.stringify(error), now, channelId)
     .all<{ id: string; post_id: string }>();
   if (results.length === 0) return;
   const postIds = [...new Set(results.map((r) => r.post_id as PostId))];

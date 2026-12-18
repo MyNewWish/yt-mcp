@@ -3,7 +3,7 @@
 
 /**
  * A Connector's post options, generated from its options JSON Schema: text and number inputs, choices
- * and checkboxes. Per-Account hints (TikTok's creator info) narrow the choices, switch options off and
+ * and checkboxes. Per-Channel hints (TikTok's creator info) narrow the choices, switch options off and
  * add notices. Connectors with no options and no notices show nothing.
  */
 import { useState } from "react";
@@ -50,7 +50,7 @@ export function listMissingOptions(schema: JsonObject, values: JsonObject): stri
     .map(([key, option]) => option.title ?? key);
 }
 
-/** Hints of several Accounts of one Connector, combined: only what every Account allows. */
+/** Hints of several Channels of one Connector, combined: only what every Channel allows. */
 export function mergeHints(all: ComposerHints[]): ComposerHints | null {
   if (all.length === 0) return null;
   const choicesByOption: Record<string, string[]> = {};
@@ -124,7 +124,7 @@ function ImageOption({ label, mediaId, help, helpId, onChange }: { label: string
 /** The options card for one Connector; null when there's nothing to show. */
 export function ConnectorOptionsCard({
   connector,
-  accountLabels,
+  channelLabels,
   values,
   hints,
   errorField,
@@ -132,7 +132,7 @@ export function ConnectorOptionsCard({
   onChange,
 }: {
   connector: ConnectorSummary;
-  accountLabels: string[];
+  channelLabels: string[];
   values: JsonObject;
   hints: ComposerHints | null;
   errorField: string | null;
@@ -151,7 +151,7 @@ export function ConnectorOptionsCard({
     <Card>
       <h2 className="font-display m-0 text-lg font-bold">
         {connector.name}
-        {accountLabels.length ? ` · ${accountLabels.join(", ")}` : ""}
+        {channelLabels.length ? ` · ${channelLabels.join(", ")}` : ""}
       </h2>
       <div className="mt-3 flex flex-col gap-4">
         {options.map(([key, option]) => {
@@ -184,7 +184,7 @@ export function ConnectorOptionsCard({
                     onChange={(event) => set(key, event.target.checked)}
                   />
                   {label}
-                  {isDisabled ? <span className="text-muted text-[13px]">(off in this account's settings)</span> : null}
+                  {isDisabled ? <span className="text-muted text-[13px]">(off in this channel's settings)</span> : null}
                 </span>
                 {helpLine}
               </label>

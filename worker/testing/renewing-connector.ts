@@ -13,7 +13,7 @@ import type { FakeNetwork } from "./fake-network";
 
 const ORIGIN = "https://renewing.example";
 const HOUR_MS = 3_600_000;
-/** Accounts whose name starts with this have a revoked login: renewing it is refused. */
+/** Channels whose name starts with this have a revoked login: renewing it is refused. */
 export const REVOKED_NAME_PREFIX = "revoked";
 
 /** Connect with any `name`; `canRenew: "no"` gives a login without a refresh token. */
@@ -57,11 +57,11 @@ export const renewingConnector = defineConnector({
     isRenewedInBackground: true,
     canRefresh: (tokens: Tokens) => tokens.refreshToken !== null,
     async refreshTokens(ctx) {
-      const response = await ctx.fetch(`${ORIGIN}/token`, { method: "POST", body: ctx.account.tokens.refreshToken });
+      const response = await ctx.fetch(`${ORIGIN}/token`, { method: "POST", body: ctx.channel.tokens.refreshToken });
       if (response.status === 400) throw new ConnectorError("The login was revoked.", { needsReconnect: true });
       if (!response.ok) throw new ConnectorError("The network is down.", { isRetryable: true });
       const { accessToken } = (await response.json()) as { accessToken: string };
-      return { ...ctx.account.tokens, accessToken, expiresAt: Date.now() + HOUR_MS };
+      return { ...ctx.channel.tokens, accessToken, expiresAt: Date.now() + HOUR_MS };
     },
   },
   content: {
@@ -75,7 +75,7 @@ export const renewingConnector = defineConnector({
   rateLimits: [],
   options: z.object({}),
   async publish(ctx, input) {
-    const response = await ctx.fetch(`${ORIGIN}/posts`, { method: "POST", headers: { authorization: `Bearer ${ctx.account.tokens.accessToken}` }, body: input.text });
+    const response = await ctx.fetch(`${ORIGIN}/posts`, { method: "POST", headers: { authorization: `Bearer ${ctx.channel.tokens.accessToken}` }, body: input.text });
     if (response.status === 401) throw new ConnectorError("The login expired.", { needsReconnect: true });
     const { id } = (await response.json()) as { id: string };
     return { kind: "done", platformPostId: id, url: `${ORIGIN}/posts/${id}`, spent: {} };

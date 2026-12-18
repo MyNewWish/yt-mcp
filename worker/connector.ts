@@ -9,7 +9,7 @@
  * when to refresh logins, the never-post-twice journal, media cleanup and Notifications.
  */
 import { z } from "zod";
-import type { AccountRecord, BudgetAction, BudgetCost, ErrorTraits, JsonObject, JsonValue, Media, Millis, ConnectorId, Tokens } from "../shared/domain";
+import type { ChannelRecord, BudgetAction, BudgetCost, ErrorTraits, JsonObject, JsonValue, Media, Millis, ConnectorId, Tokens } from "../shared/domain";
 import type { ComposerHints, ContentLimits, Field, FieldValues, RateLimit, SetupGuide } from "../shared/connector-data";
 
 /** The saved Connector App values. */
@@ -20,10 +20,10 @@ export type AppCredentials = FieldValues;
 /** Network calls go through this, so tests can fake them and the scheduler can read rate-limit headers. */
 export type Fetch = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
 
-/** What every Connector method that acts for an Account receives. */
+/** What every Connector method that acts for a Channel receives. */
 export interface ConnectorContext {
   app: AppCredentials;
-  account: AccountRecord;
+  channel: ChannelRecord;
   fetch: Fetch;
 }
 
@@ -42,10 +42,10 @@ export interface StepContext extends ConnectorContext {
   runOnce: RunOnce;
 }
 
-// ---------- connecting Accounts ----------
+// ---------- connecting Channels ----------
 
-/** One account a connect flow found (one login can yield several Pages or channels). */
-export interface ConnectedAccount {
+/** One channel a connect flow found (one login can yield several Pages or channels). */
+export interface ConnectedChannel {
   platformUserId: string;
   username: string | null;
   displayName: string | null;
@@ -69,17 +69,17 @@ export interface OAuthConnect {
     /** Every query parameter of the callback, for networks that return extra values. */
     params: URLSearchParams;
     fetch: Fetch;
-  }): Promise<ConnectedAccount[]>;
+  }): Promise<ConnectedChannel[]>;
 }
 
 /** Connect by typing credentials (Bluesky handle and app password). */
 export interface CredentialsConnect {
   kind: "credentials";
   fields: Field[];
-  verifyCredentials(input: { values: FieldValues; fetch: Fetch }): Promise<ConnectedAccount[]>;
+  verifyCredentials(input: { values: FieldValues; fetch: Fetch }): Promise<ConnectedChannel[]>;
 }
 
-/** How a Connector connects Accounts. */
+/** How a Connector connects Channels. */
 export type ConnectMethod = OAuthConnect | CredentialsConnect;
 
 /** How a Connector renews a login. The scheduler decides when; the Connector only knows how. */
@@ -188,7 +188,7 @@ export interface Connector<Options extends z.ZodObject = z.ZodObject> {
   options: Options;
   /** Live allowance from the network, when it offers one. */
   readAllowance?(ctx: ConnectorContext): Promise<RemainingAllowance[]>;
-  /** Per-Account facts the composer must show before posting (TikTok creator info). */
+  /** Per-Channel facts the composer must show before posting (TikTok creator info). */
   loadComposerHints?(ctx: ConnectorContext): Promise<ComposerHints>;
   /** Budget a Post will use; omitted means one post. YouTube adds its quota units. */
   estimateCost?(post: PostDraft<z.output<Options>>): BudgetCost;

@@ -26,7 +26,7 @@ export function NotificationsPage() {
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div className="flex flex-col gap-1.5">
           <h1 className="font-display text-[28px] font-bold">Notifications</h1>
-          <span className="text-muted text-[15px]">Posts that failed for good and accounts that need reconnecting.</span>
+          <span className="text-muted text-[15px]">Posts that failed for good and channels that need reconnecting.</span>
         </div>
         {unreadCount > 0 ? (
           <button type="button" className={buttonClass()} onClick={() => void markRead("all")}>
@@ -56,9 +56,9 @@ export function NotificationsPage() {
                 <Link to={`/posts/${item.postId}`} className={buttonClass()} onClick={() => void (item.readAt === null && markRead([item.id]))}>
                   Open post
                 </Link>
-              ) : item.kind === "account_needs_reconnect" ? (
-                <Link to="/accounts" className={buttonClass()} onClick={() => void (item.readAt === null && markRead([item.id]))}>
-                  Open accounts
+              ) : item.kind === "channel_needs_reconnect" ? (
+                <Link to="/channels" className={buttonClass()} onClick={() => void (item.readAt === null && markRead([item.id]))}>
+                  Open channels
                 </Link>
               ) : null}
               {item.readAt === null ? (

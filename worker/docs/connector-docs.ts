@@ -47,7 +47,7 @@ export function renderConnectorDoc(connector: AnyConnector): string {
     "## Steps",
     ...steps,
     connector.appFields.length > 0 ? `## Connector App fields\n\n${renderFields(connector.appFields)}` : null,
-    connector.connect.kind === "credentials" ? `## Connecting an account\n\n${renderFields(connector.connect.fields)}` : null,
+    connector.connect.kind === "credentials" ? `## Connecting a channel\n\n${renderFields(connector.connect.fields)}` : null,
     `## Limits\n\n${describeLimits(connector.content, connector.rateLimits)
       .map((line) => `- ${line}`)
       .join("\n")}`,

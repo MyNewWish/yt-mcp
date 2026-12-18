@@ -21,7 +21,7 @@ import { buildMcpTools, MCP_TOOL_NAMES, type McpToolName } from "./tools";
 
 const SERVER_INFO = { name: "yt-mcp", title: "yt-mcp", version: "1.0.0" };
 const INSTRUCTIONS =
-  "yt-mcp posts to the user's social accounts. Call list_accounts for account ids, create_media_upload then PUT the file for media, and create_post to draft, schedule or publish. " +
+  "yt-mcp posts to the user's social channels. Call list_channels for channel ids, create_media_upload then PUT the file for media, and create_post to draft, schedule or publish. " +
   "When a result has needsBrowser, show the user its url: they must finish that step in the yt-mcp dashboard.";
 
 /** Why a tool call failed, as the agent was told. */

@@ -4,12 +4,13 @@
 // The example Connector driven through the Connector interface, with the network faked.
 import { createMemoryCallStore, createRunOnce } from "./scheduler/run-once";
 import { describe, expect, it } from "vitest";
-import type { AccountId, AccountRecord, JsonObject, MediaId } from "../shared";
+import type { ChannelId, ChannelRecord, ConnectionId, JsonObject, MediaId } from "../shared";
 import { ConnectorError, toOptionsJsonSchema, type MediaHandle, type StepContext, type StepResult } from "./connector";
 import { echoConnector } from "./testing/echo-connector";
 
-const account: AccountRecord = {
-  id: "acc_1" as AccountId,
+const channel: ChannelRecord = {
+  id: "ch_1" as ChannelId,
+  connectionId: "con_1" as ConnectionId,
   connectorId: "echo",
   platformUserId: "u1",
   label: "Main",
@@ -33,7 +34,7 @@ function fakeNetwork(routes: Record<string, () => Response>) {
     if (!route) throw new Error(`Unexpected call: ${key}`);
     return route();
   };
-  const ctx: StepContext = { app: { clientId: "c", clientSecret: "s" }, account, fetch, saveTokens: async () => {}, now: () => 0, runOnce: createRunOnce(createMemoryCallStore(), "Example") };
+  const ctx: StepContext = { app: { clientId: "c", clientSecret: "s" }, channel, fetch, saveTokens: async () => {}, now: () => 0, runOnce: createRunOnce(createMemoryCallStore(), "Example") };
   return { ctx, calls };
 }
 
@@ -94,7 +95,7 @@ describe("a Connector publishing through the interface", () => {
     expect(error).toMatchObject({ isRetryable: false, needsReconnect: true, retryAfterMs: null });
   });
 
-  it("reads the network's live allowance and the composer hints for an Account", async () => {
+  it("reads the network's live allowance and the composer hints for a Channel", async () => {
     const { ctx } = fakeNetwork({ "GET /me/limits": () => Response.json({ posts_left: 7, posts_max: 50, resets: 1_000 }) });
     expect(await echoConnector.readAllowance!(ctx)).toEqual([{ action: "post", limit: 50, remainingCount: 7, resetAt: 1_000 }]);
     expect(await echoConnector.loadComposerHints!(ctx)).toMatchObject({ notices: ["Posting as @ana"] });

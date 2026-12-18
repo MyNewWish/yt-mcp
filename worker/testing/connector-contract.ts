@@ -7,7 +7,7 @@
  */
 import { createMemoryCallStore, createRunOnce } from "../scheduler/run-once";
 import { describe, expect, it } from "vitest";
-import type { AccountRecord, JsonObject } from "../../shared/domain";
+import type { ChannelRecord, JsonObject } from "../../shared/domain";
 import type { FieldValues } from "../../shared/connector-data";
 import { toOptionsJsonSchema, type AnyConnector, type MediaHandle, type StepContext, type StepResult } from "../connector";
 import { runStep } from "../scheduler/run-step";
@@ -29,8 +29,8 @@ export interface ConnectorContractInput {
   connector: AnyConnector;
   /** Saved Connector App values; {} when no app is needed. */
   app: FieldValues;
-  /** A connected Account, as the database would hold it. */
-  account: AccountRecord;
+  /** A connected Channel, as the database would hold it. */
+  channel: ChannelRecord;
   /** Connecting: the form values (credentials) or the callback query (OAuth), and the network answers. */
   connect: { values?: FieldValues; callback?: Record<string, string>; routes: Routes };
   /** Renewing the login; required when the Connector has tokenRefresh. */
@@ -55,7 +55,7 @@ const MAX_TEST_STEPS = 50;
 function buildContext(fixture: ConnectorContractInput, network: FakeNetwork): StepContext {
   return {
     app: fixture.app,
-    account: structuredClone(fixture.account),
+    channel: structuredClone(fixture.channel),
     fetch: network.fetch,
     saveTokens: async () => {},
     runOnce: createRunOnce(createMemoryCallStore(), fixture.connector.name),
@@ -111,9 +111,9 @@ export function describeConnectorContract(fixture: ConnectorContractInput): void
       expect(toOptionsJsonSchema(connector)).toMatchObject({ type: "object" });
     });
 
-    it("connects at least one Account with a login", async () => {
+    it("connects at least one Channel with a login", async () => {
       const network = createFakeNetwork(fixture.connect.routes);
-      const accounts =
+      const channels =
         connector.connect.kind === "credentials"
           ? await connector.connect.verifyCredentials({ values: fixture.connect.values ?? {}, fetch: network.fetch })
           : await connector.connect.exchangeCode({
@@ -125,10 +125,10 @@ export function describeConnectorContract(fixture: ConnectorContractInput): void
               fetch: network.fetch,
             });
 
-      expect(accounts.length).toBeGreaterThan(0);
-      for (const account of accounts) {
-        expect(account.platformUserId).not.toBe("");
-        expect(account.tokens.accessToken).not.toBe("");
+      expect(channels.length).toBeGreaterThan(0);
+      for (const channel of channels) {
+        expect(channel.platformUserId).not.toBe("");
+        expect(channel.tokens.accessToken).not.toBe("");
       }
     });
 
@@ -136,7 +136,7 @@ export function describeConnectorContract(fixture: ConnectorContractInput): void
       it("renews a login", async () => {
         expect(fixture.refresh, "a Connector with tokenRefresh needs a refresh fixture").toBeDefined();
         const network = createFakeNetwork(fixture.refresh?.routes ?? {});
-        const tokens = await connector.tokenRefresh!.refreshTokens({ app: fixture.app, account: structuredClone(fixture.account), fetch: network.fetch });
+        const tokens = await connector.tokenRefresh!.refreshTokens({ app: fixture.app, channel: structuredClone(fixture.channel), fetch: network.fetch });
 
         expect(tokens.accessToken).not.toBe("");
       });

@@ -4,13 +4,13 @@
 /**
  * Checks and saves Posts: new ones, and edits to drafts and scheduled ones. The dashboard and MCP
  * both use it. A draft may be unfinished; anything that will publish is checked against every chosen
- * Account's Connector.
+ * Channel's Connector.
  */
 import type { ApiErrorCode, PostDetail, PostInput } from "../../shared/api";
 import { findMediaProblems } from "../../shared/check-media";
 import { countText } from "../../shared/count-text";
-import type { AccountId, DeliveryId, JsonObject, MediaId, PostId, ConnectorId, Schedule } from "../../shared/domain";
-import { findAccount } from "../accounts/account-store";
+import type { ChannelId, DeliveryId, JsonObject, MediaId, PostId, ConnectorId, Schedule } from "../../shared/domain";
+import { findChannel } from "../channels/channel-store";
 import type { Env } from "../env";
 import { createId } from "../ids";
 import { copyMedia, listMediaRows, toMediaFacts } from "../media/media-store";
@@ -26,8 +26,8 @@ export type PostSource = (typeof POST_SOURCES)[number];
 
 /** The most media files one Post may carry; no network takes more. */
 const MAX_MEDIA_COUNT = 20;
-/** The most Accounts one Post may go to. */
-const MAX_ACCOUNT_COUNT = 50;
+/** The most Channels one Post may go to. */
+const MAX_CHANNEL_COUNT = 50;
 /** No network takes more text than this; a guard against huge bodies. */
 const MAX_TEXT_LENGTH = 100_000;
 /** A scheduled time this far in the past still counts as "now" (clock skew, slow typing). */
@@ -54,7 +54,7 @@ interface CheckedPost {
   mediaIds: MediaId[];
   /** Files options point at (YouTube's thumbnail): attached to the Post, not posted as its media. */
   optionMediaIds: MediaId[];
-  targets: { accountId: AccountId; connector: AnyConnector }[];
+  targets: { channelId: ChannelId; connector: AnyConnector }[];
   schedule: Schedule;
 }
 
@@ -95,7 +95,7 @@ async function checkOptionMedia(env: Env, id: unknown, postId: PostId | null, fi
   return row.id as MediaId;
 }
 
-/** Checks a Post against every chosen Account's Connector. Throws PostRejectedError. */
+/** Checks a Post against every chosen Channel's Connector. Throws PostRejectedError. */
 async function checkPostInput(env: Env, input: PostInput, now: number, postId: PostId | null): Promise<CheckedPost> {
   if (!isPlainObject(input)) throw new PostRejectedError("validation", "Send the post as a JSON object.");
   const schedule = checkSchedule(input.schedule, now);
@@ -105,9 +105,9 @@ async function checkPostInput(env: Env, input: PostInput, now: number, postId: P
   const media = await checkMedia(env, input.mediaIds, postId);
   if (!text && media.length === 0 && !isDraft) throw new PostRejectedError("validation", "Write something or attach a file to post.", "text");
 
-  const accountIds = Array.isArray(input.accountIds) ? [...new Set(input.accountIds.filter((id): id is AccountId => typeof id === "string"))] : [];
-  if (accountIds.length === 0 && !isDraft) throw new PostRejectedError("validation", "Choose at least one account.", "accountIds");
-  if (accountIds.length > MAX_ACCOUNT_COUNT) throw new PostRejectedError("validation", `Choose at most ${MAX_ACCOUNT_COUNT} accounts.`, "accountIds");
+  const channelIds = Array.isArray(input.channelIds) ? [...new Set(input.channelIds.filter((id): id is ChannelId => typeof id === "string"))] : [];
+  if (channelIds.length === 0 && !isDraft) throw new PostRejectedError("validation", "Choose at least one channel.", "channelIds");
+  if (channelIds.length > MAX_CHANNEL_COUNT) throw new PostRejectedError("validation", `Choose at most ${MAX_CHANNEL_COUNT} channels.`, "channelIds");
 
   const textByConnector = isPlainObject(input.textByConnector) ? (input.textByConnector as Partial<Record<ConnectorId, string>>) : {};
   const rawOptions = isPlainObject(input.optionsByConnector) ? input.optionsByConnector : {};
@@ -122,14 +122,14 @@ async function checkPostInput(env: Env, input: PostInput, now: number, postId: P
     }
   };
 
-  for (const accountId of accountIds) {
-    const account = await findAccount(env.DB, accountId);
-    const connector = account ? findConnector(account.connectorId) : null;
-    if (!account || !connector) throw new PostRejectedError("validation", "One of the chosen accounts no longer exists. Reload and choose again.", "accountIds");
-    if (account.status === "needs_reconnect" && !isDraft) {
-      throw new PostRejectedError("needs_reconnect", `Reconnect ${connector.name} · ${account.label} before posting to it.`, "accountIds");
+  for (const channelId of channelIds) {
+    const channel = await findChannel(env.DB, channelId);
+    const connector = channel ? findConnector(channel.connectorId) : null;
+    if (!channel || !connector) throw new PostRejectedError("validation", "One of the chosen channels no longer exists. Reload and choose again.", "channelIds");
+    if (channel.status === "needs_reconnect" && !isDraft) {
+      throw new PostRejectedError("needs_reconnect", `Reconnect ${connector.name} · ${channel.label} before posting to it.`, "channelIds");
     }
-    targets.push({ accountId, connector });
+    targets.push({ channelId, connector });
     if (checkedConnectors.has(connector.id)) continue;
     checkedConnectors.add(connector.id);
 
@@ -189,13 +189,13 @@ function buildSaveStatements(env: Env, postId: PostId, checked: CheckedPost, now
   const deliveryIds = checked.targets.map(() => createId<DeliveryId>("del"));
   const attachedIds = [...checked.mediaIds, ...checked.optionMediaIds];
   const statements = [
-    ...checked.targets.map(({ accountId, connector }, position) =>
+    ...checked.targets.map(({ channelId, connector }, position) =>
       db
         .prepare(
-          `INSERT INTO deliveries (id, post_id, account_id, provider_id, position, status, attempt_count, auto_retry_count, run_at, state, updated_at)
+          `INSERT INTO deliveries (id, post_id, channel_id, connector_id, position, status, attempt_count, auto_retry_count, run_at, state, updated_at)
            VALUES (?, ?, ?, ?, ?, 'pending', 0, 0, ?, '{}', ?)`,
         )
-        .bind(deliveryIds[position], postId, accountId, connector.id, position, plan.runAt ?? 0, now),
+        .bind(deliveryIds[position], postId, channelId, connector.id, position, plan.runAt ?? 0, now),
     ),
     ...plan.events.map((event) => addPostEvent(db, { postId, deliveryId: null, type: event.type, message: event.message, at: now })),
     // Attach the chosen media; on an edit, let go of files no longer chosen (cleanup deletes them later).
@@ -227,7 +227,7 @@ export async function createPost(env: Env, input: PostInput, source: PostSource,
   await db.batch([
     db
       .prepare(
-        `INSERT INTO posts (id, text, text_by_provider, options_by_provider, media_ids, status, scheduled_at, created_at, updated_at)
+        `INSERT INTO posts (id, text, text_by_connector, options_by_connector, media_ids, status, scheduled_at, created_at, updated_at)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .bind(postId, checked.text, JSON.stringify(checked.textByConnector), JSON.stringify(checked.optionsByConnector), JSON.stringify(checked.mediaIds), plan.status, plan.scheduledAt, now, now),
@@ -256,7 +256,7 @@ export async function updatePost(env: Env, postId: PostId, patch: Partial<PostIn
     text: patch.text ?? post.text,
     textByConnector: patch.textByConnector ?? post.textByConnector,
     optionsByConnector: patch.optionsByConnector ?? post.optionsByConnector,
-    accountIds: patch.accountIds ?? current.deliveries.map((d) => d.accountId),
+    channelIds: patch.channelIds ?? current.deliveries.map((d) => d.channelId),
     mediaIds: patch.mediaIds ?? post.mediaIds,
     schedule: patch.schedule ?? (post.status === "scheduled" && post.scheduledAt !== null ? { kind: "at", at: Math.max(post.scheduledAt, now) } : { kind: "draft" }),
   };
@@ -278,7 +278,7 @@ export async function updatePost(env: Env, postId: PostId, patch: Partial<PostIn
     await db.batch([
       db.prepare("DELETE FROM deliveries WHERE post_id = ?").bind(postId),
       db
-        .prepare("UPDATE posts SET text = ?, text_by_provider = ?, options_by_provider = ?, media_ids = ?, status = ?, scheduled_at = ?, updated_at = ? WHERE id = ?")
+        .prepare("UPDATE posts SET text = ?, text_by_connector = ?, options_by_connector = ?, media_ids = ?, status = ?, scheduled_at = ?, updated_at = ? WHERE id = ?")
         .bind(checked.text, JSON.stringify(checked.textByConnector), JSON.stringify(checked.optionsByConnector), JSON.stringify(checked.mediaIds), plan.status, plan.scheduledAt, now, postId),
       ...statements,
     ]);
@@ -293,7 +293,7 @@ export async function updatePost(env: Env, postId: PostId, patch: Partial<PostIn
 }
 
 /**
- * A new draft with a Post's text, Accounts and options. Files are copied only when asked; once deleted
+ * A new draft with a Post's text, Channels and options. Files are copied only when asked; once deleted
  * they can't be (media_deleted), and the user posts again without them. Throws PostRejectedError.
  */
 /** Options with their file references removed. */
@@ -315,14 +315,14 @@ export async function duplicatePost(env: Env, postId: PostId, shouldCopyMedia: b
     throw new PostRejectedError("media_deleted", "The files were deleted from yt-mcp after posting. Duplicate without them and attach them again.", "mediaIds");
   }
   const copies = shouldCopyMedia ? await Promise.all((await listMediaRows(env.DB, post.mediaIds)).map((row) => copyMedia(env, row))) : [];
-  const existingAccountIds = [];
-  for (const accountId of new Set(deliveries.map((d) => d.accountId))) if (await findAccount(env.DB, accountId)) existingAccountIds.push(accountId);
+  const existingChannelIds = [];
+  for (const channelId of new Set(deliveries.map((d) => d.channelId))) if (await findChannel(env.DB, channelId)) existingChannelIds.push(channelId);
   const input: PostInput = {
     text: post.text,
     textByConnector: post.textByConnector,
     // Files options point at belong to the original; the copy chooses its own.
     optionsByConnector: withoutOptionMedia(post.optionsByConnector),
-    accountIds: existingAccountIds,
+    channelIds: existingChannelIds,
     mediaIds: copies.map((m) => m.id as MediaId),
     schedule: { kind: "draft" },
   };

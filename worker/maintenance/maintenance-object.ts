@@ -6,7 +6,7 @@
  * `wrangler dev` never fires cron triggers by itself, but it does fire alarms, also after a restart.
  */
 import { DurableObject } from "cloudflare:workers";
-import { keepLoginsAlive } from "../accounts/token-refresh";
+import { keepLoginsAlive } from "../channels/token-refresh";
 import { deleteOldActivity } from "../activity/activity-log";
 import { checkConfiguration, logConfigurationProblems } from "../config/configuration-checks";
 import { isKeyMismatch } from "../config/key-check";

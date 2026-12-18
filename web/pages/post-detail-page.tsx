@@ -86,18 +86,18 @@ function PostView({ detail, onChange }: { detail: PostDetail; onChange: () => vo
   const publishedCount = deliveries.filter((d) => d.status === "published").length;
   const headline =
     post.status === "publishing"
-      ? `Posting now · ${publishedCount} of ${deliveries.length} accounts so far`
+      ? `Posting now · ${publishedCount} of ${deliveries.length} channels so far`
       : post.status === "scheduled" && post.scheduledAt
-        ? `Scheduled for ${formatWhen(post.scheduledAt, timezone)} · ${deliveries.length} account${deliveries.length === 1 ? "" : "s"}`
+        ? `Scheduled for ${formatWhen(post.scheduledAt, timezone)} · ${deliveries.length} channel${deliveries.length === 1 ? "" : "s"}`
         : post.status === "draft"
           ? "Draft · not scheduled"
           : post.publishedAt
-        ? `Posted ${formatWhen(post.publishedAt, timezone).replace(/^Today,/, "today at").replace(/^Yesterday,/, "yesterday at")} · ${publishedCount} of ${deliveries.length} accounts`
+        ? `Posted ${formatWhen(post.publishedAt, timezone).replace(/^Today,/, "today at").replace(/^Yesterday,/, "yesterday at")} · ${publishedCount} of ${deliveries.length} channels`
         : `Created ${formatWhen(post.createdAt, timezone)}`;
 
   async function duplicate() {
     const isMediaGone = detail.media.some((m) => m.deletedAt !== null);
-    if (isMediaGone && !window.confirm("The files were deleted from yt-mcp after posting. Make a draft with the text and accounts only? You can attach the files again.")) return;
+    if (isMediaGone && !window.confirm("The files were deleted from yt-mcp after posting. Make a draft with the text and channels only? You can attach the files again.")) return;
     const copy = await callApi("POST /api/posts/:postId/duplicate", { params: { postId: post.id }, body: { shouldCopyMedia: !isMediaGone } });
     await navigate(`/posts/${copy.post.id}/edit`);
   }
@@ -167,7 +167,7 @@ function PostView({ detail, onChange }: { detail: PostDetail; onChange: () => vo
                   {describeMediaCount(detail.media)} ·{" "}
                   {post.mediaDeletedAt || detail.media.every((m) => m.deletedAt)
                     ? "deleted from yt-mcp after posting; the posts above link to the copies"
-                    : "kept until every account has the post, then deleted"}
+                    : "kept until every channel has the post, then deleted"}
                 </span>
               </div>
             ) : null}
@@ -194,7 +194,7 @@ function DeliveryLine({ delivery, isRetrying, onRetry }: { delivery: Delivery; i
   const { bootstrap } = useBootstrap();
   const { timezone } = bootstrap.settings;
   const connector = bootstrap.connectors.find((p) => p.id === delivery.connectorId);
-  const account = bootstrap.accounts.find((a) => a.id === delivery.accountId);
+  const channel = bootstrap.channels.find((a) => a.id === delivery.channelId);
   const name = connector?.name ?? delivery.connectorId;
   const isMediaGone = delivery.status === "failed" && delivery.retryBlock === "media_deleted";
   const line = isMediaGone
@@ -218,7 +218,7 @@ function DeliveryLine({ delivery, isRetrying, onRetry }: { delivery: Delivery; i
     <div className="border-line flex flex-wrap items-center gap-x-4 gap-y-2 border-t py-3.5 first:border-t-0 first:pt-0">
       <span className="flex flex-[1_1_220px] flex-col gap-0.5">
         <b>
-          {name} · {account?.label ?? "Disconnected account"}
+          {name} · {channel?.label ?? "Disconnected channel"}
         </b>
         <span className="text-muted text-[13px]">{line}</span>
       </span>
@@ -232,7 +232,7 @@ function DeliveryLine({ delivery, isRetrying, onRetry }: { delivery: Delivery; i
         <div className="flex basis-full flex-wrap items-center gap-3">
           <span className="text-muted flex-[1_1_300px] text-sm">
             {isMediaGone ? (
-              "The files were deleted from yt-mcp after the other accounts posted it. Duplicate the post and add the files again."
+              "The files were deleted from yt-mcp after the other channels posted it. Duplicate the post and add the files again."
             ) : (
               <>
                 {name} said: <i>“{delivery.error.message}”</i>

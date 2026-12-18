@@ -4,14 +4,14 @@
 // YouTube through the Worker (seam 1): channels from one sign-in, the required title, the custom
 // thumbnail as an attached file, the Testing login deadline, and posting.
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import type { AccountSummary, ApiError, PostDetail, ConnectorSummary } from "../../shared/api";
+import type { ChannelSummary, ApiError, PostDetail, ConnectorSummary } from "../../shared/api";
 import type { Media, Notification } from "../../shared/domain";
 import { createFakeYouTube } from "../testing/fake-youtube";
 import { createPostingHarness, type PostingHarness } from "../testing/posting-harness";
 import { runUpkeep } from "../testing/run-upkeep";
 
 let world: PostingHarness;
-let channels: AccountSummary[];
+let channels: ChannelSummary[];
 let video: Media;
 let thumbnail: Media;
 const fakeYouTube = createFakeYouTube();
@@ -28,7 +28,7 @@ beforeEach(async () => {
   await world.call("PUT", "/api/connectors/youtube/app", { values: { clientId: "123-abc.apps.googleusercontent.com", clientSecret: "GOCSPX-secret" } });
   const { body } = await world.call<{ redirectUrl: string }>("POST", "/api/connectors/youtube/connect", {});
   await world.call("GET", `/oauth/youtube/callback?code=c&state=${new URL(body.redirectUrl).searchParams.get("state")}`);
-  channels = (await world.call<AccountSummary[]>("GET", "/api/accounts")).body;
+  channels = (await world.call<ChannelSummary[]>("GET", "/api/channels")).body;
   video = await upload("video/mp4", "rye.mp4", 4096);
   thumbnail = await upload("image/jpeg", "cover.jpg", 2048);
 });
@@ -47,7 +47,7 @@ it("connects every channel, asks Google for offline access, and warns the Testin
   expect(channels.map((c) => c.reconnectInDays)).toEqual([7, 7]);
 });
 
-it("warns a day before a Testing login dies, not as soon as it's made", async () => {
+it("warns once per sign-in a day before a Testing login dies, not as soon as it's made", async () => {
   vi.useFakeTimers({ toFake: ["Date"] });
   const listWarnings = async () => {
     await runUpkeep(world.env);
@@ -60,12 +60,13 @@ it("warns a day before a Testing login dies, not as soon as it's made", async ()
   vi.useRealTimers();
 
   expect(early).toEqual([]);
-  expect(late).toHaveLength(2);
-  expect(late[0]?.message).toContain("1 day");
+  // One sign-in, one login: one warning naming both its channels.
+  expect(late).toHaveLength(1);
+  expect(late[0]?.message).toMatch(/(ryeandco, crumbshots|crumbshots, ryeandco) stops working in 1 day/);
 });
 
 it("needs a title before posting", async () => {
-  const refused = await world.call<ApiError>("POST", "/api/posts", { text: "Rye", mediaIds: [video.id], accountIds: [channels[0]!.id], schedule: { kind: "now" } });
+  const refused = await world.call<ApiError>("POST", "/api/posts", { text: "Rye", mediaIds: [video.id], channelIds: [channels[0]!.id], schedule: { kind: "now" } });
   const connectors = (await world.call<ConnectorSummary[]>("GET", "/api/connectors")).body;
 
   expect(refused.body.error).toMatchObject({ field: "optionsByConnector.youtube.title", message: "YouTube: Give the YouTube video a title." });
@@ -76,7 +77,7 @@ it("refuses a thumbnail that isn't an image", async () => {
   const refused = await world.call<ApiError>("POST", "/api/posts", {
     text: "Rye",
     mediaIds: [video.id],
-    accountIds: [channels[0]!.id],
+    channelIds: [channels[0]!.id],
     optionsByConnector: { youtube: { title: "Rye day", thumbnailMediaId: video.id } },
     schedule: { kind: "now" },
   });
@@ -89,7 +90,7 @@ it("uploads to each chosen channel with the custom thumbnail, then deletes the f
   const { body } = await world.call<PostDetail>("POST", "/api/posts", {
     text: "How we shape rye",
     mediaIds: [video.id],
-    accountIds: channels.map((c) => c.id),
+    channelIds: channels.map((c) => c.id),
     optionsByConnector: { youtube: { title: "Rye day", privacy: "unlisted", thumbnailMediaId: thumbnail.id } },
     schedule: { kind: "now" },
   });
@@ -108,7 +109,7 @@ it("doesn't copy the thumbnail choice into a duplicate", async () => {
   const { body } = await world.call<PostDetail>("POST", "/api/posts", {
     text: "Rye",
     mediaIds: [video.id],
-    accountIds: [channels[0]!.id],
+    channelIds: [channels[0]!.id],
     optionsByConnector: { youtube: { title: "Rye day", thumbnailMediaId: thumbnail.id } },
     schedule: { kind: "draft" },
   });

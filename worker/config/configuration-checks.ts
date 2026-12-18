@@ -10,13 +10,13 @@ import {
   type ConfigurationProblem,
   type ConfigurationProblemCode,
 } from "../../shared/api";
-import { findEncryptedSample } from "../accounts/encrypted-sample";
+import { findEncryptedSample } from "../channels/encrypted-sample";
 import type { Env } from "../env";
 import { checkKeyMatch } from "./key-check";
 import { createErrorResponse } from "../http/errors";
 
 /** Bindings the Worker can't run without, as named in wrangler.jsonc. */
-const REQUIRED_BINDINGS = ["DB", "MEDIA", "DELIVERY", "ACCOUNT", "MAINTENANCE", "ASSETS"] as const;
+const REQUIRED_BINDINGS = ["DB", "MEDIA", "DELIVERY", "CONNECTION", "MAINTENANCE", "ASSETS"] as const;
 
 /** Where secrets are set, as the start of a fix. */
 const SECRETS_PAGE = "Open `.dev.vars` (or the container's environment)";
@@ -53,7 +53,7 @@ const checkEncryptionKey: ConfigurationCheck = async (env) => {
       "encryption_key_weak",
       "ENCRYPTION_KEY",
       `${message} It protects every saved login and Connector App secret.`,
-      `${makeKey} and replace ENCRYPTION_KEY when you're ready. Changing it means reconnecting each Account and saving each Connector App again.`,
+      `${makeKey} and replace ENCRYPTION_KEY when you're ready. Changing it means reconnecting each Channel and saving each Connector App again.`,
     ),
   ];
 };

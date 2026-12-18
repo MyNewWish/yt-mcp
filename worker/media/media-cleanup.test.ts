@@ -3,7 +3,7 @@
 
 // When media is deleted, what stays behind, and posting again without it (spec "Media lifecycle", seam 1).
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { AccountSummary, ApiError, PostDetail } from "../../shared/api";
+import type { ChannelSummary, ApiError, PostDetail } from "../../shared/api";
 import type { Media } from "../../shared/domain";
 import { YOUTUBE_START_UPLOAD } from "../testing/fake-youtube";
 import { createPostingHarness, type PostingHarness } from "../testing/posting-harness";
@@ -13,13 +13,13 @@ const HOUR_MS = 3_600_000;
 const DAY_MS = 24 * HOUR_MS;
 
 let world: PostingHarness;
-let ana: AccountSummary;
-let bo: AccountSummary;
+let ana: ChannelSummary;
+let bo: ChannelSummary;
 
 beforeEach(async () => {
   vi.useFakeTimers({ toFake: ["Date"] });
   world = await createPostingHarness();
-  [ana, bo] = (await world.connectYouTube()) as [AccountSummary, AccountSummary];
+  [ana, bo] = (await world.connectYouTube()) as [ChannelSummary, ChannelSummary];
 });
 afterEach(() => {
   vi.useRealTimers();
@@ -32,10 +32,10 @@ async function uploadVideo(): Promise<Media> {
   return body;
 }
 
-async function post(accounts: AccountSummary[], media: Media[], schedule: object = { kind: "now" }): Promise<PostDetail> {
+async function post(channels: ChannelSummary[], media: Media[], schedule: object = { kind: "now" }): Promise<PostDetail> {
   const { body } = await world.call<PostDetail>("POST", "/api/posts", {
     text: "Rye is back",
-    accountIds: accounts.map((a) => a.id),
+    channelIds: channels.map((a) => a.id),
     mediaIds: media.map((m) => m.id),
     optionsByConnector: { youtube: { title: "Rye day" } },
     schedule,
@@ -61,7 +61,7 @@ function storedKeys(): string[] {
   return [...world.env.MEDIA.objects.keys()];
 }
 
-describe("after every account has the post", () => {
+describe("after every channel has the post", () => {
   it("deletes the file but keeps the thumbnail and the networks' links", async () => {
     const video = await uploadVideo();
 
@@ -76,7 +76,7 @@ describe("after every account has the post", () => {
   });
 });
 
-describe("when some account failed", () => {
+describe("when some channel failed", () => {
   it("keeps the file for a retry, then deletes it after 30 days and says retrying is no longer possible", async () => {
     refuseSecondUpload();
     const video = await uploadVideo();
@@ -144,7 +144,7 @@ describe("duplicating a post", () => {
     expect(withMedia.status).toBe(409);
     expect(withMedia.body.error.code).toBe("media_deleted");
     expect(textOnly.body.post).toMatchObject({ status: "draft", text: "Rye is back", mediaIds: [] });
-    expect(textOnly.body.deliveries.map((d) => d.accountId)).toEqual([ana.id]);
+    expect(textOnly.body.deliveries.map((d) => d.channelId)).toEqual([ana.id]);
   });
 
   it("copies files that still exist, so each post owns its own", async () => {

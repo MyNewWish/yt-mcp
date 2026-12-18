@@ -31,7 +31,7 @@ export function describeLimits(content: ContentLimits, rateLimits: RateLimit[]):
     ...(content.videos.maxCount > 0 ? [`One video${content.videos.maxDurationMs ? `, up to ${Math.round(content.videos.maxDurationMs / 60_000)} minutes` : ""}.`] : []),
     ...rateLimits.map(
       (limit) =>
-        `${limit.limit.toLocaleString("en-US")} ${ACTION_UNITS[limit.action]} ${describeWindow(limit.windowMs)}${limit.scope === "account" ? " per account" : " for your app"}.`,
+        `${limit.limit.toLocaleString("en-US")} ${ACTION_UNITS[limit.action]} ${describeWindow(limit.windowMs)}${limit.scope === "channel" ? " per channel" : " for your app"}.`,
     ),
     "yt-mcp waits rather than go over, and tells you why.",
   ];

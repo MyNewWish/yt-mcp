@@ -3,7 +3,7 @@
 
 /**
  * The setup wizard (design: ConnectorSetup), built from the Connector's guide data: its guide steps, then
- * "Add your Connector App" when it needs one, then "Connect an account".
+ * "Add your Connector App" when it needs one, then "Connect a channel".
  */
 import { useState, type FormEvent, type ReactNode } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router";
@@ -55,11 +55,11 @@ function Wizard({ detail, onChange }: { detail: ConnectorDetail; onChange: () =>
   const steps: WizardStep[] = [
     ...detail.guide.steps.map((step) => ({ title: step.title, render: () => <GuideStepBody step={step} detail={detail} /> })),
     ...(hasApp ? [{ title: "Add your Connector App", render: () => <ConnectorAppForm detail={detail} onSaved={onChange} /> }] : []),
-    { title: "Connect an account", render: () => <ConnectStep detail={detail} /> },
+    { title: "Connect a channel", render: () => <ConnectStep detail={detail} /> },
   ];
   // Back from the network's sign-in, or already set up: the last step.
   const [searchParams] = useSearchParams();
-  const isReady = (detail.isAppConfigured && detail.accountCount > 0) || searchParams.has("connected") || searchParams.has("error");
+  const isReady = (detail.isAppConfigured && detail.channelCount > 0) || searchParams.has("connected") || searchParams.has("error");
   const [index, setIndex] = useState(isReady ? steps.length - 1 : 0);
   const current = steps[index]!;
   const isLast = index === steps.length - 1;
@@ -174,7 +174,7 @@ function ConnectorAppForm({ detail, onSaved }: { detail: ConnectorDetail; onSave
           {error.message}
         </Notice>
       ) : null}
-      {isSaved ? <Notice tone="ok" role="status">Saved. Go on to connect an account.</Notice> : null}
+      {isSaved ? <Notice tone="ok" role="status">Saved. Go on to connect a channel.</Notice> : null}
       <button type="submit" className={`${buttonClass("primary")} self-start`}>
         Save Connector App
       </button>
@@ -203,7 +203,7 @@ function ConnectStep({ detail }: { detail: ConnectorDetail }) {
         window.location.assign(result.redirectUrl);
         return;
       }
-      setConnectedLabels(result.accounts.map((a) => a.label));
+      setConnectedLabels(result.channels.map((a) => a.label));
       setValues({});
       reloadBootstrap();
     } catch (caught) {
@@ -213,14 +213,14 @@ function ConnectStep({ detail }: { detail: ConnectorDetail }) {
     }
   }
 
-  const repeatLine = `Repeat for every ${detail.name} account you post to; each becomes its own account here.`;
+  const repeatLine = `Repeat for every ${detail.name} channel you post to; each becomes its own channel here.`;
   if (!detail.isAppConfigured) {
-    return <Notice tone="warn">Save your Connector App first, then come back to connect an account.</Notice>;
+    return <Notice tone="warn">Save your Connector App first, then come back to connect a channel.</Notice>;
   }
   return (
     <form className="flex flex-col gap-4" onSubmit={(event) => void connect(event)}>
       <p className="m-0 text-[15px] leading-relaxed">
-        {detail.connectKind === "oauth" ? `Sign in with ${detail.name} and pick the account. ` : ""}
+        {detail.connectKind === "oauth" ? `Sign in with ${detail.name} and pick the channel. ` : ""}
         {repeatLine}
       </p>
       {detail.credentialFields.map((field) => (
@@ -240,14 +240,14 @@ function ConnectStep({ detail }: { detail: ConnectorDetail }) {
       {connectedLabels.length > 0 ? (
         <Notice tone="ok" role="status">
           Connected {connectedLabels.join(", ")}. Connect another, or{" "}
-          <a href="/accounts" onClick={(event) => (event.preventDefault(), void navigate("/accounts"))}>
+          <a href="/channels" onClick={(event) => (event.preventDefault(), void navigate("/channels"))}>
             give it a label
           </a>
           .
         </Notice>
       ) : null}
       <button type="submit" disabled={isBusy} className={`${buttonClass("primary")} min-h-12 self-start px-5`}>
-        {isBusy ? "Connecting…" : `Connect a ${detail.name} account`}
+        {isBusy ? "Connecting…" : `Connect a ${detail.name} channel`}
       </button>
     </form>
   );

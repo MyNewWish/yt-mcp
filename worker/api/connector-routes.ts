@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 MyNewWish LLC <https://mynewwish.com>
 
-/** /api/connectors: the Connectors grid, the setup wizard and connecting Accounts. */
+/** /api/connectors: the Connectors grid, the setup wizard and connecting Channels. */
 import { Hono } from "hono";
-import { recordAccountsConnected, recordActivity } from "../activity/activity-log";
+import { recordChannelsConnected, recordActivity } from "../activity/activity-log";
 import type { ConnectorDetail, ConnectorSummary } from "../../shared/api";
 import type { FieldValues } from "../../shared/connector-data";
-import { countAccountsByConnector, saveConnectedAccounts, toAccountSummary } from "../accounts/account-store";
-import { deleteConnectorApp, listSavedAppConnectorIds, mergeAppValues, readConnectorApp, toAppView, writeConnectorApp } from "../accounts/connector-app-store";
+import { countChannelsByConnector, saveConnectedChannels, toChannelSummary } from "../channels/channel-store";
+import { deleteConnectorApp, listSavedAppConnectorIds, mergeAppValues, readConnectorApp, toAppView, writeConnectorApp } from "../channels/connector-app-store";
 import { createPkceChallenge, createRandomToken } from "../crypto";
 import type { Env } from "../env";
 import type { AppEnv } from "../http/app-env";
@@ -20,14 +20,14 @@ import { findConnector, CONNECTORS } from "../connectors/registry";
 const CONNECT_STATE_LIFETIME_MS = 15 * 60_000;
 
 /** A Connector in the grid. */
-function toConnectorSummary(connector: AnyConnector, accountCount: number, isAppSaved: boolean): ConnectorSummary {
+function toConnectorSummary(connector: AnyConnector, channelCount: number, isAppSaved: boolean): ConnectorSummary {
   return {
     id: connector.id,
     name: connector.name,
     icon: connector.icon,
     summary: connector.guide.summary,
     isAppConfigured: connector.appFields.length === 0 || isAppSaved,
-    accountCount,
+    channelCount,
     content: connector.content,
     optionsSchema: toOptionsJsonSchema(connector),
     hasComposerHints: connector.loadComposerHints !== undefined,
@@ -35,9 +35,9 @@ function toConnectorSummary(connector: AnyConnector, accountCount: number, isApp
   };
 }
 
-/** Every Connector with its Account count. */
+/** Every Connector with its Channel count. */
 export async function listConnectorSummaries(env: Env): Promise<ConnectorSummary[]> {
-  const [counts, savedApps] = await Promise.all([countAccountsByConnector(env.DB), listSavedAppConnectorIds(env.DB)]);
+  const [counts, savedApps] = await Promise.all([countChannelsByConnector(env.DB), listSavedAppConnectorIds(env.DB)]);
   return CONNECTORS.map((connector) => toConnectorSummary(connector, counts.get(connector.id) ?? 0, savedApps.has(connector.id)));
 }
 
@@ -48,10 +48,10 @@ export function buildCallbackUrl(origin: string, connector: AnyConnector): strin
 
 /** Everything the setup wizard shows. */
 async function readConnectorDetail(env: Env, connector: AnyConnector, origin: string): Promise<ConnectorDetail> {
-  const accountCount = (await countAccountsByConnector(env.DB)).get(connector.id) ?? 0;
+  const channelCount = (await countChannelsByConnector(env.DB)).get(connector.id) ?? 0;
   const saved = connector.appFields.length > 0 ? await readConnectorApp(env, connector.id) : null;
   return {
-    ...toConnectorSummary(connector, accountCount, saved !== null),
+    ...toConnectorSummary(connector, channelCount, saved !== null),
     guide: connector.guide,
     appFields: connector.appFields,
     ...toAppView(connector.appFields, saved),
@@ -123,8 +123,8 @@ connectorRoutes.post("/:connectorId/connect", async (c) => {
     if (!(error instanceof ConnectorError)) throw error;
     return createConnectorErrorResponse(error);
   }
-  const accounts = await saveConnectedAccounts(c.env, connector, connected);
-  await recordAccountsConnected(c.env.DB, c.get("actor"), connector.id, accounts);
+  const channels = await saveConnectedChannels(c.env, connector, connected);
+  await recordChannelsConnected(c.env.DB, c.get("actor"), connector.id, channels);
   const now = Date.now();
-  return c.json({ accounts: await Promise.all(accounts.map((a) => toAccountSummary(c.env.DB, a, now))) });
+  return c.json({ channels: await Promise.all(channels.map((a) => toChannelSummary(c.env.DB, a, now))) });
 });

@@ -7,7 +7,7 @@
  * matches again. The HMAC reveals nothing about the key.
  */
 import type { ConfigurationProblem } from "../../shared/api";
-import { findEncryptedSample } from "../accounts/encrypted-sample";
+import { findEncryptedSample } from "../channels/encrypted-sample";
 import { decryptJson, signText } from "../crypto";
 import type { Env } from "../env";
 import { raiseNotification } from "../notifications/notification-store";
@@ -21,7 +21,7 @@ const NOTIFIED_SETTING = "encryption_key_mismatch_notified";
 const KEY_MISMATCH_MESSAGE = "ENCRYPTION_KEY doesn't match the key your saved logins and Connector App secrets were encrypted with, so yt-mcp can't read them.";
 const KEY_MISMATCH_FIX =
   "If it was changed by mistake, put the previous ENCRYPTION_KEY back in `.dev.vars` (or the container's environment) and everything works again. " +
-  "To start over with the new key instead, stop yt-mcp, delete its local state (`.wrangler/state`, or the Docker volume), start it again, then save each Connector App and connect each Account again.";
+  "To start over with the new key instead, stop yt-mcp, delete its local state (`.wrangler/state`, or the Docker volume), start it again, then save each Connector App and connect each Channel again.";
 
 /** Saved data can't be decrypted with the current ENCRYPTION_KEY. */
 export class KeyMismatchError extends Error {
@@ -56,7 +56,7 @@ async function notifyKeyMismatch(env: Env): Promise<void> {
     suggestion: KEY_MISMATCH_FIX,
     postId: null,
     deliveryId: null,
-    accountId: null,
+    channelId: null,
     at: now,
   }).run();
 }

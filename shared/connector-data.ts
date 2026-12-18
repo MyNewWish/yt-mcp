@@ -86,8 +86,8 @@ export interface ContentLimits {
 
 /** A limit the network documents. The scheduler postpones a Delivery rather than exceed it. */
 export interface RateLimit {
-  /** "account": each Account has its own allowance. "app": shared by every Account of the Connector App. */
-  scope: "account" | "app";
+  /** "channel": each Channel has its own allowance. "app": shared by every Channel of the Connector App. */
+  scope: "channel" | "app";
   action: BudgetAction;
   /** In units of `action`: posts, uploads or quota units. */
   limit: number;
@@ -100,13 +100,13 @@ export interface RateLimit {
 
 // ---------- composing ----------
 
-/** Per-Account facts the composer must show before posting (TikTok's creator info). */
+/** Per-Channel facts the composer must show before posting (TikTok's creator info). */
 export interface ComposerHints {
   /** Shown above the Connector's options, e.g. "Posting as @name". */
   notices: string[];
-  /** Allowed values for an option, narrowing its schema for this Account (TikTok privacy levels). */
+  /** Allowed values for an option, narrowing its schema for this Channel (TikTok privacy levels). */
   choicesByOption: Record<string, string[]>;
-  /** Options the Account has switched off; the composer shows them disabled. */
+  /** Options the Channel has switched off; the composer shows them disabled. */
   disabledOptions: string[];
   maxVideoDurationMs: Millis | null;
 }

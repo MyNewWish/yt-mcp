@@ -3,7 +3,7 @@
 
 // Uploading media, serving it by signed link, thumbnails, and posting a video to YouTube (spec, seam 1).
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { AccountSummary, ApiError, Page, PostDetail, PostSummary, Settings } from "../../shared/api";
+import type { ChannelSummary, ApiError, Page, PostDetail, PostSummary, Settings } from "../../shared/api";
 import type { Media } from "../../shared/domain";
 import worker from "../index";
 import { createFakeContext } from "../testing/fake-env";
@@ -13,7 +13,7 @@ import { ORIGIN } from "../testing/api-client";
 const YOUTUBE_OPTIONS = { youtube: { title: "Rye day" } };
 
 let world: PostingHarness;
-let ana: AccountSummary;
+let ana: ChannelSummary;
 
 beforeEach(async () => {
   world = await createPostingHarness();
@@ -139,7 +139,7 @@ describe("thumbnails", () => {
   it("refuses an oversized thumbnail from its declared length, and one for a file already deleted", async () => {
     const media = await uploadMedia("video/mp4");
     const tooLarge = await world.call<ApiError>("PUT", `/api/media/${media.id}/thumbnail`, createBytes(10), { "content-type": "image/webp", "content-length": String(50 * 1024 * 1024) });
-    const { body: post } = await world.call<PostDetail>("POST", "/api/posts", { text: "hi", accountIds: [ana.id], mediaIds: [media.id], optionsByConnector: YOUTUBE_OPTIONS, schedule: { kind: "now" } });
+    const { body: post } = await world.call<PostDetail>("POST", "/api/posts", { text: "hi", channelIds: [ana.id], mediaIds: [media.id], optionsByConnector: YOUTUBE_OPTIONS, schedule: { kind: "now" } });
     await world.env.DELIVERY.runAlarms();
 
     const late = await world.call<ApiError>("PUT", `/api/media/${media.id}/thumbnail`, createBytes(100), { "content-type": "image/webp" });
@@ -167,7 +167,7 @@ describe("posting a video to YouTube", () => {
 
     const { body: created } = await world.call<PostDetail>("POST", "/api/posts", {
       text: "",
-      accountIds: [ana.id],
+      channelIds: [ana.id],
       mediaIds: [video.id],
       optionsByConnector: YOUTUBE_OPTIONS,
       schedule: { kind: "now" },
@@ -187,7 +187,7 @@ describe("posting a video to YouTube", () => {
     const image = await uploadMedia("image/jpeg");
     const videos = [await uploadMedia("video/mp4"), await uploadMedia("video/mp4")];
     const post = (mediaIds: string[]) =>
-      world.call<ApiError>("POST", "/api/posts", { text: "hi", accountIds: [ana.id], mediaIds, optionsByConnector: YOUTUBE_OPTIONS, schedule: { kind: "now" } });
+      world.call<ApiError>("POST", "/api/posts", { text: "hi", channelIds: [ana.id], mediaIds, optionsByConnector: YOUTUBE_OPTIONS, schedule: { kind: "now" } });
 
     const tooMany = await post(videos.map((m) => m.id));
     const mixed = await post([image.id, videos[0]!.id]);
@@ -203,7 +203,7 @@ describe("posting a video to YouTube", () => {
   it("lists pages of posts carrying more files than one D1 query may bind", async () => {
     for (let postNumber = 0; postNumber < 6; postNumber++) {
       const files = await Promise.all(Array.from({ length: 20 }, () => uploadMedia("video/mp4", 16)));
-      await world.call("POST", "/api/posts", { text: `draft ${postNumber}`, accountIds: [ana.id], mediaIds: files.map((m) => m.id), schedule: { kind: "draft" } });
+      await world.call("POST", "/api/posts", { text: `draft ${postNumber}`, channelIds: [ana.id], mediaIds: files.map((m) => m.id), schedule: { kind: "draft" } });
     }
 
     const { status, body } = await world.call<Page<PostSummary>>("GET", "/api/posts");
@@ -216,7 +216,7 @@ describe("posting a video to YouTube", () => {
     const video = await uploadMedia("video/mp4");
     const { body: created } = await world.call<PostDetail>("POST", "/api/posts", {
       text: "With a loaf",
-      accountIds: [ana.id],
+      channelIds: [ana.id],
       mediaIds: [video.id],
       optionsByConnector: YOUTUBE_OPTIONS,
       schedule: { kind: "now" },
@@ -232,11 +232,11 @@ describe("posting a video to YouTube", () => {
 
   it("won't attach one upload to two posts", async () => {
     const video = await uploadMedia("video/mp4");
-    await world.call("POST", "/api/posts", { text: "first", accountIds: [ana.id], mediaIds: [video.id], schedule: { kind: "draft" } });
+    await world.call("POST", "/api/posts", { text: "first", channelIds: [ana.id], mediaIds: [video.id], schedule: { kind: "draft" } });
 
     const second = await world.call<ApiError>("POST", "/api/posts", {
       text: "second",
-      accountIds: [ana.id],
+      channelIds: [ana.id],
       mediaIds: [video.id],
       schedule: { kind: "draft" },
     });

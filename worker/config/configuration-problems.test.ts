@@ -37,13 +37,12 @@ async function readBootstrapProblems(env: Env): Promise<ConfigurationProblem[]> 
   return (await call<Bootstrap>("GET", "/api/bootstrap")).body.configurationProblems;
 }
 
-/** Saves an Account the way v0.1.0 did, when a weak key was still accepted. */
-async function seedAccountFromOlderVersion(env: FakeEnv): Promise<void> {
+/** Saves a login encrypted with the current key, as when it was weak but still accepted. */
+async function seedSavedLogin(env: FakeEnv): Promise<void> {
   await readSetup(env); // migrates the database
-  env.DB.sqlite.prepare(
-    `INSERT INTO accounts (id, provider_id, platform_user_id, label, status, tokens_encrypted, meta, created_at)
-     VALUES ('acc_old', 'bluesky', 'did:plc:old', 'old', 'active', ?, '{}', 0)`,
-  ).run(await encryptJson(env.ENCRYPTION_KEY, { accessToken: "t" }));
+  env.DB.sqlite
+    .prepare("INSERT INTO connections (id, connector_id, status, tokens_encrypted, connected_at) VALUES ('con_old', 'youtube', 'active', ?, 0)")
+    .run(await encryptJson(env.ENCRYPTION_KEY, { accessToken: "t" }));
 }
 
 interface BadValueRow {
@@ -60,7 +59,7 @@ const BAD_VALUES: BadValueRow[] = [
   { name: "a short key on a fresh instance", change: (env) => (env.ENCRYPTION_KEY = "password"), variable: "ENCRYPTION_KEY", severity: "blocking", value: "password" },
   { name: "a missing MCP_KEY", change: (env) => (env.MCP_KEY = ""), variable: "MCP_KEY", severity: "blocking", value: null },
   { name: "a short MCP_KEY", change: (env) => (env.MCP_KEY = "short-mcp-key"), variable: "MCP_KEY", severity: "blocking", value: "short-mcp-key" },
-  ...(["DB", "MEDIA", "DELIVERY", "ACCOUNT", "MAINTENANCE", "ASSETS"] as const).map(
+  ...(["DB", "MEDIA", "DELIVERY", "CONNECTION", "MAINTENANCE", "ASSETS"] as const).map(
     (binding): BadValueRow => ({
       name: `a missing ${binding} binding`,
       change: (env) => delete (env as Partial<Env>)[binding],
@@ -125,10 +124,10 @@ describe("a weak ENCRYPTION_KEY", () => {
     expect((await readSetup(env)).needsEncryptionKey).toBe(true);
   });
 
-  it("is only a warning once an Account exists, so the owner chooses when to change it", async () => {
+  it("is only a warning once a login is saved, so the owner chooses when to change it", async () => {
     const env = createWorkingEnv();
     env.ENCRYPTION_KEY = "short-key";
-    await seedAccountFromOlderVersion(env);
+    await seedSavedLogin(env);
 
     const setup = await readSetup(env);
     const problems = await readBootstrapProblems(env);
@@ -180,7 +179,7 @@ describe("privacy", () => {
   it("shows warnings in the bootstrap only, never on the setup response", async () => {
     const env = createWorkingEnv();
     env.ENCRYPTION_KEY = "short-key";
-    await seedAccountFromOlderVersion(env);
+    await seedSavedLogin(env);
 
     const setup = await readSetup(env);
     const problems = await readBootstrapProblems(env);

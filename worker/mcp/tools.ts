@@ -9,7 +9,7 @@
  * built from the registry. Results reuse the internal API's shapes (CODING_STANDARDS.md section 4).
  */
 import { z } from "zod";
-import type { NeedsBrowser, PostDetail, PostSummary, Page, AccountSummary, ConnectorSummary } from "../../shared/api";
+import type { NeedsBrowser, PostDetail, PostSummary, Page, ChannelSummary, ConnectorSummary } from "../../shared/api";
 import type { BudgetCheck, MediaId, Millis, PostId } from "../../shared/domain";
 import { MAX_UPLOAD_BYTES, MEDIA_TYPES, POST_STATUSES } from "../../shared/domain";
 import type { AnyConnector } from "../connector";
@@ -17,7 +17,7 @@ import type { AnyConnector } from "../connector";
 /** Every tool the MCP server offers. */
 export const MCP_TOOL_NAMES = [
   "list_connectors",
-  "list_accounts",
+  "list_channels",
   "get_limits",
   "create_media_upload",
   "create_post",
@@ -72,7 +72,7 @@ export function buildMcpTools(connectors: readonly AnyConnector[]) {
   const textByConnectorSchema = z
     .strictObject(Object.fromEntries(connectors.map((p) => [p.id, z.string().max(100_000).optional()])))
     .describe("Text to use instead of `text` for one connector.");
-  const accountIdsSchema = z.array(idSchema).min(1).max(50).describe("Account ids from list_accounts.");
+  const channelIdsSchema = z.array(idSchema).min(1).max(50).describe("Channel ids from list_channels.");
   const mediaIdsSchema = z.array(idSchema).max(20).describe("Media ids from create_media_upload, after the file was uploaded.");
 
   return {
@@ -83,19 +83,19 @@ export function buildMcpTools(connectors: readonly AnyConnector[]) {
       input: z.object({}),
       annotations: READ_ONLY_TOOL,
     },
-    list_accounts: {
-      name: "list_accounts",
-      title: "List accounts",
-      description: "Connected social accounts. Use their ids in create_post. Connecting an account happens in the dashboard.",
+    list_channels: {
+      name: "list_channels",
+      title: "List channels",
+      description: "Connected social channels. Use their ids in create_post. Connecting a channel happens in the dashboard.",
       input: z.object({ connectorId: z.string().optional() }),
       annotations: READ_ONLY_TOOL,
     },
     get_limits: {
       name: "get_limits",
       title: "Get posting limits",
-      description: "Whether posts to these accounts at a time fit their limits, how much is left, and the earliest time that fits.",
+      description: "Whether posts to these channels at a time fit their limits, how much is left, and the earliest time that fits.",
       input: z.object({
-        accountIds: z.array(idSchema).max(50).optional().describe("All accounts when omitted."),
+        channelIds: z.array(idSchema).max(50).optional().describe("All channels when omitted."),
         at: isoTimeSchema.optional().describe("Now when omitted."),
       }),
       annotations: READ_ONLY_TOOL,
@@ -114,11 +114,11 @@ export function buildMcpTools(connectors: readonly AnyConnector[]) {
     create_post: {
       name: "create_post",
       title: "Create a post",
-      description: "Save a draft, schedule a post, or publish now to one or more accounts.",
+      description: "Save a draft, schedule a post, or publish now to one or more channels.",
       input: z.object({
         text: z.string().max(100_000),
         textByConnector: textByConnectorSchema.optional(),
-        accountIds: accountIdsSchema,
+        channelIds: channelIdsSchema,
         mediaIds: mediaIdsSchema.optional(),
         optionsByConnector: optionsByConnectorSchema.optional(),
         schedule: scheduleSchema,
@@ -134,7 +134,7 @@ export function buildMcpTools(connectors: readonly AnyConnector[]) {
         postId: idSchema,
         text: z.string().max(100_000).optional(),
         textByConnector: textByConnectorSchema.optional(),
-        accountIds: accountIdsSchema.optional(),
+        channelIds: channelIdsSchema.optional(),
         mediaIds: mediaIdsSchema.optional(),
         optionsByConnector: optionsByConnectorSchema.optional(),
         schedule: scheduleSchema.optional(),
@@ -151,10 +151,10 @@ export function buildMcpTools(connectors: readonly AnyConnector[]) {
     list_posts: {
       name: "list_posts",
       title: "List posts",
-      description: "Posts, newest first, with each delivery's status, filtered by status, account, connector or text.",
+      description: "Posts, newest first, with each delivery's status, filtered by status, channel, connector or text.",
       input: z.object({
         status: z.enum(POST_STATUSES).optional(),
-        accountId: idSchema.optional(),
+        channelId: idSchema.optional(),
         connectorId: z.string().optional(),
         search: z.string().max(200).optional(),
         cursor: z.string().optional(),
@@ -187,15 +187,15 @@ export type McpInput<K extends McpToolName> = z.output<McpTools[K]["input"]>;
 /** What each tool returns. Shapes are the internal API's; tools that need the user in a browser return NeedsBrowser. */
 export interface McpResults {
   list_connectors: ConnectorSummary[];
-  list_accounts: AccountSummary[];
+  list_channels: ChannelSummary[];
   get_limits: BudgetCheck[];
   create_media_upload: { mediaId: MediaId; uploadUrl: string; method: "PUT"; headers: Record<string, string>; expiresAt: Millis };
-  /** NeedsBrowser when a target Account must be reconnected or its Connector App isn't set up. */
+  /** NeedsBrowser when a target Channel must be reconnected or its Connector App isn't set up. */
   create_post: PostDetail | NeedsBrowser;
   update_post: PostDetail | NeedsBrowser;
   get_post: PostDetail;
   list_posts: Page<PostSummary>;
   delete_post: { deletedPostId: PostId };
-  /** NeedsBrowser when the Account must be reconnected first. */
+  /** NeedsBrowser when the Channel must be reconnected first. */
   retry_delivery: PostDetail | NeedsBrowser;
 }

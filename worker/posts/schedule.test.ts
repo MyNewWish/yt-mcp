@@ -4,7 +4,7 @@
 // Drafts, scheduled times, editing and the cron's re-arming of lost alarms (spec, seam 1).
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ApiError, PostDetail, Settings } from "../../shared/api";
-import type { AccountSummary } from "../../shared/api";
+import type { ChannelSummary } from "../../shared/api";
 import { createPostingHarness, type PostingHarness } from "../testing/posting-harness";
 import { runUpkeep } from "../testing/run-upkeep";
 
@@ -13,8 +13,8 @@ const HOUR_MS = 60 * MINUTE_MS;
 const START_AT = Date.UTC(2026, 11, 17, 9, 0);
 
 let world: PostingHarness;
-let rye: AccountSummary;
-let crumb: AccountSummary;
+let rye: ChannelSummary;
+let crumb: ChannelSummary;
 
 beforeEach(async () => {
   vi.useFakeTimers({ toFake: ["Date"] });
@@ -33,7 +33,7 @@ async function createPost(body: Record<string, unknown>): Promise<PostDetail> {
   const { status, body: detail } = await world.call<PostDetail>("POST", "/api/posts", {
     text: "Saturday bake",
     mediaIds: [(await world.uploadVideo()).id],
-    accountIds: [rye.id],
+    channelIds: [rye.id],
     optionsByConnector: { youtube: { title: "Rye day" } },
     ...body,
   });
@@ -77,7 +77,7 @@ describe("scheduling", () => {
     const { status, body } = await world.call<ApiError>("POST", "/api/posts", {
       text: "Too late",
       mediaIds: [(await world.uploadVideo()).id],
-      accountIds: [rye.id],
+      channelIds: [rye.id],
       optionsByConnector: { youtube: { title: "Rye day" } },
       schedule: { kind: "at", at: START_AT - HOUR_MS },
     });
@@ -102,8 +102,8 @@ describe("drafts", () => {
     expect((await world.readPost(draft.post.id)).post.status).toBe("published");
   });
 
-  it("saves a draft with no accounts and no text yet", async () => {
-    const { status, body } = await world.call<PostDetail>("POST", "/api/posts", { text: "", accountIds: [], schedule: { kind: "draft" } });
+  it("saves a draft with no channels and no text yet", async () => {
+    const { status, body } = await world.call<PostDetail>("POST", "/api/posts", { text: "", channelIds: [], schedule: { kind: "draft" } });
 
     expect(status).toBe(200);
     expect(body.post.status).toBe("draft");
@@ -111,14 +111,14 @@ describe("drafts", () => {
 });
 
 describe("editing before publishing", () => {
-  it("publishes the edited text to the edited accounts at the new time", async () => {
+  it("publishes the edited text to the edited channels at the new time", async () => {
     const firstAt = START_AT + HOUR_MS;
     const secondAt = START_AT + 3 * HOUR_MS;
     const created = await createPost({ schedule: { kind: "at", at: firstAt } });
 
     const edited = await world.call<PostDetail>("PATCH", `/api/posts/${created.post.id}`, {
       text: "Sunday bake",
-      accountIds: [crumb.id],
+      channelIds: [crumb.id],
       schedule: { kind: "at", at: secondAt },
     });
     await advanceTo(firstAt);
@@ -128,7 +128,7 @@ describe("editing before publishing", () => {
     expect(edited.body.post).toMatchObject({ text: "Sunday bake", scheduledAt: secondAt, status: "scheduled" });
     expect(atFirstTime).toBe(0);
     expect(readDescriptions()).toEqual(["Sunday bake"]);
-    expect((await world.readPost(created.post.id)).deliveries).toEqual([expect.objectContaining({ accountId: crumb.id, status: "published" })]);
+    expect((await world.readPost(created.post.id)).deliveries).toEqual([expect.objectContaining({ channelId: crumb.id, status: "published" })]);
   });
 
   it("keeps a scheduled post scheduled when saving an edit fails", async () => {
