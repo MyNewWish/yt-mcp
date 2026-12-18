@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 MyNewWish LLC <https://mynewwish.com>
 
-// Uploading media, serving it by signed link, thumbnails, and posting it to Bluesky (spec, seam 1).
+// Uploading media, serving it by signed link, thumbnails, and posting a video to YouTube (spec, seam 1).
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AccountSummary, ApiError, Page, PostDetail, PostSummary, Settings } from "../../shared/api";
 import type { Media } from "../../shared/domain";
@@ -10,12 +10,14 @@ import { createFakeContext } from "../testing/fake-env";
 import { createPostingHarness, type PostingHarness } from "../testing/posting-harness";
 import { ORIGIN } from "../testing/sign-in";
 
+const YOUTUBE_OPTIONS = { youtube: { title: "Rye day" } };
+
 let world: PostingHarness;
 let ana: AccountSummary;
 
 beforeEach(async () => {
   world = await createPostingHarness();
-  ana = await world.connectBluesky("ana.bsky.social");
+  ana = (await world.connectYouTube())[0]!;
 });
 afterEach(() => {
   vi.useRealTimers();
@@ -46,53 +48,6 @@ async function uploadMedia(type: string, size = 2048, extraHeaders: Record<strin
 async function fetchAsStranger(url: string, headers: Record<string, string> = {}): Promise<Response> {
   return worker.fetch(new Request(url, { headers }), world.env, createFakeContext());
 }
-
-describe("the media storage limit", () => {
-  const GB = 1024 ** 3;
-
-  /** A stored file of this size, as if uploaded earlier; `deletedAt` marks its file as already deleted. */
-  async function seedStoredMedia(sizeBytes: number, deletedAt: number | null = null): Promise<void> {
-    await world.env.DB.prepare(
-      "INSERT INTO media (id, r2_key, filename, type, size_bytes, created_at, deleted_at) VALUES ('med_seed', 'media/med_seed/a.mp4', 'a.mp4', 'video/mp4', ?, ?, ?)",
-    )
-      .bind(sizeBytes, Date.now(), deletedAt)
-      .run();
-  }
-
-  it("refuses an upload that would go past the default 1 GB, before storing anything", async () => {
-    await seedStoredMedia(GB - 1000);
-    const objectsBefore = world.env.MEDIA.objects.size;
-
-    const { status, body } = await upload("image/jpeg", 2048);
-
-    expect(status).toBe(400);
-    expect((body as ApiError).error.message).toContain("storage is full");
-    expect((body as ApiError).error.message).toContain("MEDIA_STORAGE_LIMIT_GB");
-    expect(world.env.MEDIA.objects.size).toBe(objectsBefore);
-  });
-
-  it("accepts it once MEDIA_STORAGE_LIMIT_GB raises the limit", async () => {
-    await seedStoredMedia(GB - 1000);
-    world.env.MEDIA_STORAGE_LIMIT_GB = "2";
-
-    expect((await upload("image/jpeg", 2048)).status).toBe(200);
-  });
-
-  it("doesn't count files that were already deleted", async () => {
-    await seedStoredMedia(GB - 1000, Date.now());
-
-    expect((await upload("image/jpeg", 2048)).status).toBe(200);
-  });
-
-  it("shows how much is used and the limit in Settings", async () => {
-    await uploadMedia("image/jpeg", 2048);
-    world.env.MEDIA_STORAGE_LIMIT_GB = "0.5";
-
-    const settings = (await world.call<Settings>("GET", "/api/settings")).body;
-
-    expect(settings.mediaStorage).toEqual({ usedBytes: 2048, limitBytes: GB / 2 });
-  });
-});
 
 describe("uploading", () => {
   it("stores a safe file and describes it, with the facts the browser read", async () => {
@@ -182,9 +137,9 @@ describe("thumbnails", () => {
   });
 
   it("refuses an oversized thumbnail from its declared length, and one for a file already deleted", async () => {
-    const media = await uploadMedia("image/jpeg");
+    const media = await uploadMedia("video/mp4");
     const tooLarge = await world.call<ApiError>("PUT", `/api/media/${media.id}/thumbnail`, createBytes(10), { "content-type": "image/webp", "content-length": String(50 * 1024 * 1024) });
-    const { body: post } = await world.call<PostDetail>("POST", "/api/posts", { text: "hi", accountIds: [ana.id], mediaIds: [media.id], schedule: { kind: "now" } });
+    const { body: post } = await world.call<PostDetail>("POST", "/api/posts", { text: "hi", accountIds: [ana.id], mediaIds: [media.id], optionsByProvider: YOUTUBE_OPTIONS, schedule: { kind: "now" } });
     await world.env.DELIVERY.runAlarms();
 
     const late = await world.call<ApiError>("PUT", `/api/media/${media.id}/thumbnail`, createBytes(100), { "content-type": "image/webp" });
@@ -205,15 +160,16 @@ describe("thumbnails", () => {
   });
 });
 
-describe("posting media to Bluesky", () => {
-  it("publishes a post with two images and lists them with the post", async () => {
-    const photos = [await uploadMedia("image/jpeg"), await uploadMedia("image/png")];
-    await world.call("PUT", `/api/media/${photos[0]!.id}/thumbnail`, createBytes(500), { "content-type": "image/webp" });
+describe("posting a video to YouTube", () => {
+  it("publishes a video and lists it, with its thumbnail, with the post", async () => {
+    const video = await uploadMedia("video/mp4", 8192, { "x-duration-ms": "30000" });
+    await world.call("PUT", `/api/media/${video.id}/thumbnail`, createBytes(500), { "content-type": "image/webp" });
 
     const { body: created } = await world.call<PostDetail>("POST", "/api/posts", {
       text: "",
       accountIds: [ana.id],
-      mediaIds: photos.map((m) => m.id),
+      mediaIds: [video.id],
+      optionsByProvider: YOUTUBE_OPTIONS,
       schedule: { kind: "now" },
     });
     await world.env.DELIVERY.runAlarms();
@@ -221,46 +177,32 @@ describe("posting media to Bluesky", () => {
     const list = (await world.call<Page<PostSummary>>("GET", "/api/posts")).body;
 
     expect(detail.post.status).toBe("published");
-    expect(world.bluesky.posts[0]?.embed).toMatchObject({ $type: "app.bsky.embed.images", images: [expect.anything(), expect.anything()] });
-    expect(detail.media.map((m) => [m.id, m.postId])).toEqual(photos.map((m) => [m.id, created.post.id]));
+    expect(world.youtube.videos).toHaveLength(1);
+    expect(world.youtube.videos[0]?.metadata.snippet).toMatchObject({ title: "Rye day" });
+    expect(detail.media.map((m) => [m.id, m.postId])).toEqual([[video.id, created.post.id]]);
     expect(list.items[0]?.thumbnailUrls).toHaveLength(1);
   });
 
-  it("publishes a video through Bluesky's video service", async () => {
-    const video = await uploadMedia("video/mp4", 8192, { "x-duration-ms": "30000" });
+  it("checks media against YouTube's rules before accepting the post", async () => {
+    const image = await uploadMedia("image/jpeg");
+    const videos = [await uploadMedia("video/mp4"), await uploadMedia("video/mp4")];
+    const post = (mediaIds: string[]) =>
+      world.call<ApiError>("POST", "/api/posts", { text: "hi", accountIds: [ana.id], mediaIds, optionsByProvider: YOUTUBE_OPTIONS, schedule: { kind: "now" } });
 
-    const { body: created } = await world.call<PostDetail>("POST", "/api/posts", {
-      text: "Shaping rye",
-      accountIds: [ana.id],
-      mediaIds: [video.id],
-      schedule: { kind: "now" },
-    });
-    await world.env.DELIVERY.runAlarms();
-
-    expect((await world.readPost(created.post.id)).post.status).toBe("published");
-    expect(world.bluesky.posts[0]?.embed).toMatchObject({ $type: "app.bsky.embed.video" });
-  });
-
-  it("checks media against Bluesky's limits before accepting the post", async () => {
-    const images = await Promise.all([1, 2, 3, 4, 5].map(() => uploadMedia("image/jpeg")));
-    const video = await uploadMedia("video/mp4");
-    const longVideo = await uploadMedia("video/mp4", 2048, { "x-duration-ms": String(4 * 60_000) });
-    const post = (mediaIds: string[]) => world.call<ApiError>("POST", "/api/posts", { text: "hi", accountIds: [ana.id], mediaIds, schedule: { kind: "now" } });
-
-    const tooMany = await post(images.map((m) => m.id));
-    const mixed = await post([images[0]!.id, video.id]);
-    const tooLong = await post([longVideo.id]);
+    const tooMany = await post(videos.map((m) => m.id));
+    const mixed = await post([image.id, videos[0]!.id]);
+    const imageOnly = await post([image.id]);
     const unknown = await post(["med_nope"]);
 
-    expect(tooMany.body.error).toMatchObject({ code: "validation", field: "mediaIds", message: expect.stringContaining("4 images") });
+    expect(tooMany.body.error).toMatchObject({ code: "validation", field: "mediaIds" });
     expect(mixed.body.error).toMatchObject({ code: "validation", field: "mediaIds" });
-    expect(tooLong.body.error).toMatchObject({ code: "validation", field: "mediaIds", message: expect.stringContaining("3 minutes") });
+    expect(imageOnly.body.error).toMatchObject({ code: "validation" });
     expect(unknown.body.error).toMatchObject({ code: "validation", field: "mediaIds" });
   });
 
   it("lists pages of posts carrying more files than one D1 query may bind", async () => {
     for (let postNumber = 0; postNumber < 6; postNumber++) {
-      const files = await Promise.all(Array.from({ length: 20 }, () => uploadMedia("image/jpeg", 16)));
+      const files = await Promise.all(Array.from({ length: 20 }, () => uploadMedia("video/mp4", 16)));
       await world.call("POST", "/api/posts", { text: `draft ${postNumber}`, accountIds: [ana.id], mediaIds: files.map((m) => m.id), schedule: { kind: "draft" } });
     }
 
@@ -271,25 +213,31 @@ describe("posting media to Bluesky", () => {
   });
 
   it("fails the Delivery rather than post without a file that went missing", async () => {
-    const photo = await uploadMedia("image/jpeg");
-    const { body: created } = await world.call<PostDetail>("POST", "/api/posts", { text: "With a loaf", accountIds: [ana.id], mediaIds: [photo.id], schedule: { kind: "now" } });
+    const video = await uploadMedia("video/mp4");
+    const { body: created } = await world.call<PostDetail>("POST", "/api/posts", {
+      text: "With a loaf",
+      accountIds: [ana.id],
+      mediaIds: [video.id],
+      optionsByProvider: YOUTUBE_OPTIONS,
+      schedule: { kind: "now" },
+    });
     // As if the stray-upload sweep removed it between the check and the save.
-    await world.env.DB.prepare("DELETE FROM media WHERE id = ?").bind(photo.id).run();
+    await world.env.DB.prepare("DELETE FROM media WHERE id = ?").bind(video.id).run();
 
     await world.env.DELIVERY.runAlarms();
 
     expect((await world.readPost(created.post.id)).post.status).toBe("failed");
-    expect(world.bluesky.posts).toEqual([]);
+    expect(world.youtube.videos).toEqual([]);
   });
 
   it("won't attach one upload to two posts", async () => {
-    const photo = await uploadMedia("image/jpeg");
-    await world.call("POST", "/api/posts", { text: "first", accountIds: [ana.id], mediaIds: [photo.id], schedule: { kind: "draft" } });
+    const video = await uploadMedia("video/mp4");
+    await world.call("POST", "/api/posts", { text: "first", accountIds: [ana.id], mediaIds: [video.id], schedule: { kind: "draft" } });
 
     const second = await world.call<ApiError>("POST", "/api/posts", {
       text: "second",
       accountIds: [ana.id],
-      mediaIds: [photo.id],
+      mediaIds: [video.id],
       schedule: { kind: "draft" },
     });
 

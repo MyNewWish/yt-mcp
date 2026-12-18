@@ -5,21 +5,24 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ApiError, PostDetail, Settings } from "../../shared/api";
 import type { AccountSummary } from "../../shared/api";
-import worker from "../index";
 import { createPostingHarness, type PostingHarness } from "../testing/posting-harness";
+import { runUpkeep } from "../testing/run-upkeep";
 
 const MINUTE_MS = 60_000;
 const HOUR_MS = 60 * MINUTE_MS;
 const START_AT = Date.UTC(2026, 11, 17, 9, 0);
 
 let world: PostingHarness;
-let ana: AccountSummary;
+let rye: AccountSummary;
+let crumb: AccountSummary;
 
 beforeEach(async () => {
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(START_AT);
   world = await createPostingHarness();
-  ana = await world.connectBluesky("ana.bsky.social");
+  const channels = await world.connectYouTube();
+  rye = channels.find((c) => c.label === "ryeandco")!;
+  crumb = channels.find((c) => c.label === "crumbshots")!;
 });
 afterEach(() => {
   vi.useRealTimers();
@@ -27,9 +30,20 @@ afterEach(() => {
 });
 
 async function createPost(body: Record<string, unknown>): Promise<PostDetail> {
-  const { status, body: detail } = await world.call<PostDetail>("POST", "/api/posts", { text: "Saturday bake", accountIds: [ana.id], ...body });
+  const { status, body: detail } = await world.call<PostDetail>("POST", "/api/posts", {
+    text: "Saturday bake",
+    mediaIds: [(await world.uploadVideo()).id],
+    accountIds: [rye.id],
+    optionsByProvider: { youtube: { title: "Rye day" } },
+    ...body,
+  });
   expect(status).toBe(200);
   return detail;
+}
+
+/** The descriptions of the videos YouTube made, in order. */
+function readDescriptions(): unknown[] {
+  return world.youtube.videos.map((v) => v.metadata.snippet.description);
 }
 
 /** Moves the clock forward to `at`, firing every alarm due on the way at its own time, as the runtime would. */
@@ -39,7 +53,7 @@ async function advanceTo(at: number): Promise<void> {
 }
 
 async function runCron(): Promise<void> {
-  await worker.scheduled({ cron: "*/15 * * * *", scheduledTime: Date.now() } as unknown as ScheduledController, world.env);
+  await runUpkeep(world.env);
 }
 
 describe("scheduling", () => {
@@ -54,15 +68,17 @@ describe("scheduling", () => {
 
     expect(created.post).toMatchObject({ status: "scheduled", scheduledAt: runAt });
     expect(before.post.status).toBe("scheduled");
-    expect(world.countBlueskyCreates()).toBe(1);
+    expect(world.countUploadStarts()).toBe(1);
     expect(after.post.status).toBe("published");
-    expect(after.events.map((e) => e.type)).toEqual(["created", "scheduled", "publishing", "published"]);
+    expect(after.events.map((e) => e.type)).toEqual(["created", "scheduled", "publishing", "published", "media_deleted"]);
   });
 
   it("refuses a time in the past", async () => {
     const { status, body } = await world.call<ApiError>("POST", "/api/posts", {
       text: "Too late",
-      accountIds: [ana.id],
+      mediaIds: [(await world.uploadVideo()).id],
+      accountIds: [rye.id],
+      optionsByProvider: { youtube: { title: "Rye day" } },
       schedule: { kind: "at", at: START_AT - HOUR_MS },
     });
 
@@ -77,7 +93,7 @@ describe("drafts", () => {
     await advanceTo(START_AT + HOUR_MS);
 
     expect((await world.readPost(draft.post.id)).post.status).toBe("draft");
-    expect(world.countBlueskyCreates()).toBe(0);
+    expect(world.countUploadStarts()).toBe(0);
 
     const { status } = await world.call("PATCH", `/api/posts/${draft.post.id}`, { schedule: { kind: "now" } });
     await advanceTo(Date.now() + MINUTE_MS);
@@ -96,23 +112,23 @@ describe("drafts", () => {
 
 describe("editing before publishing", () => {
   it("publishes the edited text to the edited accounts at the new time", async () => {
-    const studio = await world.connectBluesky("studio.bsky.social");
     const firstAt = START_AT + HOUR_MS;
     const secondAt = START_AT + 3 * HOUR_MS;
     const created = await createPost({ schedule: { kind: "at", at: firstAt } });
 
     const edited = await world.call<PostDetail>("PATCH", `/api/posts/${created.post.id}`, {
       text: "Sunday bake",
-      accountIds: [studio.id],
+      accountIds: [crumb.id],
       schedule: { kind: "at", at: secondAt },
     });
     await advanceTo(firstAt);
-    const atFirstTime = world.countBlueskyCreates();
+    const atFirstTime = world.countUploadStarts();
     await advanceTo(secondAt + MINUTE_MS);
 
     expect(edited.body.post).toMatchObject({ text: "Sunday bake", scheduledAt: secondAt, status: "scheduled" });
     expect(atFirstTime).toBe(0);
-    expect(world.bluesky.posts.map((p) => [p.repo, p.text])).toEqual([["did:plc:studio", "Sunday bake"]]);
+    expect(readDescriptions()).toEqual(["Sunday bake"]);
+    expect((await world.readPost(created.post.id)).deliveries).toEqual([expect.objectContaining({ accountId: crumb.id, status: "published" })]);
   });
 
   it("keeps a scheduled post scheduled when saving an edit fails", async () => {
@@ -124,7 +140,7 @@ describe("editing before publishing", () => {
     await advanceTo(runAt + MINUTE_MS);
 
     expect(failed.status).toBe(500);
-    expect(world.bluesky.posts.map((p) => p.text)).toEqual([created.post.text]);
+    expect(readDescriptions()).toEqual([created.post.text]);
   });
 
   it("refuses to edit a post once publishing has started", async () => {
@@ -140,7 +156,7 @@ describe("editing before publishing", () => {
   it("checks an edit like a new post", async () => {
     const created = await createPost({ schedule: { kind: "at", at: START_AT + HOUR_MS } });
 
-    const { body } = await world.call<ApiError>("PATCH", `/api/posts/${created.post.id}`, { text: "a".repeat(301) });
+    const { body } = await world.call<ApiError>("PATCH", `/api/posts/${created.post.id}`, { text: "a".repeat(5001) });
 
     expect(body.error).toMatchObject({ code: "validation", field: "text" });
   });
@@ -151,7 +167,7 @@ describe("editing before publishing", () => {
     await world.call("DELETE", `/api/posts/${created.post.id}`);
     await advanceTo(START_AT + 2 * HOUR_MS);
 
-    expect(world.countBlueskyCreates()).toBe(0);
+    expect(world.countUploadStarts()).toBe(0);
   });
 });
 
@@ -164,11 +180,11 @@ describe("the cron's safety net", () => {
     await world.env.DELIVERY.get(world.env.DELIVERY.idFromName(deliveryId)).cancel();
 
     await advanceTo(runAt + 20 * MINUTE_MS);
-    expect(world.countBlueskyCreates()).toBe(0);
+    expect(world.countUploadStarts()).toBe(0);
     await runCron();
     await advanceTo(Date.now() + MINUTE_MS);
 
-    expect(world.countBlueskyCreates()).toBe(1);
+    expect(world.countUploadStarts()).toBe(1);
     expect((await world.readPost(created.post.id)).post.status).toBe("published");
   });
 

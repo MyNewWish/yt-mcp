@@ -2,12 +2,12 @@
 // Copyright (c) 2026 MyNewWish LLC <https://mynewwish.com>
 
 /**
- * The Worker: sign-in under /auth, the API under /api, networks' sign-ins under /oauth, media, MCP, the
- * 15-minute cron safety net, and the Durable Object classes. Static assets are served by Cloudflare
+ * The Worker: sign-in under /auth, the API under /api, networks' sign-ins under /oauth, media, MCP, and
+ * the Durable Object classes (upkeep runs from MaintenanceObject's alarm). Static assets are served by Cloudflare
  * before the Worker runs, with the same security headers (see web's `_headers`).
  */
 import { Hono } from "hono";
-import { attachActor, deleteOldActivity } from "./activity/activity-log";
+import { attachActor } from "./activity/activity-log";
 import { accountRoutes } from "./api/account-routes";
 import { activityRoutes } from "./api/activity-routes";
 import { budgetRoutes } from "./api/budget-routes";
@@ -18,14 +18,11 @@ import { buildBootstrap } from "./api/bootstrap";
 import { postRoutes } from "./api/post-routes";
 import { providerRoutes } from "./api/provider-routes";
 import { settingsRoutes } from "./api/settings-routes";
-import { rearmLostDeliveries } from "./scheduler/run-delivery";
-import { sweepMedia } from "./media/media-cleanup";
-import { keepLoginsAlive } from "./accounts/token-refresh";
 import { publicRoutes } from "./api/public-routes";
 import { authRoutes } from "./auth/routes";
-import { deleteExpiredSessions, requireSession } from "./auth/sessions";
-import { checkConfiguration, logConfigurationProblems } from "./config/configuration-checks";
-import { isKeyMismatch, KeyMismatchError } from "./config/key-check";
+import { requireSession } from "./auth/sessions";
+import { ensureMaintenance } from "./maintenance/maintenance-object";
+import { KeyMismatchError } from "./config/key-check";
 import { ensureMigrated } from "./db/migrate";
 import type { Env } from "./env";
 import type { AppEnv } from "./http/app-env";
@@ -34,13 +31,11 @@ import { requireSameOrigin } from "./http/same-origin";
 import { addSecurityHeaders } from "./http/security-headers";
 import { authorizeRoutes, mcpClientRoutes } from "./mcp/authorize-routes";
 import { mcpApiHandler } from "./mcp/mcp-handler";
-import { deleteExpiredIdempotencyKeys } from "./mcp/tool-handlers";
-import { createEmailNotifier } from "./notifications/email-notifier";
-import { sendNotificationEmails } from "./notifications/send-notifications";
 import { findOAuthServer } from "./mcp/oauth-server";
 
 export { AccountObject } from "./scheduler/account-object";
 export { DeliveryObject } from "./scheduler/delivery-object";
+export { MaintenanceObject } from "./maintenance/maintenance-object";
 
 const app = new Hono<AppEnv>();
 
@@ -54,6 +49,7 @@ app.use(async (c, next) => {
     console.error("migrations failed", error);
     return createErrorResponse("internal", "The database isn't ready. Try again in a moment.");
   }
+  if (c.env.MAINTENANCE) await ensureMaintenance(c.env);
   await next();
 });
 
@@ -98,24 +94,5 @@ app.onError((error) => {
 export default {
   fetch(request: Request, env: Env, ctx: ExecutionContext) {
     return findOAuthServer(new URL(request.url).origin, app, mcpApiHandler).fetch(request, env, ctx);
-  },
-  async scheduled(_controller, env) {
-    // The key check reads the settings table, so migrate first when there is a database at all.
-    if (env.DB) await ensureMigrated(env.DB);
-    const problems = await checkConfiguration(env);
-    logConfigurationProblems(problems, { isEveryRun: true });
-    if (problems.some((problem) => problem.variable === "DB")) return;
-    // With a key that can't read saved logins, only the steps that decrypt are skipped: the mismatch
-    // Notification must still be emailed.
-    const canDecrypt = !problems.some(isKeyMismatch);
-    const now = Date.now();
-    await deleteExpiredSessions(env.DB, now);
-    await deleteExpiredIdempotencyKeys(env.DB, now);
-    await deleteOldActivity(env.DB, now);
-    if (canDecrypt) await rearmLostDeliveries(env, now);
-    await sweepMedia(env, now);
-    if (canDecrypt) await keepLoginsAlive(env, now);
-    // Last, so Notifications raised by this run's renewals are counted.
-    await sendNotificationEmails(env, createEmailNotifier(env), now);
   },
 } satisfies ExportedHandler<Env>;

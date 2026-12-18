@@ -10,6 +10,7 @@ import { DatabaseSync, type SQLInputValue } from "node:sqlite";
 import type { Env } from "../env";
 import { AccountObject } from "../scheduler/account-object";
 import { DeliveryObject } from "../scheduler/delivery-object";
+import { MaintenanceObject } from "../maintenance/maintenance-object";
 import { FakeDurableObjectNamespace } from "./fake-durable-objects";
 import { FakeR2Bucket } from "./fake-r2";
 
@@ -94,7 +95,7 @@ export class FakeD1 {
 }
 
 /** The Env tests get: real classes over in-memory bindings. */
-export type FakeEnv = Env & { DB: FakeD1; MEDIA: FakeR2Bucket; DELIVERY: FakeDurableObjectNamespace<DeliveryObject>; ACCOUNT: FakeDurableObjectNamespace<AccountObject> };
+export type FakeEnv = Env & { DB: FakeD1; MEDIA: FakeR2Bucket; DELIVERY: FakeDurableObjectNamespace<DeliveryObject>; ACCOUNT: FakeDurableObjectNamespace<AccountObject>; MAINTENANCE: FakeDurableObjectNamespace<MaintenanceObject> };
 
 /** An Env for tests, with a fresh empty database. */
 export function createFakeEnv(): FakeEnv {
@@ -104,6 +105,7 @@ export function createFakeEnv(): FakeEnv {
     OAUTH_KV: new FakeKV() as unknown as KVNamespace,
     DELIVERY: new FakeDurableObjectNamespace((state) => new DeliveryObject(state, env)),
     ACCOUNT: new FakeDurableObjectNamespace((state) => new AccountObject(state, env)),
+    MAINTENANCE: new FakeDurableObjectNamespace((state) => new MaintenanceObject(state, env)),
     ASSETS: {} as Fetcher,
     ALLOWED_EMAILS: "owner@example.com",
     ENCRYPTION_KEY: "test-encryption-key-of-32-characters",

@@ -251,5 +251,4 @@ export interface Notification {
   accountId: AccountId | null;
   createdAt: Millis;
   readAt: Millis | null;
-  emailedAt: Millis | null;
 }

@@ -97,30 +97,7 @@ const BAD_VALUES: BadValueRow[] = [
     severity: "blocking",
     value: null,
   },
-  { name: "EMAIL_FROM without the EMAIL binding", change: (env) => (env.EMAIL_FROM = "alerts@example.com"), variable: "EMAIL", severity: "warning", value: "alerts@example.com" },
-  { name: "the EMAIL binding without EMAIL_FROM", change: (env) => (env.EMAIL = {} as SendEmail), variable: "EMAIL_FROM", severity: "warning", value: null },
-  {
-    name: "an EMAIL_FROM that isn't an email address",
-    change: (env) => Object.assign(env, { EMAIL: {} as SendEmail, EMAIL_FROM: "alerts-at-example" }),
-    variable: "EMAIL_FROM",
-    severity: "warning",
-    value: "alerts-at-example",
-  },
-  {
-    name: "a NOTIFY_EMAILS entry that isn't an email address",
-    change: (env) => (env.NOTIFY_EMAILS = "owner@example.com, ops-at-example"),
-    variable: "NOTIFY_EMAILS",
-    severity: "warning",
-    value: "ops-at-example",
-  },
-  {
-    name: "NOTIFY_EMAILS separated by semicolons",
-    change: (env) => (env.NOTIFY_EMAILS = "owner@example.com;ops@example.com"),
-    variable: "NOTIFY_EMAILS",
-    severity: "warning",
-    value: "ops@example.com",
-  },
-  ...(["DB", "MEDIA", "OAUTH_KV", "DELIVERY", "ACCOUNT", "ASSETS"] as const).map(
+  ...(["DB", "MEDIA", "OAUTH_KV", "DELIVERY", "ACCOUNT", "MAINTENANCE", "ASSETS"] as const).map(
     (binding): BadValueRow => ({
       name: `a missing ${binding} binding`,
       change: (env) => delete (env as Partial<Env>)[binding],
@@ -175,18 +152,6 @@ describe("a weak ENCRYPTION_KEY", () => {
     expect(setup.configurationProblems).toEqual([expect.objectContaining({ variable: "ENCRYPTION_KEY", severity: "blocking" })]);
   });
 
-  it("warns about a MEDIA_STORAGE_LIMIT_GB that isn't a positive number, or that goes past R2's free 10 GB", async () => {
-    for (const [value, code] of [["abc", "media_storage_limit_invalid"], ["0", "media_storage_limit_invalid"], ["-1", "media_storage_limit_invalid"], ["12", "media_storage_limit_above_free_tier"]] as const) {
-      const env = createWorkingEnv();
-      env.MEDIA_STORAGE_LIMIT_GB = value;
-
-      const problems = await readBootstrapProblems(env);
-
-      expect(problems).toEqual([expect.objectContaining({ code, variable: "MEDIA_STORAGE_LIMIT_GB", severity: "warning" })]);
-      expect(JSON.stringify(problems)).not.toContain(`"${value}"`);
-    }
-  });
-
   it("lets a fresh deploy start with no ALLOWED_EMAILS or ENCRYPTION_KEY: locked, with both named and a key offered", async () => {
     const env = createFakeEnv();
     Object.assign(env, { ALLOWED_EMAILS: undefined, ENCRYPTION_KEY: undefined });
@@ -234,12 +199,11 @@ describe("privacy", () => {
     const env = createWorkingEnv();
     env.ENCRYPTION_KEY = "short-key";
     await seedAccountFromOlderVersion(env);
-    env.NOTIFY_EMAILS = "ops-at-example";
 
     const setup = await readSetup(env);
     const problems = await readBootstrapProblems(env);
 
     expect(setup.configurationProblems).toEqual([]);
-    expect(problems.map((p) => p.variable).sort()).toEqual(["ENCRYPTION_KEY", "NOTIFY_EMAILS"]);
+    expect(problems.map((p) => p.variable).sort()).toEqual(["ENCRYPTION_KEY"]);
   });
 });

@@ -1,189 +1,163 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 MyNewWish LLC <https://mynewwish.com>
 
-// Publishing a text post now, through the Worker and the Delivery alarms (spec, seam 1).
+// Publishing a video post now, through the Worker and the Delivery alarms (spec, seam 1).
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { AccountSummary, Page, PostDetail, PostSummary } from "../../shared/api";
-import type { ApiError } from "../../shared/api";
-import type { ApiCaller } from "../testing/api-client";
-import { createSignedInCaller } from "../testing/api-client";
-import { answerBluesky, BLUESKY_APP_PASSWORD, BLUESKY_CREATE_RECORD, type FakeBluesky } from "../testing/fake-bluesky";
-import { createFakeEnv, type FakeEnv } from "../testing/fake-env";
-import { createFakeNetwork, type FakeNetwork } from "../testing/fake-network";
+import type { AccountSummary, ApiError, Page, PostDetail, PostSummary } from "../../shared/api";
+import { YOUTUBE_START_UPLOAD, YOUTUBE_UPLOAD } from "../testing/fake-youtube";
+import { createPostingHarness, type PostingHarness } from "../testing/posting-harness";
 
-let env: FakeEnv;
-let network: FakeNetwork;
-let call: ApiCaller;
-let bluesky: FakeBluesky;
+let world: PostingHarness;
+let rye: AccountSummary;
+let crumb: AccountSummary;
 
 beforeEach(async () => {
-  network = createFakeNetwork();
-  vi.stubGlobal("fetch", network.fetch);
-  env = createFakeEnv();
-  call = await createSignedInCaller(env, network);
-  bluesky = answerBluesky(network);
+  world = await createPostingHarness();
+  const channels = await world.connectYouTube();
+  rye = channels.find((c) => c.label === "ryeandco")!;
+  crumb = channels.find((c) => c.label === "crumbshots")!;
 });
 afterEach(() => vi.unstubAllGlobals());
 
-async function connectBluesky(handle: string): Promise<AccountSummary> {
-  const { body } = await call<{ accounts: AccountSummary[] }>("POST", "/api/providers/bluesky/connect", { values: { identifier: handle, appPassword: BLUESKY_APP_PASSWORD } });
-  return body.accounts[0]!;
-}
-
 async function publishNow(text: string, accounts: AccountSummary[]): Promise<PostDetail> {
-  const { status, body } = await call<PostDetail>("POST", "/api/posts", { text, accountIds: accounts.map((a) => a.id), schedule: { kind: "now" } });
+  const { status, body } = await world.postVideo(accounts, { text });
   expect(status).toBe(200);
   return body;
 }
 
-async function readPost(id: string): Promise<PostDetail> {
-  return (await call<PostDetail>("GET", `/api/posts/${id}`)).body;
+/** A post body that is valid apart from the text and accounts given, for checks that read the error. */
+async function buildPostBody(text: string, accountIds: string[]): Promise<Record<string, unknown>> {
+  return { text, mediaIds: [(await world.uploadVideo()).id], accountIds, optionsByProvider: { youtube: { title: "Rye day" } }, schedule: { kind: "now" } };
 }
 
-function countCreates(): number {
-  return network.requests.filter((r) => `${r.method} ${r.url.origin}${r.url.pathname}` === BLUESKY_CREATE_RECORD).length;
-}
+/** Whether a request to the upload route sends bytes, rather than asks how many arrived. */
+const isSendingBytes = (request: Request) => !(request.headers.get("content-range") ?? "").startsWith("bytes */");
 
-describe("publishing a text post now", () => {
-  it("posts to two Bluesky accounts and records where each went", async () => {
-    const ana = await connectBluesky("ana.bsky.social");
-    const studio = await connectBluesky("studio.bsky.social");
-
-    const created = await publishNow("Fresh rye loaves this Saturday", [ana, studio]);
-    await env.DELIVERY.runAlarms();
-    const { post, deliveries, events } = await readPost(created.post.id);
+describe("publishing a video post now", () => {
+  it("posts to two YouTube channels and records where each went", async () => {
+    const created = await publishNow("Fresh rye loaves this Saturday", [rye, crumb]);
+    await world.env.DELIVERY.runAlarms();
+    const { post, deliveries, events } = await world.readPost(created.post.id);
 
     expect(created.post.status).toBe("publishing");
     expect(created.deliveries.map((d) => d.status)).toEqual(["pending", "pending"]);
     expect(post).toMatchObject({ status: "published", publishedAt: expect.any(Number) });
     expect(deliveries.map((d) => [d.accountId, d.status, d.attemptCount])).toEqual([
-      [ana.id, "published", 1],
-      [studio.id, "published", 1],
+      [rye.id, "published", 1],
+      [crumb.id, "published", 1],
     ]);
-    expect(deliveries.every((d) => d.url?.startsWith("https://bsky.app/profile/"))).toBe(true);
-    expect(bluesky.posts.map((p) => [p.repo, p.text])).toEqual(
-      expect.arrayContaining([
-        ["did:plc:ana", "Fresh rye loaves this Saturday"],
-        ["did:plc:studio", "Fresh rye loaves this Saturday"],
-      ]),
-    );
-    expect(events.map((e) => e.type)).toEqual(["created", "publishing", "published", "published"]);
+    expect(deliveries.every((d) => d.url?.startsWith("https://www.youtube.com/watch?v="))).toBe(true);
+    expect(world.youtube.videos.map((v) => [v.metadata.snippet.title, v.metadata.snippet.description])).toEqual([
+      ["Rye day", "Fresh rye loaves this Saturday"],
+      ["Rye day", "Fresh rye loaves this Saturday"],
+    ]);
+    expect(events.map((e) => e.type)).toEqual(["created", "publishing", "published", "published", "media_deleted"]);
   });
 
-  it("never posts again when the database fails right after Bluesky accepted the post", async () => {
-    const ana = await connectBluesky("ana.bsky.social");
-    bluesky = answerBluesky(network, {
-      onCreate: async (request) => {
-        env.DB.failNext = /^UPDATE deliveries/;
-        return bluesky.create(request);
-      },
+  it("never uploads again when the database fails right after YouTube accepted the video", async () => {
+    const upload = world.youtube.routes[YOUTUBE_UPLOAD]!;
+    world.network.on(YOUTUBE_UPLOAD, async (request) => {
+      if (isSendingBytes(request)) world.env.DB.failNext = /^UPDATE deliveries/;
+      return upload(request);
     });
 
-    const created = await publishNow("Only once", [ana]);
-    await env.DELIVERY.runAlarms();
-    const { post, deliveries } = await readPost(created.post.id);
+    const created = await publishNow("Only once", [rye]);
+    await world.env.DELIVERY.runAlarms();
+    const { post, deliveries } = await world.readPost(created.post.id);
 
-    expect(countCreates()).toBe(1);
-    expect(bluesky.posts).toHaveLength(1);
-    expect(deliveries[0]).toMatchObject({ status: "published", platformPostId: expect.stringContaining("did:plc:ana") });
+    expect(world.countUploadStarts()).toBe(1);
+    expect(world.youtube.videos).toHaveLength(1);
+    expect(deliveries[0]).toMatchObject({ status: "published", platformPostId: world.youtube.videos[0]!.id });
     expect(post.status).toBe("published");
   });
 
-  it("checks before re-sending when Bluesky's answer was lost, and keeps that check across a database outage", async () => {
-    const ana = await connectBluesky("ana.bsky.social");
-    let createCount = 0;
-    bluesky = answerBluesky(network, {
-      onCreate: async (request) => {
-        createCount++;
-        await bluesky.create(request);
-        // The post landed, but the answer never arrived; then the database blips while the wait is saved.
-        env.DB.failNext = /^UPDATE deliveries/;
-        return new Response("bad gateway", { status: 502 });
-      },
+  it("asks the upload session before re-sending when YouTube's answer was lost, across a database outage", async () => {
+    const upload = world.youtube.routes[YOUTUBE_UPLOAD]!;
+    let sendCount = 0;
+    world.network.on(YOUTUBE_UPLOAD, async (request) => {
+      if (!isSendingBytes(request)) return upload(request);
+      sendCount++;
+      await upload(request);
+      // The video landed, but the answer never arrived; then the database blips while the wait is saved.
+      world.env.DB.failNext = /^UPDATE deliveries/;
+      return new Response("bad gateway", { status: 502 });
     });
 
-    const created = await publishNow("Lost answer", [ana]);
-    await env.DELIVERY.runAlarms();
-    const { deliveries } = await readPost(created.post.id);
+    const created = await publishNow("Lost answer", [rye]);
+    await world.env.DELIVERY.runAlarms();
+    const { deliveries } = await world.readPost(created.post.id);
 
-    expect(createCount).toBe(1);
-    expect(bluesky.posts).toHaveLength(1);
+    expect(sendCount).toBe(1);
+    expect(world.countUploadStarts()).toBe(1);
+    expect(world.youtube.videos).toHaveLength(1);
     expect(deliveries[0]?.status).toBe("published");
   });
 
   it("re-arms itself when the database is down, and publishes once it is back", async () => {
-    const ana = await connectBluesky("ana.bsky.social");
-    const created = await publishNow("Patience", [ana]);
+    const created = await publishNow("Patience", [rye]);
     const deliveryId = created.deliveries[0]!.id;
 
-    env.DB.failNext = /^SELECT \* FROM deliveries WHERE id/;
-    await env.DELIVERY.runAlarms({ until: Date.now() });
+    world.env.DB.failNext = /^SELECT \* FROM deliveries WHERE id/;
+    await world.env.DELIVERY.runAlarms({ until: Date.now() });
 
-    expect(countCreates()).toBe(0);
-    expect(env.DELIVERY.readAlarm(deliveryId)).toBeGreaterThan(Date.now());
-    await env.DELIVERY.runAlarms();
-    expect((await readPost(created.post.id)).post.status).toBe("published");
+    expect(world.countUploadStarts()).toBe(0);
+    expect(world.env.DELIVERY.readAlarm(deliveryId)).toBeGreaterThan(Date.now());
+    await world.env.DELIVERY.runAlarms();
+    expect((await world.readPost(created.post.id)).post.status).toBe("published");
   });
 
   it("fails a Delivery whose login is dead, asks for a reconnect, and still publishes the others", async () => {
-    const ana = await connectBluesky("ana.bsky.social");
-    const studio = await connectBluesky("studio.bsky.social");
-    bluesky = answerBluesky(network, {
-      onCreate: async (request) => {
-        const { repo } = (await request.clone().json()) as { repo: string };
-        if (repo === "did:plc:studio") return Response.json({ error: "AccountTakedown", message: "Account has been taken down" }, { status: 400 });
-        return bluesky.create(request);
-      },
-    });
+    const startUpload = world.youtube.routes[YOUTUBE_START_UPLOAD]!;
+    let startCount = 0;
+    // Both channels share one sign-in, so the refusal goes to whichever Delivery starts first.
+    world.network.on(YOUTUBE_START_UPLOAD, (request) =>
+      ++startCount === 1 ? Response.json({ error: { code: 401, message: "Invalid Credentials", errors: [{ reason: "authError" }] } }, { status: 401 }) : startUpload(request),
+    );
 
-    const created = await publishNow("Half and half", [ana, studio]);
-    await env.DELIVERY.runAlarms();
-    const { post, deliveries, events } = await readPost(created.post.id);
-    const accounts = (await call<AccountSummary[]>("GET", "/api/accounts")).body;
+    const created = await publishNow("Half and half", [rye, crumb]);
+    await world.env.DELIVERY.runAlarms();
+    const { post, deliveries, events } = await world.readPost(created.post.id);
+    const accounts = (await world.call<AccountSummary[]>("GET", "/api/accounts")).body;
+    const failed = deliveries.find((d) => d.status === "failed");
 
     expect(post.status).toBe("partial");
-    expect(deliveries.find((d) => d.accountId === studio.id)).toMatchObject({
-      status: "failed",
+    expect(world.youtube.videos).toHaveLength(1);
+    expect(failed).toMatchObject({
       retryBlock: "needs_reconnect",
-      error: { message: expect.stringContaining("taken down"), needsReconnect: true },
+      error: { message: expect.stringContaining("Reconnect"), needsReconnect: true },
     });
-    expect(accounts.find((a) => a.id === studio.id)?.status).toBe("needs_reconnect");
+    expect(accounts.find((a) => a.id === failed?.accountId)?.status).toBe("needs_reconnect");
     expect(events.map((e) => e.type)).toContain("failed");
   });
 });
 
 describe("disconnecting an account", () => {
   it("stops its unfinished Deliveries and says why, leaving other accounts' Deliveries alone", async () => {
-    const ana = await connectBluesky("ana.bsky.social");
-    const studio = await connectBluesky("studio.bsky.social");
-    const created = await publishNow("Before you go", [ana, studio]);
+    const created = await publishNow("Before you go", [rye, crumb]);
 
-    expect((await call("DELETE", `/api/accounts/${studio.id}`)).status).toBe(204);
-    await env.DELIVERY.runAlarms();
-    const { post, deliveries } = await readPost(created.post.id);
+    expect((await world.call("DELETE", `/api/accounts/${crumb.id}`)).status).toBe(204);
+    await world.env.DELIVERY.runAlarms();
+    const { post, deliveries } = await world.readPost(created.post.id);
 
-    expect(bluesky.posts.map((p) => p.repo)).toEqual(["did:plc:ana"]);
-    expect(deliveries.find((d) => d.accountId === studio.id)).toMatchObject({ status: "failed", error: { message: "The account was disconnected." } });
+    expect(world.youtube.videos).toHaveLength(1);
+    expect(deliveries.find((d) => d.accountId === rye.id)?.status).toBe("published");
+    expect(deliveries.find((d) => d.accountId === crumb.id)).toMatchObject({ status: "failed", error: { message: "The account was disconnected." } });
     expect(post.status).toBe("partial");
   });
 });
 
 describe("checking a post before it is accepted", () => {
   it("refuses text longer than a chosen Provider allows, naming the Provider", async () => {
-    const ana = await connectBluesky("ana.bsky.social");
-
-    const { status, body } = await call<ApiError>("POST", "/api/posts", { text: "a".repeat(301), accountIds: [ana.id], schedule: { kind: "now" } });
+    const { status, body } = await world.call<ApiError>("POST", "/api/posts", await buildPostBody("a".repeat(5001), [rye.id]));
 
     expect(status).toBe(400);
-    expect(body.error).toMatchObject({ code: "validation", field: "text", message: expect.stringContaining("Bluesky") });
+    expect(body.error).toMatchObject({ code: "validation", field: "text", message: expect.stringContaining("YouTube") });
   });
 
-  it("asks for text and for at least one account", async () => {
-    const ana = await connectBluesky("ana.bsky.social");
-
-    const empty = await call<ApiError>("POST", "/api/posts", { text: "  ", accountIds: [ana.id], schedule: { kind: "now" } });
-    const nobody = await call<ApiError>("POST", "/api/posts", { text: "hi", accountIds: [], schedule: { kind: "now" } });
-    const stranger = await call<ApiError>("POST", "/api/posts", { text: "hi", accountIds: ["acc_nope"], schedule: { kind: "now" } });
+  it("asks for text or a file, and for at least one account", async () => {
+    const empty = await world.call<ApiError>("POST", "/api/posts", { ...(await buildPostBody("  ", [rye.id])), mediaIds: [] });
+    const nobody = await world.call<ApiError>("POST", "/api/posts", await buildPostBody("hi", []));
+    const stranger = await world.call<ApiError>("POST", "/api/posts", await buildPostBody("hi", ["acc_nope"]));
 
     expect(empty.body.error).toMatchObject({ code: "validation", field: "text" });
     expect(nobody.body.error).toMatchObject({ code: "validation", field: "accountIds" });
@@ -191,10 +165,9 @@ describe("checking a post before it is accepted", () => {
   });
 
   it("refuses an account that must be reconnected first", async () => {
-    const ana = await connectBluesky("ana.bsky.social");
-    env.DB.rows("UPDATE accounts SET status = 'needs_reconnect' RETURNING id");
+    world.env.DB.rows("UPDATE accounts SET status = 'needs_reconnect' RETURNING id");
 
-    const { status, body } = await call<ApiError>("POST", "/api/posts", { text: "hi", accountIds: [ana.id], schedule: { kind: "now" } });
+    const { status, body } = await world.call<ApiError>("POST", "/api/posts", await buildPostBody("hi", [rye.id]));
 
     expect(status).toBe(409);
     expect(body.error.code).toBe("needs_reconnect");
@@ -203,30 +176,28 @@ describe("checking a post before it is accepted", () => {
 
 describe("the posts list", () => {
   it("lists posts newest first, a page at a time, with each Delivery's state", async () => {
-    const ana = await connectBluesky("ana.bsky.social");
-    for (const text of ["first", "second", "third"]) await publishNow(text, [ana]);
-    await env.DELIVERY.runAlarms();
+    for (const text of ["first", "second", "third"]) await publishNow(text, [rye]);
+    await world.env.DELIVERY.runAlarms();
 
-    const page1 = (await call<Page<PostSummary>>("GET", "/api/posts?limit=2")).body;
-    const page2 = (await call<Page<PostSummary>>("GET", `/api/posts?limit=2&cursor=${page1.nextCursor}`)).body;
-    const published = (await call<Page<PostSummary>>("GET", "/api/posts?status=published")).body;
+    const page1 = (await world.call<Page<PostSummary>>("GET", "/api/posts?limit=2")).body;
+    const page2 = (await world.call<Page<PostSummary>>("GET", `/api/posts?limit=2&cursor=${page1.nextCursor}`)).body;
+    const published = (await world.call<Page<PostSummary>>("GET", "/api/posts?status=published")).body;
 
     expect(page1.items.map((p) => p.text)).toEqual(["third", "second"]);
     expect(page2).toMatchObject({ items: [expect.objectContaining({ text: "first" })], nextCursor: null });
-    expect(page1.items[0]?.deliveries).toEqual([expect.objectContaining({ accountId: ana.id, providerId: "bluesky", status: "published" })]);
+    expect(page1.items[0]?.deliveries).toEqual([expect.objectContaining({ accountId: rye.id, providerId: "youtube", status: "published" })]);
     expect(published.items).toHaveLength(3);
   });
 
   it("deletes a post from Fanout and stops its Deliveries", async () => {
-    const ana = await connectBluesky("ana.bsky.social");
-    const created = await publishNow("Never mind", [ana]);
+    const created = await publishNow("Never mind", [rye]);
 
-    const removed = await call("DELETE", `/api/posts/${created.post.id}`);
-    await env.DELIVERY.runAlarms();
-    const missing = await call("GET", `/api/posts/${created.post.id}`);
+    const removed = await world.call("DELETE", `/api/posts/${created.post.id}`);
+    await world.env.DELIVERY.runAlarms();
+    const missing = await world.call("GET", `/api/posts/${created.post.id}`);
 
     expect(removed.status).toBe(204);
     expect(missing.status).toBe(404);
-    expect(countCreates()).toBe(0);
+    expect(world.countUploadStarts()).toBe(0);
   });
 });

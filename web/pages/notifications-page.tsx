@@ -49,7 +49,6 @@ export function NotificationsPage() {
               {item.suggestion ? <span className="text-muted text-sm">{item.suggestion}</span> : null}
               <span className="text-muted text-[13px]">
                 {formatWhen(item.createdAt, bootstrap.settings.timezone)}
-                {item.emailedAt ? " · emailed" : ""}
               </span>
             </div>
             <div className="flex gap-2">

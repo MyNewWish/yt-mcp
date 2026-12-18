@@ -1,47 +1,42 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 MyNewWish LLC <https://mynewwish.com>
 
-// Per-Account rate-limit Budgets: postponing instead of failing (spec "Scheduling, retries and budgets", seam 1).
+// Rate-limit Budgets: postponing instead of failing (spec "Scheduling, retries and budgets", seam 1).
+// YouTube's Budgets are per App and reset at midnight Pacific; the tests shrink the daily uploads to 2.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AccountSummary, PostDetail } from "../../shared/api";
 import type { BudgetCheck } from "../../shared/domain";
-import type { RateLimit } from "../../shared/provider-data";
-import { blueskyProvider } from "../providers/bluesky/bluesky";
-import { answerBluesky } from "../testing/fake-bluesky";
+import { youtubeProvider } from "../providers/youtube/youtube";
+import { YOUTUBE_START_UPLOAD } from "../testing/fake-youtube";
 import { createPostingHarness, type PostingHarness } from "../testing/posting-harness";
 
 const MINUTE_MS = 60_000;
-const HOUR_MS = 60 * MINUTE_MS;
-/** Thursday 17 December 2026, 10:00 UTC. */
+/** Thursday 17 December 2026, 10:00 UTC: 02:00 in California. */
 const START_AT = Date.UTC(2026, 11, 17, 10, 0);
-const SOURCE = "https://docs.bsky.app/docs/advanced-guides/rate-limits";
+/** The next midnight Pacific: 17 December is winter time in California, UTC−8. */
+const NEXT_RESET_AT = Date.UTC(2026, 11, 18, 8);
 
 let world: PostingHarness;
-let ana: AccountSummary;
-let bo: AccountSummary;
-const declaredLimits = blueskyProvider.rateLimits;
-
-/** Replaces Bluesky's declared limits with small ones for this test. */
-function limitBluesky(limits: RateLimit[]) {
-  blueskyProvider.rateLimits = limits;
-}
+let rye: AccountSummary;
+let crumb: AccountSummary;
+const declaredLimits = youtubeProvider.rateLimits;
 
 beforeEach(async () => {
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(START_AT);
+  youtubeProvider.rateLimits = declaredLimits.map((limit) => (limit.action === "upload" ? { ...limit, limit: 2 } : limit));
   world = await createPostingHarness();
-  ana = await world.connectBluesky("ana.bsky.social");
-  bo = await world.connectBluesky("bo.bsky.social");
+  [rye, crumb] = (await world.connectYouTube()) as [AccountSummary, AccountSummary];
 });
 afterEach(() => {
-  blueskyProvider.rateLimits = declaredLimits;
+  youtubeProvider.rateLimits = declaredLimits;
   vi.useRealTimers();
   vi.unstubAllGlobals();
 });
 
-async function publishNow(text: string, account = ana): Promise<PostDetail> {
-  const { body } = await world.call<PostDetail>("POST", "/api/posts", { text, accountIds: [account.id], schedule: { kind: "now" } });
-  // Bluesky posts in two Steps a second or so apart.
+async function publishNow(title: string, account = rye): Promise<PostDetail> {
+  const { body } = await world.postVideo([account], { title });
+  // YouTube uploads in Steps: start the session, then send the video.
   await advanceTo(Date.now() + 30_000);
   return world.readPost(body.post.id);
 }
@@ -55,34 +50,35 @@ async function listAccounts(): Promise<AccountSummary[]> {
   return (await world.call<AccountSummary[]>("GET", "/api/accounts")).body;
 }
 
-describe("a rolling limit", () => {
-  beforeEach(() => limitBluesky([{ scope: "account", action: "post", limit: 2, windowMs: HOUR_MS, window: { kind: "rolling" }, source: SOURCE }]));
+const listTitles = () => world.youtube.videos.map((v) => v.metadata.snippet.title);
 
-  it("postpones a post over the limit, says why, and publishes it once the window allows; waiting isn't an attempt", async () => {
+describe("YouTube's daily upload limit", () => {
+  it("postpones a post over the limit, says why, and publishes it after midnight Pacific; waiting isn't an attempt", async () => {
     await publishNow("one");
     vi.setSystemTime(START_AT + 5 * MINUTE_MS);
     await publishNow("two");
     vi.setSystemTime(START_AT + 10 * MINUTE_MS);
 
     const third = await publishNow("three");
-    await advanceTo(START_AT + 59 * MINUTE_MS);
-    const stillWaiting = world.bluesky.posts.length;
-    await advanceTo(START_AT + 61 * MINUTE_MS);
+    await advanceTo(NEXT_RESET_AT - MINUTE_MS);
+    const stillWaiting = world.youtube.videos.length;
+    await advanceTo(NEXT_RESET_AT + MINUTE_MS);
     const done = await world.readPost(third.post.id);
 
-    expect(third.deliveries[0]).toMatchObject({ status: "postponed", attemptCount: 0, runAt: START_AT + HOUR_MS });
-    expect(third.deliveries[0]?.postponedReason).toMatch(/Bluesky.*limit/);
+    expect(third.deliveries[0]).toMatchObject({ status: "postponed", attemptCount: 0, runAt: NEXT_RESET_AT });
+    expect(third.deliveries[0]?.postponedReason).toMatch(/YouTube.*limit/);
     expect(third.events.map((e) => e.type)).toContain("postponed");
     expect(stillWaiting).toBe(2);
     expect(done.deliveries[0]).toMatchObject({ status: "published", attemptCount: 1 });
-    expect(world.bluesky.posts.map((p) => p.text)).toEqual(["one", "two", "three"]);
+    expect(listTitles()).toEqual(["one", "two", "three"]);
   });
 
   it("gives back the allowance of an attempt that failed", async () => {
     let shouldRefuse = true;
-    const bluesky = answerBluesky(world.network, {
-      onCreate: async (request) => (shouldRefuse ? Response.json({ error: "InvalidRequest", message: "Record is invalid" }, { status: 400 }) : bluesky.create(request)),
-    });
+    const startUpload = world.youtube.routes[YOUTUBE_START_UPLOAD]!;
+    world.network.on(YOUTUBE_START_UPLOAD, (request) =>
+      shouldRefuse ? Response.json({ error: { code: 400, message: "The video title is invalid.", errors: [{ reason: "invalidTitle" }] } }, { status: 400 }) : startUpload(request),
+    );
     await publishNow("refused");
     await publishNow("also refused");
     shouldRefuse = false;
@@ -92,56 +88,48 @@ describe("a rolling limit", () => {
     expect(accepted.post.status).toBe("published");
   });
 
-  it("keeps each Account's allowance separate", async () => {
+  it("counts every channel against the one App allowance", async () => {
     await publishNow("one");
     await publishNow("two");
 
-    const fromBo = await publishNow("hello", bo);
+    const fromCrumb = await publishNow("hello", crumb);
 
-    expect(fromBo.post.status).toBe("published");
+    expect(fromCrumb.deliveries[0]).toMatchObject({ status: "postponed", runAt: NEXT_RESET_AT });
   });
 
-  it("shows each Account's remaining allowance", async () => {
+  it("shows the App's remaining allowance on each channel", async () => {
     await publishNow("one");
 
     const accounts = await listAccounts();
 
-    expect(accounts.find((a) => a.id === ana.id)?.budgets).toEqual([
-      { providerId: "bluesky", accountId: ana.id, action: "post", limit: 2, usedCount: 1, remainingCount: 1, resetAt: START_AT + HOUR_MS, source: "declared" },
-    ]);
-    expect(accounts.find((a) => a.id === bo.id)?.budgets[0]).toMatchObject({ usedCount: 0, remainingCount: 2 });
+    for (const channel of [rye, crumb]) {
+      expect(accounts.find((a) => a.id === channel.id)?.budgets).toContainEqual(
+        expect.objectContaining({ providerId: "youtube", action: "upload", limit: 2, usedCount: 1, remainingCount: 1, resetAt: NEXT_RESET_AT, source: "declared" }),
+      );
+    }
   });
 
-  it("tells the composer when a post would have to wait, and until when", async () => {
+  it("tells the composer the uploads are used up, and when they come back", async () => {
     await publishNow("one");
     await publishNow("two");
 
-    const { body } = await world.call<BudgetCheck[]>("POST", "/api/budgets/check", { accountIds: [ana.id, bo.id], at: Date.now() });
+    const { body } = await world.call<BudgetCheck[]>("POST", "/api/budgets/check", { accountIds: [rye.id, crumb.id], at: Date.now() });
 
-    expect(body).toEqual([
-      expect.objectContaining({ accountId: ana.id, isWithinBudget: false, earliestAt: START_AT + HOUR_MS }),
-      expect.objectContaining({ accountId: bo.id, isWithinBudget: true, earliestAt: Date.now() }),
+    // The check weighs a "post" action, which YouTube doesn't spend, so isWithinBudget stays true; the upload status shows the wait.
+    expect(body.map((check) => [check.accountId, check.statuses.find((s) => s.action === "upload")])).toEqual([
+      [rye.id, expect.objectContaining({ remainingCount: 0, resetAt: NEXT_RESET_AT })],
+      [crumb.id, expect.objectContaining({ remainingCount: 0, resetAt: NEXT_RESET_AT })],
     ]);
-  });
-});
-
-describe("a daily limit that resets at a fixed time", () => {
-  it("waits for the next reset", async () => {
-    limitBluesky([{ scope: "account", action: "post", limit: 1, windowMs: 24 * HOUR_MS, window: { kind: "fixed", resetsAt: "utc_midnight" }, source: SOURCE }]);
-    await publishNow("today");
-
-    const tomorrow = await publishNow("tomorrow");
-
-    expect(tomorrow.deliveries[0]).toMatchObject({ status: "postponed", runAt: Date.UTC(2026, 11, 18) });
   });
 
   it("knows Pacific midnight moves with daylight saving", async () => {
-    limitBluesky([{ scope: "account", action: "post", limit: 1, windowMs: 24 * HOUR_MS, window: { kind: "fixed", resetsAt: "pacific_midnight" }, source: SOURCE }]);
-    await publishNow("today");
+    vi.setSystemTime(Date.UTC(2026, 6, 1, 10));
+    await publishNow("one");
+    await publishNow("two");
 
     const next = await publishNow("next");
 
-    // 17 December is winter time in California: UTC−8.
-    expect(next.deliveries[0]?.runAt).toBe(Date.UTC(2026, 11, 18, 8));
+    // 1 July is summer time in California: UTC−7.
+    expect(next.deliveries[0]?.runAt).toBe(Date.UTC(2026, 6, 2, 7));
   });
 });

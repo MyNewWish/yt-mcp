@@ -8,8 +8,7 @@ import type { AppEnv } from "../http/app-env";
 import { createErrorResponse } from "../http/errors";
 import { readJsonObject } from "../http/field-values";
 import { writeSetting } from "../settings";
-import { explainEmailError } from "../notifications/email-notifier";
-import { readEmailStatus, readSettings } from "./bootstrap";
+import { readSettings } from "./bootstrap";
 
 /** Whether the runtime knows this IANA time zone. */
 function isTimeZone(value: string): boolean {
@@ -25,25 +24,6 @@ function isTimeZone(value: string): boolean {
 export const settingsRoutes = new Hono<AppEnv>();
 
 settingsRoutes.get("/", async (c) => c.json(await readSettings(c.env)));
-
-/** Sends a test email to the recipients, saying in plain words what Cloudflare refused. */
-settingsRoutes.post("/test-email", async (c) => {
-  const status = readEmailStatus(c.env);
-  if (!c.env.EMAIL || !status.from) return createErrorResponse("conflict", "Email is off: add the EMAIL binding and EMAIL_FROM first.");
-  if (status.recipients.length === 0) return createErrorResponse("conflict", "There's no one to email: set NOTIFY_EMAILS or ALLOWED_EMAILS.");
-  const origin = new URL(c.req.url).origin;
-  try {
-    await c.env.EMAIL.send({
-      from: status.from,
-      to: status.recipients,
-      subject: "Fanout: test email",
-      text: `Notification emails from your Fanout at ${origin} work. You'll get one when a post fails, an account needs reconnecting, or a login is about to expire.`,
-    });
-  } catch (error) {
-    return createErrorResponse("conflict", explainEmailError(error));
-  }
-  return c.json({ sentTo: status.recipients });
-});
 
 settingsRoutes.patch("/", async (c) => {
   const body = await readJsonObject(c.req.raw);

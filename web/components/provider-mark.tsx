@@ -2,7 +2,7 @@
 // Copyright (c) 2026 MyNewWish LLC <https://mynewwish.com>
 
 /** The short letter mark the design uses for each Provider. */
-const MARKS: Record<string, string> = { bluesky: "Bs", x: "X", linkedin: "in", threads: "Th", instagram: "Ig", facebook: "f", tiktok: "Tt", youtube: "Yt" };
+const MARKS: Record<string, string> = { youtube: "Yt" };
 
 /** A Provider's letter mark in a soft square. */
 export function ProviderMark({ providerId, name, size = 40 }: { providerId: string; name: string; size?: number }) {

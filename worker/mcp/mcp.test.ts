@@ -8,20 +8,28 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AccountSummary, ActivityEntry, McpClient, Page, PostDetail } from "../../shared/api";
 import { createPkceChallenge, createRandomToken } from "../crypto";
 import worker from "../index";
-import { answerBluesky } from "../testing/fake-bluesky";
 import { createFakeContext } from "../testing/fake-env";
+import { YOUTUBE_START_UPLOAD } from "../testing/fake-youtube";
 import { createPostingHarness, type PostingHarness } from "../testing/posting-harness";
 import { ORIGIN, signIn } from "../testing/sign-in";
 
 const REDIRECT_URI = "http://127.0.0.1:33418/callback";
 
 let world: PostingHarness;
+let channels: AccountSummary[];
 let account: AccountSummary;
+const YOUTUBE_OPTIONS = { youtube: { title: "Rye day" } };
 
 beforeEach(async () => {
   world = await createPostingHarness();
-  account = await world.connectBluesky("rye.bsky.social");
+  channels = await world.connectYouTube();
+  account = channels[0]!;
 });
+
+/** A video uploaded in the dashboard, for a post YouTube will take. */
+async function uploadVideoId(): Promise<string> {
+  return (await world.uploadVideo()).id;
+}
 afterEach(() => vi.unstubAllGlobals());
 
 /** A request to the Worker as a browser or client would send it. */
@@ -150,35 +158,43 @@ describe("the tools", () => {
     const accounts = await callTool<AccountSummary[]>(client, "list_accounts");
     // Tomorrow at 09:00 in UTC+01:00, written as an agent would.
     const at = new Date(Date.now() + 86_400_000).toISOString().slice(0, 10) + "T09:00:00+01:00";
-    const created = await callTool<PostDetail>(client, "create_post", { text: "Rye from an agent", accountIds: [account.id], schedule: { kind: "at", at } });
+    const created = await callTool<PostDetail>(client, "create_post", {
+      text: "Rye from an agent",
+      accountIds: [account.id],
+      mediaIds: [await uploadVideoId()],
+      optionsByProvider: YOUTUBE_OPTIONS,
+      schedule: { kind: "at", at },
+    });
     const post = created.value as PostDetail;
     const seen = await world.readPost(post.post.id);
 
     expect(tools).toContain("create_post");
-    expect((accounts.value as AccountSummary[]).map((a) => a.id)).toEqual([account.id]);
+    expect((accounts.value as AccountSummary[]).map((a) => a.id).sort()).toEqual(channels.map((c) => c.id).sort());
     expect(seen.post).toMatchObject({ status: "scheduled", scheduledAt: Date.parse(at) });
     expect(seen.events.map((e) => e.message)).toContain("Created from an MCP client");
   });
 
   it("publishes once for a repeated idempotency key", async () => {
     const client = await connectMcp((await authorizeClient()).accessToken);
-    const input = { text: "Once only", accountIds: [account.id], schedule: { kind: "now" }, idempotencyKey: "agent-42" };
+    const input = { text: "Once only", accountIds: [account.id], mediaIds: [await uploadVideoId()], optionsByProvider: YOUTUBE_OPTIONS, schedule: { kind: "now" }, idempotencyKey: "agent-42" };
 
     const first = await callTool<PostDetail>(client, "create_post", input);
     const second = await callTool<PostDetail>(client, "create_post", input);
     await world.env.DELIVERY.runAlarms();
 
     expect((second.value as PostDetail).post.id).toBe((first.value as PostDetail).post.id);
-    expect(world.countBlueskyCreates()).toBe(1);
+    expect(world.countUploadStarts()).toBe(1);
   });
 
   it("explains refusals the agent can fix, and frees the key for the fixed call", async () => {
     const client = await connectMcp((await authorizeClient()).accessToken);
 
-    const refused = await callTool(client, "create_post", { text: "x".repeat(400), accountIds: [account.id], schedule: { kind: "now" }, idempotencyKey: "k" });
-    const fixed = await callTool<PostDetail>(client, "create_post", { text: "Short", accountIds: [account.id], schedule: { kind: "now" }, idempotencyKey: "k" });
+    const mediaIds = [await uploadVideoId()];
 
-    expect(refused).toMatchObject({ isError: true, value: expect.stringContaining("300") });
+    const refused = await callTool(client, "create_post", { text: "x".repeat(5001), accountIds: [account.id], mediaIds, optionsByProvider: YOUTUBE_OPTIONS, schedule: { kind: "now" }, idempotencyKey: "k" });
+    const fixed = await callTool<PostDetail>(client, "create_post", { text: "Rye", accountIds: [account.id], mediaIds, optionsByProvider: YOUTUBE_OPTIONS, schedule: { kind: "now" }, idempotencyKey: "k" });
+
+    expect(refused).toMatchObject({ isError: true, value: expect.stringContaining("5,000") });
     expect(fixed.isError).toBe(false);
   });
 
@@ -186,33 +202,16 @@ describe("the tools", () => {
     await world.env.DB.prepare("UPDATE accounts SET status = 'needs_reconnect'").run();
     const client = await connectMcp((await authorizeClient()).accessToken);
 
-    const result = await callTool(client, "create_post", { text: "Hi", accountIds: [account.id], schedule: { kind: "now" } });
+    const result = await callTool(client, "create_post", { text: "Hi", accountIds: [account.id], mediaIds: [await uploadVideoId()], optionsByProvider: YOUTUBE_OPTIONS, schedule: { kind: "now" } });
 
     expect(result.value).toMatchObject({ needsBrowser: true, url: `${ORIGIN}/accounts` });
-  });
-
-  it("tells the agent when media storage is full, both when asking for an upload URL and when using one", async () => {
-    const client = await connectMcp((await authorizeClient()).accessToken);
-    const bytes = new Uint8Array(2048).fill(1);
-    const issued = (await callTool<{ uploadUrl: string; headers: Record<string, string> }>(client, "create_media_upload", { filename: "loaf.png", contentType: "image/png", sizeBytes: bytes.length })).value as {
-      uploadUrl: string;
-      headers: Record<string, string>;
-    };
-    world.env.MEDIA_STORAGE_LIMIT_GB = "0.000001";
-
-    const refused = await callTool(client, "create_media_upload", { filename: "loaf.png", contentType: "image/png", sizeBytes: bytes.length });
-    const put = await worker.fetch(new Request(issued.uploadUrl, { method: "PUT", headers: issued.headers, body: bytes }), world.env, createFakeContext());
-
-    expect(refused.isError).toBe(true);
-    expect(refused.value).toContain("storage is full");
-    expect(put.status).toBe(400);
   });
 
   it("uploads media through a single-use URL and posts it", async () => {
     const client = await connectMcp((await authorizeClient()).accessToken);
     const bytes = new Uint8Array(2048).fill(1);
 
-    const upload = (await callTool<{ mediaId: string; uploadUrl: string; headers: Record<string, string> }>(client, "create_media_upload", { filename: "loaf.png", contentType: "image/png", sizeBytes: bytes.length })).value as {
+    const upload = (await callTool<{ mediaId: string; uploadUrl: string; headers: Record<string, string> }>(client, "create_media_upload", { filename: "rye.mp4", contentType: "video/mp4", sizeBytes: bytes.length })).value as {
       mediaId: string;
       uploadUrl: string;
       headers: Record<string, string>;
@@ -221,7 +220,7 @@ describe("the tools", () => {
     const first = await put();
     const again = await put();
     const forged = await worker.fetch(new Request(upload.uploadUrl.replace("size=2048", "size=99"), { method: "PUT", headers: upload.headers, body: bytes }), world.env, createFakeContext());
-    const created = await callTool<PostDetail>(client, "create_post", { text: "Fresh loaf", accountIds: [account.id], mediaIds: [upload.mediaId], schedule: { kind: "draft" } });
+    const created = await callTool<PostDetail>(client, "create_post", { text: "Fresh loaf", accountIds: [account.id], mediaIds: [upload.mediaId], optionsByProvider: YOUTUBE_OPTIONS, schedule: { kind: "draft" } });
 
     expect(first.status).toBe(200);
     expect(again.status).toBe(409);
@@ -295,10 +294,10 @@ describe("Activity", () => {
   });
 
   it("records a retry with the retried Delivery ids, as the dashboard does", async () => {
-    answerBluesky(world.network, { onCreate: () => Response.json({ error: "InvalidRequest", message: "Record is invalid" }, { status: 400 }) });
-    const { body: failed } = await world.call<PostDetail>("POST", "/api/posts", { text: "Rye", accountIds: [account.id], schedule: { kind: "now" } });
+    world.network.on(YOUTUBE_START_UPLOAD, () => Response.json({ error: { code: 400, message: "Invalid video", errors: [{ reason: "invalidVideoMetadata", message: "Invalid video" }] } }, { status: 400 }));
+    const { body: failed } = await world.postVideo([account]);
     await world.env.DELIVERY.runAlarms({ until: Date.now() + 60_000 });
-    answerBluesky(world.network);
+    world.network.on(YOUTUBE_START_UPLOAD, world.youtube.routes[YOUTUBE_START_UPLOAD]!);
     const client = await connectMcp((await authorizeClient()).accessToken);
 
     await callTool(client, "retry_delivery", { postId: failed.post.id });
@@ -320,21 +319,21 @@ describe("Activity", () => {
   it("records a refused change as failed, with the reason the agent was given", async () => {
     const client = await connectMcp((await authorizeClient("Cursor")).accessToken);
 
-    const refused = await callTool(client, "create_post", { text: "x".repeat(400), accountIds: [account.id], schedule: { kind: "now" } });
+    const refused = await callTool(client, "create_post", { text: "x".repeat(5001), accountIds: [account.id], mediaIds: [await uploadVideoId()], optionsByProvider: YOUTUBE_OPTIONS, schedule: { kind: "now" } });
     const missing = await callTool(client, "delete_post", { postId: "post_gone" });
 
     expect(await readMcpActivity()).toEqual([
       expect.objectContaining({ action: "post_create", clientName: "Cursor", target: { kind: "post", id: null, label: null }, detail: { mode: "now", accountIds: [account.id] }, outcome: "failed", failure: refused.value }),
       expect.objectContaining({ action: "post_delete", target: { kind: "post", id: "post_gone", label: null }, outcome: "failed", failure: missing.value }),
     ]);
-    expect(refused.value).toContain("300");
+    expect(refused.value).toContain("5,000");
   });
 
   it("records a change that needs the dashboard as failed, with what the agent was told", async () => {
     await world.env.DB.prepare("UPDATE accounts SET status = 'needs_reconnect'").run();
     const client = await connectMcp((await authorizeClient()).accessToken);
 
-    const result = await callTool<{ message: string }>(client, "create_post", { text: "Hi", accountIds: [account.id], schedule: { kind: "now" } });
+    const result = await callTool<{ message: string }>(client, "create_post", { text: "Hi", accountIds: [account.id], mediaIds: [await uploadVideoId()], optionsByProvider: YOUTUBE_OPTIONS, schedule: { kind: "now" } });
 
     expect(await readMcpActivity()).toEqual([expect.objectContaining({ action: "post_create", outcome: "failed", failure: (result.value as { message: string }).message })]);
   });

@@ -5,29 +5,31 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AccountSummary, ApiError, Bootstrap, Page, PostDetail } from "../../shared/api";
 import type { Notification } from "../../shared/domain";
-import { answerBluesky, type FakeBluesky } from "../testing/fake-bluesky";
+import { YOUTUBE_START_UPLOAD } from "../testing/fake-youtube";
 import { createPostingHarness, type PostingHarness } from "../testing/posting-harness";
 
 const MINUTE_MS = 60_000;
 
 let world: PostingHarness;
-let ana: AccountSummary;
-let bluesky: FakeBluesky;
-/** What Bluesky answers to each create, in order; once used up, it accepts. */
-let answers: ("busy" | "refuse")[];
+let rye: AccountSummary;
+let crumb: AccountSummary;
+/** What YouTube answers to each upload start, in order; once used up, it accepts. */
+let answers: ("busy" | "refuse" | "logged_out")[];
+
+const googleError = (status: number, reason: string, message: string) => Response.json({ error: { code: status, message, errors: [{ reason, message }] } }, { status });
 
 beforeEach(async () => {
   vi.useFakeTimers({ toFake: ["Date"] });
   world = await createPostingHarness();
-  ana = await world.connectBluesky("ana.bsky.social");
+  [rye, crumb] = (await world.connectYouTube()) as [AccountSummary, AccountSummary];
   answers = [];
-  bluesky = answerBluesky(world.network, {
-    onCreate: async (request) => {
-      const answer = answers.shift();
-      if (answer === "busy") return Response.json({ error: "RateLimitExceeded", message: "Too many requests" }, { status: 429 });
-      if (answer === "refuse") return Response.json({ error: "InvalidRequest", message: "Record is invalid" }, { status: 400 });
-      return bluesky.create(request);
-    },
+  const startUpload = world.youtube.routes[YOUTUBE_START_UPLOAD]!;
+  world.network.on(YOUTUBE_START_UPLOAD, async (request) => {
+    const answer = answers.shift();
+    if (answer === "busy") return googleError(503, "backendError", "Backend Error");
+    if (answer === "refuse") return googleError(400, "invalidTitle", "The video title is invalid.");
+    if (answer === "logged_out") return googleError(401, "authError", "Invalid Credentials");
+    return startUpload(request);
   });
 });
 afterEach(() => {
@@ -35,9 +37,8 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-async function publishNow(accounts: AccountSummary[] = [ana]): Promise<PostDetail> {
-  const { body } = await world.call<PostDetail>("POST", "/api/posts", { text: "Rye is back", accountIds: accounts.map((a) => a.id), schedule: { kind: "now" } });
-  return body;
+async function publishNow(accounts: AccountSummary[] = [rye]): Promise<PostDetail> {
+  return (await world.postVideo(accounts, { text: "Rye is back" })).body;
 }
 
 /** Runs every alarm due up to `at`, moving the clock with them, and leaves the clock at `at`. */
@@ -61,13 +62,13 @@ describe("automatic retries", () => {
     const created = await publishNow();
 
     await advanceTo(startAt + 30_000);
-    const afterFirst = world.countBlueskyCreates();
+    const afterFirst = world.countUploadStarts();
     await advanceTo(startAt + 2 * MINUTE_MS);
-    const afterSecond = world.countBlueskyCreates();
+    const afterSecond = world.countUploadStarts();
     await advanceTo(startAt + 60 * MINUTE_MS);
     const detail = await world.readPost(created.post.id);
 
-    expect([afterFirst, afterSecond, world.countBlueskyCreates()]).toEqual([1, 2, 4]);
+    expect([afterFirst, afterSecond, world.countUploadStarts()]).toEqual([1, 2, 4]);
     expect(detail.post.status).toBe("failed");
     expect(detail.deliveries[0]).toMatchObject({ status: "failed", attemptCount: 4, autoRetryCount: 3 });
     expect(detail.events.filter((e) => e.type === "retry").map((e) => e.message)).toEqual([
@@ -86,7 +87,7 @@ describe("automatic retries", () => {
     await advanceTo(Date.now() + 10 * MINUTE_MS);
 
     expect((await world.readPost(created.post.id)).post.status).toBe("published");
-    expect(bluesky.posts).toHaveLength(1);
+    expect(world.youtube.videos).toHaveLength(1);
     expect(await listNotifications()).toEqual([]);
   });
 
@@ -96,7 +97,7 @@ describe("automatic retries", () => {
 
     await advanceTo(Date.now() + 60 * MINUTE_MS);
 
-    expect(world.countBlueskyCreates()).toBe(1);
+    expect(world.countUploadStarts()).toBe(1);
     expect((await world.readPost(created.post.id)).deliveries[0]).toMatchObject({ status: "failed", autoRetryCount: 0 });
     expect(await listNotifications()).toHaveLength(1);
   });
@@ -121,7 +122,7 @@ describe("the Retry button", () => {
 
     expect(retried.status).toBe(200);
     expect(again.status).toBe(409);
-    expect(world.countBlueskyCreates()).toBe(2);
+    expect(world.countUploadStarts()).toBe(2);
     expect(detail.deliveries[0]).toMatchObject({ status: "failed", attemptCount: 2 });
     expect(detail.events.map((e) => e.type)).toContain("manual_retry");
     expect(await listNotifications()).toHaveLength(1);
@@ -134,46 +135,39 @@ describe("the Retry button", () => {
     await advanceTo(Date.now() + MINUTE_MS);
 
     expect((await world.readPost(failed.post.id)).post.status).toBe("published");
-    expect(bluesky.posts).toHaveLength(1);
+    expect(world.youtube.videos).toHaveLength(1);
   });
 
   it("retries every failed Delivery of a post at once", async () => {
-    const bo = await world.connectBluesky("bo.bsky.social");
     answers = ["refuse", "refuse"];
-    const created = await publishNow([ana, bo]);
+    const created = await publishNow([rye, crumb]);
     await advanceTo(Date.now() + MINUTE_MS);
 
     await world.call("POST", `/api/posts/${created.post.id}/retry`, {});
     await advanceTo(Date.now() + MINUTE_MS);
 
     expect((await world.readPost(created.post.id)).post.status).toBe("published");
-    expect(bluesky.posts.map((p) => p.repo).sort()).toEqual(["did:plc:ana", "did:plc:bo"]);
+    expect(world.youtube.videos).toHaveLength(2);
   });
 
   it("refuses until a dead login is reconnected", async () => {
     const failed = await failForGood();
-    await world.env.DB.prepare("UPDATE accounts SET status = 'needs_reconnect' WHERE id = ?").bind(ana.id).run();
+    await world.env.DB.prepare("UPDATE accounts SET status = 'needs_reconnect' WHERE id = ?").bind(rye.id).run();
 
     const refused = await world.call<ApiError>("POST", `/api/posts/${failed.post.id}/retry`, {});
 
     expect(refused.status).toBe(409);
     expect(refused.body.error.code).toBe("needs_reconnect");
-    expect(world.countBlueskyCreates()).toBe(1);
+    expect(world.countUploadStarts()).toBe(1);
   });
 
   it("offers Try again once a dead login is reconnected", async () => {
-    answers = [];
-    bluesky = answerBluesky(world.network, {
-      onCreate: async (request) => (answers.length ? bluesky.create(request) : Response.json({ error: "ExpiredToken", message: "Token has expired" }, { status: 400 })),
-    });
-    world.network.on("POST https://bsky.social/xrpc/com.atproto.server.refreshSession", () => Response.json({ error: "ExpiredToken", message: "Token has expired" }, { status: 400 }));
-    world.network.on("POST https://bsky.social/xrpc/com.atproto.server.createSession", () => Response.json({ error: "AuthenticationRequired", message: "Invalid identifier or password" }, { status: 401 }));
+    answers = ["logged_out"];
     const created = await publishNow();
     await advanceTo(Date.now() + MINUTE_MS);
     const blocked = (await world.readPost(created.post.id)).deliveries[0];
 
-    answerBluesky(world.network);
-    await world.connectBluesky("ana.bsky.social");
+    await world.connectYouTube();
     const unblocked = (await world.readPost(created.post.id)).deliveries[0];
 
     expect(blocked).toMatchObject({ status: "failed", retryBlock: "needs_reconnect" });

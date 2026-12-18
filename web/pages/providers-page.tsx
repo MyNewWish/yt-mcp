@@ -33,7 +33,7 @@ export function ProvidersPage() {
     <div className="mx-auto flex max-w-[1160px] flex-col gap-6 px-6 pt-8 pb-14">
       <PageTitle
         title="Providers"
-        lead="Each social network needs your own developer app, except Bluesky. Set one up once, then connect as many accounts as you like."
+        lead="YouTube needs your own Google Cloud app. Set it up once, then connect as many channels as you like."
       />
       <div className="grid grid-cols-[repeat(auto-fill,minmax(260px,1fr))] gap-4">
         {bootstrap.providers.map((provider) => {

@@ -1,8 +1,8 @@
 {
-  "name": "fanout",
+  "name": "yt-mcp",
   "version": "2.0.0",
   "private": true,
-  "description": "Fanout: a self-hosted social media scheduler on the Cloudflare free plan. One post, many accounts, driven from the dashboard or an AI assistant over MCP.",
+  "description": "yt-mcp: a local YouTube uploader for several channels, driven from a dashboard or an AI assistant over MCP. Runs in Docker under wrangler dev.",
   "license": "AGPL-3.0-only",
   "type": "module",
   "engines": {
@@ -12,15 +12,12 @@
     "dev": "npm run build && wrangler dev",
     "dev:web": "vite",
     "build": "vite build",
-    "deploy": "npm run build && wrangler deploy",
-    "setup": "node scripts/setup.mjs",
     "generate-key": "node scripts/generate-key.mjs",
     "typecheck": "tsc -p tsconfig.shared.json && tsc -p tsconfig.json && tsc -p web/tsconfig.json && tsc -p tsconfig.node.json",
     "test": "vitest run --typecheck",
     "check": "npm run lint && npm run typecheck && npm test && npm run build && wrangler deploy --dry-run --outdir .out",
     "lint": "node scripts/license-header.mjs",
-    "docs": "UPDATE_DOCS=1 vitest run worker/docs",
-    "smoke": "node scripts/smoke.mjs"
+    "docs": "UPDATE_DOCS=1 vitest run worker/docs"
   },
   "dependencies": {
     "@cloudflare/workers-oauth-provider": "^1.5.0",

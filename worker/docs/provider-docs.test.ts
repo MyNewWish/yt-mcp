@@ -25,7 +25,7 @@ describe("generated Provider docs", () => {
   });
 
   it("puts the wizard's copy values in the steps", () => {
-    const x = renderProviderDoc(PROVIDERS.find((p) => p.id === "x")!);
-    expect(x).toContain("https://<your-fanout>/oauth/x/callback");
+    const youtube = renderProviderDoc(PROVIDERS.find((p) => p.id === "youtube")!);
+    expect(youtube).toContain("https://<your-fanout>/oauth/youtube/callback");
   });
 });

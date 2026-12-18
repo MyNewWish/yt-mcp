@@ -11,10 +11,10 @@ import worker from "../index";
 import { createFakeContext } from "../testing/fake-env";
 import { createPostingHarness, type PostingHarness } from "../testing/posting-harness";
 import { ORIGIN } from "../testing/sign-in";
+import { runUpkeep } from "../testing/run-upkeep";
 
 const MINUTE_MS = 60_000;
 const OTHER_KEY = "a-different-encryption-key-of-32-chars";
-const X_APP = { clientId: "Y2xpZW50LWlkLWZvci14", clientSecret: "client-secret" };
 
 let world: PostingHarness;
 let originalKey: string;
@@ -53,17 +53,16 @@ async function seedAccountFromOlderVersion(id: string, key: string): Promise<voi
   world.env.DB.sqlite
     .prepare(
       `INSERT INTO accounts (id, provider_id, platform_user_id, label, status, tokens_encrypted, meta, created_at)
-       VALUES (?, 'bluesky', ?, 'old', 'active', ?, '{}', 0)`,
+       VALUES (?, 'youtube', ?, 'old', 'active', ?, '{}', 0)`,
     )
-    .run(id, `did:plc:${id}`, await encryptJson(key, { accessToken: "t" }));
+    .run(id, `UC_${id}`, await encryptJson(key, { accessToken: "t" }));
 }
 
 describe("a changed ENCRYPTION_KEY", () => {
   let account: AccountSummary;
 
   beforeEach(async () => {
-    await world.call("PUT", "/api/providers/x/app", { values: X_APP });
-    account = await world.connectBluesky("ana.bsky.social");
+    [account] = (await world.connectYouTube()) as [AccountSummary];
   });
 
   it("is a blocking problem on the setup page that says how to put the old key back", async () => {
@@ -81,7 +80,7 @@ describe("a changed ENCRYPTION_KEY", () => {
   it("makes the API answer with the key-mismatch error, not a generic one", async () => {
     world.env.ENCRYPTION_KEY = OTHER_KEY;
 
-    const { status, body } = await world.call<ApiError>("GET", "/api/providers/x");
+    const { status, body } = await world.call<ApiError>("GET", "/api/providers/youtube");
 
     expect(status).toBe(503);
     expect(body.error.code).toBe("key_mismatch");
@@ -90,15 +89,11 @@ describe("a changed ENCRYPTION_KEY", () => {
 
   it("fails a due Delivery with that reason and raises exactly one Notification", async () => {
     const at = Date.now() + 10 * MINUTE_MS;
-    const { body: created } = await world.call<{ post: { id: string } }>("POST", "/api/posts", {
-      text: "Rye is back",
-      accountIds: [account.id],
-      schedule: { kind: "at", at },
-    });
+    const { body: created } = await world.postVideo([account], { schedule: { kind: "at", at } });
     world.env.ENCRYPTION_KEY = OTHER_KEY;
 
     await readSetup();
-    await world.call("GET", "/api/providers/x");
+    await world.call("GET", "/api/providers/youtube");
     await advanceTo(at + MINUTE_MS);
     await readSetup();
     world.env.ENCRYPTION_KEY = originalKey;
@@ -106,34 +101,16 @@ describe("a changed ENCRYPTION_KEY", () => {
 
     expect(detail.deliveries[0]).toMatchObject({ status: "failed", error: expect.objectContaining({ message: expect.stringMatching(/ENCRYPTION_KEY/) }) });
     expect(await listNotifications()).toEqual([expect.objectContaining({ kind: "key_mismatch", deliveryId: null })]);
-    expect(world.bluesky.posts).toHaveLength(0);
+    expect(world.youtube.videos).toHaveLength(0);
   });
 
   it("is logged on every cron run", async () => {
     world.env.ENCRYPTION_KEY = OTHER_KEY;
 
-    await worker.scheduled({ cron: "*/15 * * * *", scheduledTime: Date.now() } as unknown as ScheduledController, world.env);
+    await runUpkeep(world.env);
 
     expect(console.error).toHaveBeenCalledWith(expect.stringMatching(/^fanout config: blocking ENCRYPTION_KEY: .*doesn't match/));
     expect(console.error).not.toHaveBeenCalledWith(expect.stringContaining(OTHER_KEY));
-  });
-
-  it("still emails its Notification from the cron, once", async () => {
-    const sent: { subject: string; text?: string }[] = [];
-    world.env.EMAIL = { send: async (message: { subject: string; text?: string }) => (sent.push(message), { messageId: "m" }) } as unknown as SendEmail;
-    world.env.EMAIL_FROM = "alerts@ryeandco.pt";
-    world.env.NOTIFY_EMAILS = "ana@example.com";
-    world.env.ENCRYPTION_KEY = OTHER_KEY;
-    const runCron = () => worker.scheduled({ cron: "*/15 * * * *", scheduledTime: Date.now() } as unknown as ScheduledController, world.env);
-
-    await runCron();
-    vi.setSystemTime(Date.now() + 15 * MINUTE_MS);
-    await runCron();
-    vi.setSystemTime(Date.now() + 15 * MINUTE_MS);
-    await runCron();
-
-    expect(sent).toHaveLength(1);
-    expect(sent[0]?.text).toContain("ENCRYPTION_KEY");
   });
 
   it("clears once the key is restored", async () => {
@@ -142,7 +119,7 @@ describe("a changed ENCRYPTION_KEY", () => {
     world.env.ENCRYPTION_KEY = originalKey;
 
     const setup = await readSetup();
-    const provider = await world.call("GET", "/api/providers/x");
+    const provider = await world.call("GET", "/api/providers/youtube");
 
     expect(setup).toMatchObject({ isSignInConfigured: true, configurationProblems: [] });
     expect(provider.status).toBe(200);

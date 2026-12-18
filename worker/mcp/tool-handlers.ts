@@ -15,7 +15,6 @@ import type { Env } from "../env";
 import { createId } from "../ids";
 import { createUploadLink, UPLOAD_LINK_LIFETIME_MS, type UploadGrant } from "../media/media-links";
 import { MediaRejectedError } from "../media/media-store";
-import { checkStorageRoom } from "../media/storage-limit";
 import { createPost, PostRejectedError, updatePost } from "../posts/create-post";
 import { deletePost } from "../posts/delete-post";
 import { listPostSummaries, readPostDetail } from "../posts/post-store";
@@ -119,12 +118,6 @@ export const TOOL_HANDLERS: { [K in McpToolName]: (ctx: ToolContext, input: McpI
     return checks;
   },
   async create_media_upload(ctx, input) {
-    try {
-      await checkStorageRoom(ctx.env, input.sizeBytes);
-    } catch (error) {
-      if (error instanceof MediaRejectedError) throw new ToolError(error.message);
-      throw error;
-    }
     const actor = await ctx.readActor();
     const grant: UploadGrant = {
       mediaId: createId<MediaId>("med"),

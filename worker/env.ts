@@ -8,6 +8,7 @@
 import type { OAuthHelpers } from "@cloudflare/workers-oauth-provider";
 import type { AccountObject } from "./scheduler/account-object";
 import type { DeliveryObject } from "./scheduler/delivery-object";
+import type { MaintenanceObject } from "./maintenance/maintenance-object";
 
 export interface Env {
   DB: D1Database;
@@ -19,11 +20,11 @@ export interface Env {
   DELIVERY: DurableObjectNamespace<DeliveryObject>;
   /** One object per Account; serialises token refreshes (rotating refresh tokens work only once). */
   ACCOUNT: DurableObjectNamespace<AccountObject>;
+  /** One object; its alarm runs upkeep every 15 minutes. */
+  MAINTENANCE: DurableObjectNamespace<MaintenanceObject>;
   ASSETS: Fetcher;
   /** Set by workers-oauth-provider on requests it hands to the app: the MCP authorisation helpers. */
   OAUTH_PROVIDER?: OAuthHelpers;
-  /** Optional Cloudflare Email Service binding. Not in the default config; email is off without it. */
-  EMAIL?: SendEmail;
 
   /** Comma-separated sign-in allowlist, compared case-insensitively. */
   ALLOWED_EMAILS: string;
@@ -34,10 +35,4 @@ export interface Env {
   AUTH_GITHUB_SECRET?: string;
   AUTH_GOOGLE_ID?: string;
   AUTH_GOOGLE_SECRET?: string;
-  /** Sender on a domain onboarded to Email Service, e.g. fanout@example.com. Email is off without it. */
-  EMAIL_FROM?: string;
-  /** Comma-separated recipients; falls back to ALLOWED_EMAILS. Each must be a verified destination on the Free plan. */
-  NOTIFY_EMAILS?: string;
-  /** How much stored Media Fanout accepts, in GB. Optional; DEFAULT_MEDIA_STORAGE_LIMIT_GB without it. */
-  MEDIA_STORAGE_LIMIT_GB?: string;
 }

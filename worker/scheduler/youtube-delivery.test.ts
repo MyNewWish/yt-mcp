@@ -6,9 +6,9 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { AccountSummary, ApiError, PostDetail, ProviderSummary } from "../../shared/api";
 import type { Media, Notification } from "../../shared/domain";
-import worker from "../index";
 import { createFakeYouTube } from "../testing/fake-youtube";
 import { createPostingHarness, type PostingHarness } from "../testing/posting-harness";
+import { runUpkeep } from "../testing/run-upkeep";
 
 let world: PostingHarness;
 let channels: AccountSummary[];
@@ -51,7 +51,7 @@ it("warns a day before a Testing login dies, not as soon as it's made", async ()
   vi.useFakeTimers({ toFake: ["Date"] });
   const listWarnings = async () => {
     await world.signInAgain();
-    await worker.scheduled({ cron: "*/15 * * * *", scheduledTime: Date.now() } as unknown as ScheduledController, world.env);
+    await runUpkeep(world.env);
     return (await world.call<{ items: Notification[] }>("GET", "/api/notifications")).body.items.filter((n) => n.kind === "login_expiring");
   };
 

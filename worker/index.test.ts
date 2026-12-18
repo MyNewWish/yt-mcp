@@ -11,6 +11,7 @@ import retriesSql from "../migrations/0006_retries.sql";
 import budgetsSql from "../migrations/0007_budgets.sql";
 import mcpSql from "../migrations/0008_mcp.sql";
 import { createFakeContext, createFakeEnv, type FakeD1 } from "./testing/fake-env";
+import { runUpkeep } from "./testing/run-upkeep";
 
 /** A fresh copy of the Worker module, as a new isolate would load it after a deploy. */
 async function loadWorker() {
@@ -131,13 +132,10 @@ describe("the Worker", () => {
     expect(readAppliedMigrations(env.DB)).toEqual(["0001_initial.sql", "0002_sign_in.sql", "0003_accounts.sql", "0004_posts.sql", "0005_media.sql", "0006_retries.sql", "0007_budgets.sql", "0008_mcp.sql", "0009_activity.sql"]);
   });
 
-  it("applies migrations from the cron safety net too", async () => {
-    const worker = await loadWorker();
+  it("applies migrations from the maintenance alarm too", async () => {
     const env = createFakeEnv();
 
-    const cron = { cron: "*/15 * * * *", scheduledTime: 0, noRetry: () => {} } as unknown as ScheduledController;
-
-    await worker.scheduled(cron, env);
+    await runUpkeep(env);
 
     expect(readAppliedMigrations(env.DB)).toEqual(["0001_initial.sql", "0002_sign_in.sql", "0003_accounts.sql", "0004_posts.sql", "0005_media.sql", "0006_retries.sql", "0007_budgets.sql", "0008_mcp.sql", "0009_activity.sql"]);
   });

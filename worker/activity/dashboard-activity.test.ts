@@ -7,21 +7,21 @@ import type { AccountSummary, ActivityEntry, McpClient, Page, PostDetail } from 
 import type { Media } from "../../shared/domain";
 import { createPkceChallenge, createRandomToken } from "../crypto";
 import worker from "../index";
-import { answerBluesky, BLUESKY_APP_PASSWORD } from "../testing/fake-bluesky";
 import { createFakeContext } from "../testing/fake-env";
-import { createFakeX } from "../testing/fake-x";
+import { YOUTUBE_START_UPLOAD } from "../testing/fake-youtube";
 import { createPostingHarness, type PostingHarness } from "../testing/posting-harness";
 import { ORIGIN, signIn } from "../testing/sign-in";
 
-const X_APP = { clientId: "Y2xpZW50LWlkLWZvci14", clientSecret: "client-secret" };
+const YOUTUBE_APP = { clientId: "123-abc.apps.googleusercontent.com", clientSecret: "GOCSPX-secret", publishingStatus: "In production" };
 const REDIRECT_URI = "http://127.0.0.1:33418/callback";
 
 let world: PostingHarness;
 let ana: AccountSummary;
+let ben: AccountSummary;
 
 beforeEach(async () => {
   world = await createPostingHarness();
-  ana = await world.connectBluesky("ana.bsky.social");
+  [ana, ben] = (await world.connectYouTube()) as [AccountSummary, AccountSummary];
 });
 afterEach(() => vi.unstubAllGlobals());
 
@@ -37,15 +37,15 @@ async function recordedBy(act: () => Promise<unknown>): Promise<ActivityEntry[]>
 }
 
 async function createDraft(): Promise<PostDetail> {
-  return (await world.call<PostDetail>("POST", "/api/posts", { text: "Rye is back", accountIds: [ana.id], schedule: { kind: "draft" } })).body;
+  return (await world.postVideo([ana], { schedule: { kind: "draft" } })).body;
 }
 
-/** A Post whose one Delivery Bluesky refused for good. */
+/** A Post whose one Delivery YouTube refused for good. */
 async function createFailedPost(): Promise<PostDetail> {
-  answerBluesky(world.network, { onCreate: () => Response.json({ error: "InvalidRequest", message: "Record is invalid" }, { status: 400 }) });
-  const { body } = await world.call<PostDetail>("POST", "/api/posts", { text: "Rye is back", accountIds: [ana.id], schedule: { kind: "now" } });
+  world.network.on(YOUTUBE_START_UPLOAD, () => Response.json({ error: { code: 400, message: "Invalid video", errors: [{ reason: "invalidVideoMetadata", message: "Invalid video" }] } }, { status: 400 }));
+  const { body } = await world.postVideo([ana]);
   await world.env.DELIVERY.runAlarms({ until: Date.now() + 60_000 });
-  answerBluesky(world.network);
+  world.network.on(YOUTUBE_START_UPLOAD, world.youtube.routes[YOUTUBE_START_UPLOAD]!);
   return world.readPost(body.post.id);
 }
 
@@ -54,13 +54,11 @@ async function uploadImage(): Promise<Media> {
   return (await world.call<Media>("POST", "/api/media", bytes, { "content-type": "image/jpeg", "content-length": "2048", "x-filename": "loaf.jpg" })).body;
 }
 
-/** Saves the X app and starts connecting; returns the callback path X's sign-in sends the browser back to. */
-async function startConnectingX(): Promise<string> {
-  const fakeX = createFakeX();
-  for (const [route, handler] of Object.entries(fakeX.routes)) world.network.on(route, handler);
-  await world.call("PUT", "/api/providers/x/app", { values: X_APP });
-  const { body } = await world.call<{ redirectUrl: string }>("POST", "/api/providers/x/connect", {});
-  return `/oauth/x/callback?code=auth-code&state=${new URL(body.redirectUrl).searchParams.get("state")}`;
+/** Starts connecting with Google's sign-in now showing one new channel; returns the callback path it sends the browser back to. */
+async function startConnectingNewChannel(): Promise<string> {
+  world.youtube.channels = [{ id: "UC_seed", snippet: { title: "Seed Loaf", customUrl: "@seedloaf", thumbnails: {} } }];
+  const { body } = await world.call<{ redirectUrl: string }>("POST", "/api/providers/youtube/connect", {});
+  return `/oauth/youtube/callback?code=c&state=${new URL(body.redirectUrl).searchParams.get("state")}`;
 }
 
 function send(path: string, init: RequestInit = {}): Promise<Response> {
@@ -104,11 +102,13 @@ const nothing = async () => undefined;
  * Every state-changing dashboard route, each driven through the Worker. A new state-changing route
  * must be added here. Those that record nothing (spec "Not recorded"): POST /api/settings/test-email,
  * PUT /api/media/:mediaId/thumbnail, POST /api/notifications/mark-read and POST /api/budgets/check.
+ * POST /api/providers/:providerId/connect only starts YouTube's sign-in, so it records nothing either;
+ * the callback records the connect.
  */
 const RECORDED_ROUTES: RecordedRoute[] = [
-  recorded("POST /api/posts", nothing, async () => {
+  recorded("POST /api/posts", () => world.uploadVideo(), async (video) => {
     const at = Date.now() + 3_600_000;
-    const { body } = await world.call<PostDetail>("POST", "/api/posts", { text: "Rye is back", accountIds: [ana.id], schedule: { kind: "at", at } });
+    const { body } = await world.postVideo([ana], { mediaIds: [video.id], schedule: { kind: "at", at } });
     return { action: "post_create", target: { kind: "post", id: body.post.id, label: null }, detail: { mode: "at", scheduledAt: at, accountIds: [ana.id] } };
   }),
   recorded("PATCH /api/posts/:postId", createDraft, async (draft) => {
@@ -136,23 +136,18 @@ const RECORDED_ROUTES: RecordedRoute[] = [
     await world.call("DELETE", `/api/accounts/${ana.id}`);
     return { action: "account_remove", target: { kind: "account", id: ana.id, label: ana.label } };
   }),
-  recorded("POST /api/providers/:providerId/connect", nothing, async () => {
-    const { body } = await world.call<{ accounts: AccountSummary[] }>("POST", "/api/providers/bluesky/connect", { values: { identifier: "ben.bsky.social", appPassword: BLUESKY_APP_PASSWORD } });
-    const ben = body.accounts[0]!;
-    return { action: "account_connect", target: { kind: "account", id: ben.id, label: ben.label }, detail: { providerId: "bluesky" } };
-  }),
-  recorded("GET /oauth/:providerId/callback", startConnectingX, async (callbackPath) => {
+  recorded("GET /oauth/:providerId/callback", startConnectingNewChannel, async (callbackPath) => {
     await world.call("GET", callbackPath);
-    const x = (await world.call<AccountSummary[]>("GET", "/api/accounts")).body.find((a) => a.providerId === "x")!;
-    return { action: "account_connect", target: { kind: "account", id: x.id, label: x.label }, detail: { providerId: "x" } };
+    const seed = (await world.call<AccountSummary[]>("GET", "/api/accounts")).body.find((a) => a.label === "seedloaf")!;
+    return { action: "account_connect", target: { kind: "account", id: seed.id, label: seed.label }, detail: { providerId: "youtube" } };
   }),
   recorded("PUT /api/providers/:providerId/app", nothing, async () => {
-    await world.call("PUT", "/api/providers/x/app", { values: X_APP });
-    return { action: "provider_app_save", target: { kind: "provider_app", id: "x", label: "X" }, detail: null };
+    await world.call("PUT", "/api/providers/youtube/app", { values: YOUTUBE_APP });
+    return { action: "provider_app_save", target: { kind: "provider_app", id: "youtube", label: "YouTube" }, detail: null };
   }),
   recorded("DELETE /api/providers/:providerId/app", nothing, async () => {
-    await world.call("DELETE", "/api/providers/x/app");
-    return { action: "provider_app_remove", target: { kind: "provider_app", id: "x", label: "X" }, detail: null };
+    await world.call("DELETE", "/api/providers/youtube/app");
+    return { action: "provider_app_remove", target: { kind: "provider_app", id: "youtube", label: "YouTube" }, detail: null };
   }),
   recorded("PATCH /api/settings", nothing, async () => {
     await world.call("PATCH", "/api/settings", { timezone: "Europe/Lisbon" });
@@ -192,19 +187,17 @@ describe("dashboard actions", () => {
   });
 
   it("records nothing when connecting through a network's sign-in starts, only when it completes", async () => {
-    await world.call("PUT", "/api/providers/x/app", { values: X_APP });
-
-    const entries = await recordedBy(() => world.call("POST", "/api/providers/x/connect", {}));
+    const entries = await recordedBy(() => world.call("POST", "/api/providers/youtube/connect", {}));
 
     expect(entries).toEqual([]);
   });
 
   it("never puts a Provider App's values in its entry", async () => {
-    const entries = await recordedBy(() => world.call("PUT", "/api/providers/x/app", { values: X_APP }));
+    const entries = await recordedBy(() => world.call("PUT", "/api/providers/youtube/app", { values: YOUTUBE_APP }));
 
     expect(entries).toHaveLength(1);
-    expect(JSON.stringify(entries)).not.toContain(X_APP.clientId);
-    expect(JSON.stringify(entries)).not.toContain(X_APP.clientSecret);
+    expect(JSON.stringify(entries)).not.toContain(YOUTUBE_APP.clientId);
+    expect(JSON.stringify(entries)).not.toContain(YOUTUBE_APP.clientSecret);
   });
 
   it("records nothing when a request is refused before anything changed", async () => {
@@ -234,9 +227,9 @@ describe("dashboard actions", () => {
   });
 
   it("records a Post published now with every Account it went to", async () => {
-    const ben = (await world.call<{ accounts: AccountSummary[] }>("POST", "/api/providers/bluesky/connect", { values: { identifier: "ben.bsky.social", appPassword: BLUESKY_APP_PASSWORD } })).body.accounts[0]!;
+    const video = await world.uploadVideo();
 
-    const entries = await recordedBy(() => world.call("POST", "/api/posts", { text: "Rye is back", accountIds: [ana.id, ben.id], schedule: { kind: "now" } }));
+    const entries = await recordedBy(() => world.postVideo([ana, ben], { mediaIds: [video.id] }));
 
     expect(entries).toEqual([expect.objectContaining({ action: "post_create", detail: { mode: "now", accountIds: [ana.id, ben.id] } })]);
   });

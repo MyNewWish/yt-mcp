@@ -6,9 +6,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ActivityEntry, Page } from "../../shared/api";
 import type { Env } from "../env";
 import worker from "../index";
-import { createFakeContext, createFakeEnv } from "../testing/fake-env";
+import { createFakeContext, createFakeEnv, type FakeEnv } from "../testing/fake-env";
 import { createFakeNetwork, type FakeNetwork } from "../testing/fake-network";
 import { ORIGIN, signIn, withGitHubSignIn, withGoogleSignIn } from "../testing/sign-in";
+import { runUpkeep } from "../testing/run-upkeep";
 
 let network: FakeNetwork;
 
@@ -149,8 +150,8 @@ describe("reading Activity", () => {
 describe("keeping Activity", () => {
   const DAY_MS = 86_400_000;
 
-  async function runCron(env: Env): Promise<void> {
-    await worker.scheduled({ cron: "*/15 * * * *", scheduledTime: Date.now() } as unknown as ScheduledController, env);
+  async function runCron(env: FakeEnv): Promise<void> {
+    await runUpkeep(env);
   }
 
   it("deletes entries older than 90 days on the cron and keeps newer ones", async () => {

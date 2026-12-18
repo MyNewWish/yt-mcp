@@ -7,7 +7,6 @@ import type { Env } from "../env";
 import { createId } from "../ids";
 import type { MediaHandle } from "../provider";
 import { createMediaLink } from "./media-links";
-import { checkStorageRoom } from "./storage-limit";
 
 /** A media row as stored. */
 export interface MediaRow {
@@ -72,7 +71,6 @@ async function putStream(env: Env, key: string, body: ReadableStream, sizeBytes:
 /** Stores an upload and returns its row. */
 export async function storeUpload(env: Env, body: ReadableStream, input: UploadInput): Promise<MediaRow> {
   const type = checkUpload(input);
-  await checkStorageRoom(env, input.sizeBytes);
   const id = input.id ?? createId<MediaId>("med");
   const safeName = input.filename.replace(/[^\w.-]+/g, "_").slice(-80) || "file";
   const key = `media/${id}/${safeName}`;

@@ -6,7 +6,6 @@ import type { ApiResponse, BudgetCheck, NeedsBrowser, PostDetail } from "../shar
 import type { Env } from "./env";
 import type { McpInput, McpResults } from "./mcp/tools";
 import type { MigrationRunner } from "./migrations";
-import type { Notifier } from "./notifier";
 import { RETRY_POLICY, type RetryPolicy } from "./scheduler";
 
 describe("contracts", () => {
@@ -20,15 +19,6 @@ describe("contracts", () => {
     expectTypeOf<McpResults["create_post"]>().toEqualTypeOf<PostDetail | NeedsBrowser>();
     expectTypeOf<McpResults["get_limits"]>().toEqualTypeOf<ApiResponse<"POST /api/budgets/check">>();
     expectTypeOf<McpResults["get_limits"]>().toEqualTypeOf<BudgetCheck[]>();
-  });
-
-  it("keeps the email binding optional so a deploy without a domain works", () => {
-    expectTypeOf<Env["EMAIL"]>().toEqualTypeOf<SendEmail | undefined>();
-    expectTypeOf<Env["ALLOWED_EMAILS"]>().toEqualTypeOf<string>();
-  });
-
-  it("lets the Notifier report whether it is switched on", () => {
-    expectTypeOf<Notifier["isEnabled"]>().toEqualTypeOf<boolean>();
   });
 
   it("applies migrations and reports what ran", () => {

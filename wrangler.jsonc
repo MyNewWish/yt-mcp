@@ -1,6 +1,6 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
-  "name": "fanout",
+  "name": "yt-mcp",
   "main": "worker/index.ts",
   "compatibility_date": "2026-12-01",
   // MCP clients that identify by a metadata document URL: fetches of it may only reach the public internet.
@@ -20,20 +20,16 @@
   "rules": [{ "type": "Text", "globs": ["**/*.sql"], "fallthrough": true }],
   "observability": { "enabled": true },
   // No ids: wrangler creates the database, bucket and namespace on the first deploy.
-  "d1_databases": [{ "binding": "DB", "database_name": "fanout", "migrations_dir": "migrations" }],
-  "r2_buckets": [{ "binding": "MEDIA", "bucket_name": "fanout-media" }],
+  "d1_databases": [{ "binding": "DB", "database_name": "yt-mcp", "migrations_dir": "migrations" }],
+  "r2_buckets": [{ "binding": "MEDIA", "bucket_name": "yt-mcp-media" }],
   "kv_namespaces": [{ "binding": "OAUTH_KV" }],
   "durable_objects": {
     "bindings": [
       { "name": "DELIVERY", "class_name": "DeliveryObject" },
-      { "name": "ACCOUNT", "class_name": "AccountObject" }
+      { "name": "ACCOUNT", "class_name": "AccountObject" },
+      { "name": "MAINTENANCE", "class_name": "MaintenanceObject" }
     ]
   },
   // Free plan: Durable Objects must be SQLite-backed.
-  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["DeliveryObject", "AccountObject"] }],
-  // The safety net: re-arms any Delivery whose alarm went missing. Free plan allows 5 crons.
-  "triggers": { "crons": ["*/15 * * * *"] }
-  // Optional email alerts through Cloudflare Email Service, which needs a domain on Cloudflare.
-  // To turn them on, add the binding below, then set the secrets EMAIL_FROM and NOTIFY_EMAILS.
-  // "send_email": [{ "name": "EMAIL" }]
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["DeliveryObject", "AccountObject", "MaintenanceObject"] }]
 }

@@ -7,20 +7,17 @@
  */
 import {
   CLOUDFLARE_SECRETS_PATH,
-  DEFAULT_MEDIA_STORAGE_LIMIT_GB,
   MIN_ENCRYPTION_KEY_LENGTH,
-  R2_FREE_STORAGE_GB,
   SIGN_IN_APPS,
   type ConfigurationProblem,
   type ConfigurationProblemCode,
 } from "../../shared/api";
 import { findEncryptedSample } from "../accounts/encrypted-sample";
 import type { Env } from "../env";
-import { parseMediaStorageLimitGb } from "../media/storage-limit";
 import { checkKeyMatch } from "./key-check";
 
 /** Bindings the Worker can't run without, as named in wrangler.jsonc. */
-const REQUIRED_BINDINGS = ["DB", "MEDIA", "OAUTH_KV", "DELIVERY", "ACCOUNT", "ASSETS"] as const;
+const REQUIRED_BINDINGS = ["DB", "MEDIA", "OAUTH_KV", "DELIVERY", "ACCOUNT", "MAINTENANCE", "ASSETS"] as const;
 
 /** Where secrets are set in the Cloudflare dashboard, as the start of a fix. */
 const SECRETS_PAGE = `In the Cloudflare dashboard, open ${CLOUDFLARE_SECRETS_PATH}`;
@@ -121,54 +118,13 @@ const checkSignInApps: ConfigurationCheck = (env) => {
   });
 };
 
-const checkEmail: ConfigurationCheck = (env) => {
-  const problems: ConfigurationProblem[] = [];
-  if (env.EMAIL_FROM && !env.EMAIL) {
-    problems.push(buildWarning("email_incomplete", "EMAIL", "EMAIL_FROM is set but the EMAIL binding isn't, so Notification emails are off.", 'Add `"send_email": [{ "name": "EMAIL" }]` to wrangler.jsonc and deploy again, or remove EMAIL_FROM.'));
-  }
-  if (env.EMAIL && !env.EMAIL_FROM) {
-    problems.push(buildWarning("email_incomplete", "EMAIL_FROM", "The EMAIL binding is set but EMAIL_FROM isn't, so Notification emails are off.", `${SECRETS_PAGE} and add EMAIL_FROM: a sender address on a domain onboarded to Email Service.`));
-  }
-  if (env.EMAIL_FROM && !EMAIL_PATTERN.test(env.EMAIL_FROM.trim())) {
-    problems.push(buildWarning("email_from_invalid", "EMAIL_FROM", "EMAIL_FROM isn't an email address, so Notification emails can't be sent.", `${SECRETS_PAGE} and correct EMAIL_FROM.`));
-  }
-  if (env.NOTIFY_EMAILS) problems.push(...checkEmailList("NOTIFY_EMAILS", env.NOTIFY_EMAILS, buildWarning));
-  return problems;
-};
-
-const checkMediaStorageLimit: ConfigurationCheck = (env) => {
-  if (env.MEDIA_STORAGE_LIMIT_GB === undefined || env.MEDIA_STORAGE_LIMIT_GB.trim() === "") return [];
-  const gb = parseMediaStorageLimitGb(env.MEDIA_STORAGE_LIMIT_GB);
-  if (gb === null) {
-    return [
-      buildWarning(
-        "media_storage_limit_invalid",
-        "MEDIA_STORAGE_LIMIT_GB",
-        `MEDIA_STORAGE_LIMIT_GB isn't a positive number, so the default of ${DEFAULT_MEDIA_STORAGE_LIMIT_GB} GB applies.`,
-        `${SECRETS_PAGE} and set MEDIA_STORAGE_LIMIT_GB to a number of GB, such as 5, or remove it.`,
-      ),
-    ];
-  }
-  if (gb > R2_FREE_STORAGE_GB) {
-    return [
-      buildWarning(
-        "media_storage_limit_above_free_tier",
-        "MEDIA_STORAGE_LIMIT_GB",
-        `MEDIA_STORAGE_LIMIT_GB is above R2's free ${R2_FREE_STORAGE_GB} GB, so storing that much may be billed: R2 keeps working past its free tier and charges for the extra.`,
-        `${SECRETS_PAGE} and set MEDIA_STORAGE_LIMIT_GB to ${R2_FREE_STORAGE_GB} or less, unless you mean to pay for more.`,
-      ),
-    ];
-  }
-  return [];
-};
-
 const checkBindings: ConfigurationCheck = (env) =>
   REQUIRED_BINDINGS.filter((name) => !env[name]).map((name) =>
     buildBlockingProblem("binding_missing", name, `The ${name} binding is missing, so Fanout can't run.`, `Restore the ${name} binding in wrangler.jsonc as in the repository's copy, and deploy again.`),
   );
 
 /** Every check, in the order problems are listed. Add a check here for each new variable or binding. */
-const CONFIGURATION_CHECKS: ConfigurationCheck[] = [checkBindings, checkAllowlist, checkEncryptionKey, checkKeyMatch, checkSignInApps, checkEmail, checkMediaStorageLimit];
+const CONFIGURATION_CHECKS: ConfigurationCheck[] = [checkBindings, checkAllowlist, checkEncryptionKey, checkKeyMatch, checkSignInApps];
 
 /** Every configuration problem with this Env. */
 export async function checkConfiguration(env: Env): Promise<ConfigurationProblem[]> {

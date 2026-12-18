@@ -2,6 +2,6 @@
 // Copyright (c) 2026 MyNewWish LLC <https://mynewwish.com>
 
 // `npm run generate-key`: prints a new ENCRYPTION_KEY, on any OS, without openssl.
-import { generateKey } from "./setup-lib.mjs";
+import { randomBytes } from "node:crypto";
 
-console.log(generateKey());
+console.log(randomBytes(32).toString("base64"));

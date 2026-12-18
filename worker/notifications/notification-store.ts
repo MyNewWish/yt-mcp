@@ -59,7 +59,6 @@ function toNotification(row: NotificationRow): Notification {
     accountId: row.account_id as AccountId | null,
     createdAt: row.created_at,
     readAt: row.read_at,
-    emailedAt: row.emailed_at,
   };
 }
 

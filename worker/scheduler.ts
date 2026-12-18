@@ -24,8 +24,6 @@ export const RETRY_POLICY = {
   infraRetry: { baseMs: 30_000, maxMs: 1_800_000, maxFailureCount: 16 },
 } as const satisfies RetryPolicy;
 
-/** Failures raised within this window are sent as one email. */
-export const NOTIFY_BATCH_MS = 10 * 60_000;
 /** Warn this long before a login that can't refresh itself expires. */
 export const EXPIRY_WARNING_MS = 7 * 86_400_000;
 /** How long media is kept when a Post didn't fully publish, and when an upload was never attached. */

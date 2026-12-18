@@ -6,9 +6,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AccountSummary, Page, PostDetail } from "../../shared/api";
 import type { Notification } from "../../shared/domain";
-import worker from "../index";
 import { createPostingHarness, type PostingHarness } from "../testing/posting-harness";
 import { answerRenewingNetwork, renewingProvider, REVOKED_NAME_PREFIX, type RenewingNetwork } from "../testing/renewing-provider";
+import { runUpkeep } from "../testing/run-upkeep";
 
 vi.mock("../providers/registry", async (importOriginal) => {
   const original = await importOriginal<typeof import("../providers/registry")>();
@@ -41,7 +41,7 @@ async function connect(name: string, canRenew = true): Promise<AccountSummary> {
 /** Runs the cron, signing in again so the test can look afterwards however far the clock moved. */
 async function runCron(): Promise<void> {
   await world.signInAgain();
-  await worker.scheduled({ cron: "*/15 * * * *", scheduledTime: Date.now() } as unknown as ScheduledController, world.env);
+  await runUpkeep(world.env);
 }
 
 async function listNotifications(): Promise<Notification[]> {
