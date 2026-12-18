@@ -1,0 +1,69 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (c) 2026 MyNewWish LLC <https://mynewwish.com>
+
+/**
+ * Provider Apps: the user's own developer app for a Provider (client ID and secret), stored encrypted.
+ * Secret values are never sent back; saving a form that leaves a secret empty keeps the saved one.
+ */
+import type { ProviderId } from "../../shared/domain";
+import type { Field, FieldValues } from "../../shared/provider-data";
+import { encryptJson } from "../crypto";
+import { decryptSaved } from "../config/key-check";
+import type { Env } from "../env";
+import type { AnyProvider } from "../provider";
+
+/** The saved values of a Provider's app, or null when none is saved. */
+export async function readProviderApp(env: Env, providerId: ProviderId): Promise<FieldValues | null> {
+  const row = await env.DB.prepare("SELECT values_encrypted FROM provider_apps WHERE provider_id = ?").bind(providerId).first<{ values_encrypted: string }>();
+  return row ? decryptSaved<FieldValues>(env, row.values_encrypted) : null;
+}
+
+/** The app values a Provider's calls run with: the saved ones, or {} when it needs no app. */
+export async function readAppCredentials(env: Env, provider: AnyProvider): Promise<FieldValues> {
+  return provider.appFields.length === 0 ? {} : ((await readProviderApp(env, provider.id)) ?? {});
+}
+
+/** Saved values split for the browser: plain values, and which secrets have a value. */
+export function toAppView(fields: Field[], values: FieldValues | null): { appValues: FieldValues; savedSecretKeys: string[] } {
+  const appValues: FieldValues = {};
+  const savedSecretKeys: string[] = [];
+  for (const field of fields) {
+    const value = values?.[field.key];
+    if (!value) continue;
+    if (field.isSecret) savedSecretKeys.push(field.key);
+    else appValues[field.key] = value;
+  }
+  return { appValues, savedSecretKeys };
+}
+
+/** Typed values over the saved ones: an empty secret keeps the saved secret. */
+export function mergeAppValues(fields: Field[], typed: FieldValues, saved: FieldValues | null): FieldValues {
+  const merged: FieldValues = {};
+  for (const field of fields) {
+    const value = (typed[field.key] ?? "").trim();
+    if (value) merged[field.key] = value;
+    else if (field.isSecret && saved?.[field.key]) merged[field.key] = saved[field.key]!;
+  }
+  return merged;
+}
+
+/** Saves a Provider's app values, encrypted. */
+export async function writeProviderApp(env: Env, providerId: ProviderId, values: FieldValues): Promise<void> {
+  await env.DB.prepare(
+    `INSERT INTO provider_apps (provider_id, values_encrypted, updated_at) VALUES (?, ?, ?)
+     ON CONFLICT (provider_id) DO UPDATE SET values_encrypted = excluded.values_encrypted, updated_at = excluded.updated_at`,
+  )
+    .bind(providerId, await encryptJson(env.ENCRYPTION_KEY, values), Date.now())
+    .run();
+}
+
+/** Removes a Provider's saved app. */
+export async function deleteProviderApp(env: Env, providerId: ProviderId): Promise<void> {
+  await env.DB.prepare("DELETE FROM provider_apps WHERE provider_id = ?").bind(providerId).run();
+}
+
+/** Providers whose app has been saved. */
+export async function listSavedAppProviderIds(db: D1Database): Promise<Set<string>> {
+  const { results } = await db.prepare("SELECT provider_id FROM provider_apps").all<{ provider_id: string }>();
+  return new Set(results.map((r) => r.provider_id));
+}

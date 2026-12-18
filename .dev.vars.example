@@ -1,0 +1,28 @@
+# Copy to .dev.vars for `wrangler dev`, and fill in the values you need.
+#
+# Every secret is set after the first deploy, in the Cloudflare dashboard (Workers & Pages › fanout ›
+# Settings › Variables and Secrets): your Fanout's setup page lists what is missing and offers a
+# generated ENCRYPTION_KEY. The Deploy to Cloudflare button asks for nothing.
+#
+# Required before anyone can sign in:
+# ALLOWED_EMAILS: who may sign in, separated by commas.
+# ENCRYPTION_KEY: at least 32 characters; paste the output of `npm run generate-key`.
+# ALLOWED_EMAILS="you@example.com"
+# ENCRYPTION_KEY="replace with the output of: npm run generate-key"
+
+# Sign-in apps: GitHub, Google or both. After the first deploy, your Fanout's setup page shows the
+# callback URLs and how to create them. For local dev, create one with http://localhost:8787 URLs.
+# AUTH_GITHUB_ID=""
+# AUTH_GITHUB_SECRET=""
+# AUTH_GOOGLE_ID=""
+# AUTH_GOOGLE_SECRET=""
+
+# Optional Notification emails through Cloudflare Email Service (needs a domain on Cloudflare and the EMAIL
+# binding in wrangler.jsonc). NOTIFY_EMAILS is separated by commas and falls back to ALLOWED_EMAILS.
+# Every variable is explained in the README's Configuration section.
+# EMAIL_FROM="alerts@your-domain.example"
+# NOTIFY_EMAILS="you@example.com"
+
+# Optional: how much stored Media Fanout accepts, in GB (default 1). R2 is free up to 10 GB per account
+# and bills beyond that, so raise it once you've tried Fanout out.
+# MEDIA_STORAGE_LIMIT_GB="1"

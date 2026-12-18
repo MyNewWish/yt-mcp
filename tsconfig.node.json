@@ -1,0 +1,6 @@
+{
+  // Build and test configs and the setup scripts, which run in Node.
+  "extends": "./tsconfig.base.json",
+  "compilerOptions": { "types": ["node"], "allowJs": true, "checkJs": true },
+  "include": ["vite.config.ts", "vitest.config.ts", "scripts"]
+}

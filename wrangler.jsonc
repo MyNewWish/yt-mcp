@@ -1,0 +1,39 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "fanout",
+  "main": "worker/index.ts",
+  "compatibility_date": "2026-12-01",
+  // MCP clients that identify by a metadata document URL: fetches of it may only reach the public internet.
+  "compatibility_flags": ["global_fetch_strictly_public"],
+  "workers_dev": true,
+  // Keep variables added in the dashboard: without this, every deploy deletes the Text ones.
+  "keep_vars": true,
+  "build": { "command": "npm run build" },
+  "assets": {
+    "directory": "./dist",
+    "binding": "ASSETS",
+    "not_found_handling": "single-page-application",
+    // Only these paths reach the Worker; everything else is a static file.
+    "run_worker_first": ["/api/*", "/auth/*", "/media/*", "/oauth/*", "/authorize", "/mcp", "/mcp/*", "/.well-known/*"]
+  },
+  // Migration files are bundled as text and applied by the Worker on its first request.
+  "rules": [{ "type": "Text", "globs": ["**/*.sql"], "fallthrough": true }],
+  "observability": { "enabled": true },
+  // No ids: wrangler creates the database, bucket and namespace on the first deploy.
+  "d1_databases": [{ "binding": "DB", "database_name": "fanout", "migrations_dir": "migrations" }],
+  "r2_buckets": [{ "binding": "MEDIA", "bucket_name": "fanout-media" }],
+  "kv_namespaces": [{ "binding": "OAUTH_KV" }],
+  "durable_objects": {
+    "bindings": [
+      { "name": "DELIVERY", "class_name": "DeliveryObject" },
+      { "name": "ACCOUNT", "class_name": "AccountObject" }
+    ]
+  },
+  // Free plan: Durable Objects must be SQLite-backed.
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["DeliveryObject", "AccountObject"] }],
+  // The safety net: re-arms any Delivery whose alarm went missing. Free plan allows 5 crons.
+  "triggers": { "crons": ["*/15 * * * *"] }
+  // Optional email alerts through Cloudflare Email Service, which needs a domain on Cloudflare.
+  // To turn them on, add the binding below, then set the secrets EMAIL_FROM and NOTIFY_EMAILS.
+  // "send_email": [{ "name": "EMAIL" }]
+}

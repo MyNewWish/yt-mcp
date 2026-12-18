@@ -1,0 +1,51 @@
+/* SPDX-License-Identifier: AGPL-3.0-only */
+/* Copyright (c) 2026 MyNewWish LLC <https://mynewwish.com> */
+
+/* Fonts are bundled, never loaded from Google: the CSP allows fonts from this origin only. */
+@import "@fontsource-variable/inter";
+@import "@fontsource/space-grotesk/500.css";
+@import "@fontsource/space-grotesk/700.css";
+@import "tailwindcss";
+
+/* The approved design's tokens (ticket 02). Dark follows the system setting. */
+@theme {
+  --font-sans: "Inter Variable", system-ui, sans-serif;
+  --font-display: "Space Grotesk", "Inter Variable", sans-serif;
+  --color-bg: #f6f6f4;
+  --color-panel: #ffffff;
+  --color-line: #e4e4e0;
+  --color-text: #18181b;
+  --color-muted: #5b5b63;
+  --color-accent: #4338ca;
+  --color-accent-ink: #ffffff;
+  --color-soft: #eef0ff;
+  --color-ok: #0f766e;
+  --color-ok-bg: #e6f4f1;
+  --color-warn: #8a5100;
+  --color-warn-bg: #fff4db;
+  --color-bad: #b42318;
+  --color-bad-bg: #fdecea;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --color-bg: #111113;
+    --color-panel: #1a1a1e;
+    --color-line: #2c2c33;
+    --color-text: #f2f2f3;
+    --color-muted: #a3a3ad;
+    --color-accent: #a5b4fc;
+    --color-accent-ink: #111113;
+    --color-soft: #25264a;
+    --color-ok: #5eead4;
+    --color-ok-bg: #0f2e2a;
+    --color-warn: #fcd34d;
+    --color-warn-bg: #33270a;
+    --color-bad: #fca5a5;
+    --color-bad-bg: #3a1513;
+  }
+}
+
+body {
+  @apply bg-bg text-text font-sans antialiased;
+}

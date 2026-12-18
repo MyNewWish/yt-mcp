@@ -1,0 +1,85 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (c) 2026 MyNewWish LLC <https://mynewwish.com>
+
+import type { Migration, MigrationRunner } from "../migrations";
+import { MIGRATIONS } from "./migration-list";
+
+/** wrangler's own ledger table, so `wrangler d1 migrations apply` and the Worker agree on what ran. */
+const CREATE_LEDGER_SQL =
+  "CREATE TABLE IF NOT EXISTS d1_migrations (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT UNIQUE, applied_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP NOT NULL)";
+
+/** The file name wrangler records, e.g. `0001_initial.sql`. */
+function toFileName(migration: Migration): string {
+  return `${String(migration.version).padStart(4, "0")}_${migration.name}.sql`;
+}
+
+/**
+ * Splits a migration file into statements for one D1 batch. The format is stricter than wrangler's (see
+ * CLAUDE.md): a statement ends with `;` at the end of a line, `--` comments take whole lines, and no
+ * statement holds a `;` inside it, so migrations contain no triggers.
+ */
+function splitStatements(sql: string): string[] {
+  return sql
+    .split("\n")
+    .filter((line) => !line.trimStart().startsWith("--"))
+    .join("\n")
+    .split(/;\s*$/m)
+    .map((statement) => statement.trim())
+    .filter(Boolean);
+}
+
+/** A MigrationRunner over D1. */
+export function createMigrationRunner(db: D1Database, migrations: readonly Migration[]): MigrationRunner {
+  async function readAppliedNames(): Promise<Set<string>> {
+    await db.prepare(CREATE_LEDGER_SQL).run();
+    const { results } = await db.prepare("SELECT name FROM d1_migrations").all<{ name: string }>();
+    return new Set(results.map((row) => row.name));
+  }
+
+  async function pending(): Promise<Migration[]> {
+    const applied = await readAppliedNames();
+    return migrations.filter((migration) => !applied.has(toFileName(migration)));
+  }
+
+  async function apply(): Promise<{ applied: Migration[]; current: number }> {
+    const applied: Migration[] = [];
+    for (const migration of await pending()) {
+      const record = db.prepare("INSERT INTO d1_migrations (name) VALUES (?)").bind(toFileName(migration));
+      try {
+        // One transaction: the schema change and its ledger row land together or not at all.
+        await db.batch([...splitStatements(migration.sql).map((statement) => db.prepare(statement)), record]);
+        applied.push(migration);
+      } catch (error) {
+        // Another isolate applied it first: our batch failed and rolled back. Anything else is real.
+        if (!(await readAppliedNames()).has(toFileName(migration))) throw error;
+      }
+    }
+    const names = await readAppliedNames();
+    const current = Math.max(0, ...migrations.filter((m) => names.has(toFileName(m))).map((m) => m.version));
+    return { applied, current };
+  }
+
+  return { pending, apply };
+}
+
+/** Each database's migration run in this isolate, in flight or finished; absent after a failure. */
+const migrationRuns = new WeakMap<D1Database, Promise<void>>();
+
+/**
+ * Brings the database up to date once per isolate: concurrent requests share one run, and a failed
+ * run is forgotten so the next request tries again.
+ */
+export function ensureMigrated(db: D1Database): Promise<void> {
+  let run = migrationRuns.get(db);
+  if (!run) {
+    const started = createMigrationRunner(db, MIGRATIONS)
+      .apply()
+      .then(() => undefined);
+    migrationRuns.set(db, started);
+    started.catch(() => {
+      if (migrationRuns.get(db) === started) migrationRuns.delete(db);
+    });
+    run = started;
+  }
+  return run;
+}

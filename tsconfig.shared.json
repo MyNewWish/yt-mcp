@@ -1,0 +1,6 @@
+{
+  // shared/ alone, with neither Workers nor DOM types: proves both sides can use it.
+  "extends": "./tsconfig.base.json",
+  "compilerOptions": { "types": [] },
+  "include": ["shared"]
+}

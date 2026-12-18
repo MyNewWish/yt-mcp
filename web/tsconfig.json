@@ -1,0 +1,6 @@
+{
+  // The dashboard (web/ + shared/), in the browser.
+  "extends": "../tsconfig.base.json",
+  "compilerOptions": { "lib": ["ES2023", "DOM", "DOM.Iterable"], "jsx": "react-jsx", "types": [] },
+  "include": [".", "../shared"]
+}
