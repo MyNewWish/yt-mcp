@@ -125,6 +125,41 @@ describe("a failed Post", () => {
     expect(keptKeys).toBe(2);
     expect(storedKeys()).toEqual([]);
   });
+
+  it("can have just its video deleted, which keeps the Post and blocks its retry", async () => {
+    refuseUploads(1);
+    const { post } = await world.postVideo(ana, { mediaId: (await uploadVideo()).id });
+    await runUploads();
+
+    const deleted = await world.call<PostDetail>("DELETE", `/api/posts/${post.id}/media`);
+    const retry = await world.call("POST", `/api/posts/${post.id}/retry`);
+
+    expect(deleted.status).toBe(200);
+    expect(deleted.body.post).toMatchObject({ status: "failed", retryBlock: "media_deleted", mediaDeletedAt: expect.any(Number) });
+    expect(storedKeys()).toEqual([]);
+    expect(retry.status).toBe(409);
+  });
+
+  it("keeps a video another Post still uploads when one failed Post's video is deleted", async () => {
+    refuseUploads(1);
+    const video = await uploadVideo();
+    const { post } = await world.postVideo(ana, { mediaId: video.id });
+    await runUploads();
+    await world.postVideo(bo, { mediaId: video.id });
+
+    await world.call("DELETE", `/api/posts/${post.id}/media`);
+
+    expect(storedKeys().length).toBe(2);
+  });
+
+  it("refuses to delete the video of a Post that isn't failed", async () => {
+    const { post } = await world.postVideo(ana, { mediaId: (await uploadVideo()).id });
+
+    const answer = await world.call("DELETE", `/api/posts/${post.id}/media`);
+
+    expect(answer.status).toBe(409);
+    expect(storedKeys().length).toBe(2);
+  });
 });
 
 describe("media never posted", () => {

@@ -171,6 +171,7 @@ export const ACTIVITY_ACTIONS = [
   "post_create",
   "post_delete",
   "post_retry",
+  "post_media_delete",
   "channel_connect",
   "channel_update",
   "connection_remove",
@@ -314,6 +315,8 @@ export interface ApiRoutes {
   "DELETE /api/posts/:postId": Route<{ params: { postId: PostId }; res: NoContent }>;
   /** One manual attempt for a failed Post, with no automatic retries after it. Errors: conflict (not failed), needs_reconnect, media_deleted. */
   "POST /api/posts/:postId/retry": Route<{ params: { postId: PostId }; res: PostDetail }>;
+  /** Deletes a failed Post's video (and thumbnail image) unless another Post still uploads it; the Post stays. Errors: conflict (not failed). */
+  "DELETE /api/posts/:postId/media": Route<{ params: { postId: PostId }; res: PostDetail }>;
 
   /** Raw body upload; headers carry content-type, content-length and x-filename (percent-encoded). */
   "POST /api/media": Route<{ body: RawBytes; res: Media }>;

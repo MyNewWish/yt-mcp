@@ -119,6 +119,12 @@ function PostView({ detail, onChange }: { detail: PostDetail; onChange: () => vo
     await navigate("/posts");
   }
 
+  async function deleteVideo() {
+    if (!window.confirm("Delete this post's video from yt-mcp? The post stays, but it can't be retried.")) return;
+    await callApi("DELETE /api/posts/:postId/media", { params: { postId: post.id } });
+    onChange();
+  }
+
   const headline =
     post.status === "done" && post.publishedAt
       ? `Posted ${formatWhen(post.publishedAt, timezone)}`
@@ -208,6 +214,10 @@ function PostView({ detail, onChange }: { detail: PostDetail; onChange: () => vo
               <span className="text-muted text-[13px]">
                 The video was deleted from yt-mcp{post.mediaDeletedAt ? ` ${formatWhen(post.mediaDeletedAt, timezone)}` : ""}.
               </span>
+            ) : post.status === "failed" ? (
+              <button type="button" className={`${buttonClass()} self-start`} onClick={() => void deleteVideo()}>
+                Delete the video from yt-mcp
+              </button>
             ) : null}
           </Card>
         </div>

@@ -20,6 +20,8 @@ function describeEntry(entry: ActivityEntry): string {
       return "Deleted a Post";
     case "post_retry":
       return "Retried a Post";
+    case "post_media_delete":
+      return "Deleted a failed Post's video";
     case "channel_connect":
       return `Connected Channel${label}`;
     case "channel_update":
