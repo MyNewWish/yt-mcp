@@ -7,14 +7,16 @@
  * YouTube has, so an interruption resumes where it stopped and a repeated Step never sends twice. An
  * optional custom thumbnail follows once the video is processed.
  */
+import { youtube, type youtube_v3 } from "@googleapis/youtube";
+import { CodeChallengeMethod, OAuth2Client, type Credentials } from "google-auth-library";
 import { z } from "zod";
 import type { JsonObject, Tokens } from "../../../shared/domain";
 import { defineConnector, ConnectorError, type AppCredentials, type Fetch, type MediaHandle, type StepContext, type StepResult } from "../../connector";
 import { readRetryAfterMs } from "../http";
+import { createGoogleClient, readGoogleAnswer } from "./google-client";
 
 const API = "https://www.googleapis.com/youtube/v3";
 const UPLOAD_API = "https://www.googleapis.com/upload/youtube/v3";
-const TOKEN_URL = "https://oauth2.googleapis.com/token";
 const SCOPES = ["https://www.googleapis.com/auth/youtube.upload", "https://www.googleapis.com/auth/youtube.readonly"];
 /** Chunks must be multiples of 256 KB: https://developers.google.com/youtube/v3/guides/using_resumable_upload_protocol */
 const CHUNK_BYTES = 32 * 256 * 1024;
@@ -101,6 +103,24 @@ async function readJson(response: Response): Promise<JsonObject> {
   return (await response.json().catch(() => ({}))) as JsonObject;
 }
 
+/** Runs a call of Google's libraries; a failed answer becomes a ConnectorError, an unreachable Google stays as thrown (retryable). */
+async function callLibrary<T>(what: string, call: () => Promise<T>): Promise<T> {
+  try {
+    return await call();
+  } catch (error) {
+    const answer = readGoogleAnswer(error);
+    throw answer ? toConnectorError(answer.response, answer.data, what) : error;
+  }
+}
+
+/** The YouTube API as one Channel's login: every call goes through `fetch`. */
+function openYouTube(fetch: Fetch, app: AppCredentials, accessToken: string): youtube_v3.Youtube {
+  const auth = createGoogleClient({ clientId: app.clientId ?? "", clientSecret: app.clientSecret ?? "", fetch });
+  // Only the access token: with the refresh token the library would renew by itself, and the new login would be lost.
+  auth.setCredentials({ access_token: accessToken });
+  return youtube({ version: "v3", auth });
+}
+
 async function callGoogle(fetch: Fetch, url: string, token: string, what: string): Promise<JsonObject> {
   const response = await fetch(url, { headers: { authorization: `Bearer ${token}` } });
   const data = await readJson(response);
@@ -114,23 +134,25 @@ function isTesting(app: AppCredentials): boolean {
   return (app.publishingStatus ?? "testing").trim().toLowerCase() !== "in production";
 }
 
-async function requestTokens(fetch: Fetch, app: AppCredentials, params: Record<string, string>, what: string, previous: Tokens | null): Promise<Tokens> {
+/** Asks Google's OAuth client for tokens: a refusal needs a reconnect, a busy Google a retry. */
+async function requestTokens(fetch: Fetch, app: AppCredentials, what: string, previous: Tokens | null, request: (client: OAuth2Client) => Promise<Credentials>): Promise<Tokens> {
   if (!app.clientId || !app.clientSecret) throw new ConnectorError("Add your Google client ID and secret first.");
-  const response = await fetch(TOKEN_URL, {
-    method: "POST",
-    headers: { "content-type": "application/x-www-form-urlencoded" },
-    body: new URLSearchParams({ client_id: app.clientId, client_secret: app.clientSecret, ...params }),
-  });
-  const data = await readJson(response);
-  if (!response.ok || typeof data.access_token !== "string") {
+  let credentials: Credentials;
+  try {
+    credentials = await request(createGoogleClient({ clientId: app.clientId, clientSecret: app.clientSecret, fetch }));
+  } catch (error) {
+    const answer = readGoogleAnswer(error);
+    if (!answer) throw error;
+    const { response, data } = answer;
     if (response.status === 429 || response.status >= 500) throw new ConnectorError(`${what}: Google answered ${response.status}`, { isRetryable: true });
     throw new ConnectorError(`${what}: ${String(data.error_description ?? data.error ?? response.status)}`, { needsReconnect: true });
   }
+  if (!credentials.access_token) throw new ConnectorError(`${what}: Google returned no access token`, { needsReconnect: true });
   const now = Date.now();
   return {
-    accessToken: data.access_token,
-    refreshToken: typeof data.refresh_token === "string" ? data.refresh_token : (previous?.refreshToken ?? null),
-    expiresAt: now + (Number(data.expires_in) || 3600) * 1000,
+    accessToken: credentials.access_token,
+    refreshToken: credentials.refresh_token ?? previous?.refreshToken ?? null,
+    expiresAt: credentials.expiry_date ?? now + 3_600_000,
     // In Testing the refresh token dies 7 days after sign-in, however often it's used.
     refreshExpiresAt: previous ? previous.refreshExpiresAt : isTesting(app) ? now + TESTING_LOGIN_MS : null,
     secret: null,
@@ -299,35 +321,30 @@ export const youtubeConnector = defineConnector({
     scopes: SCOPES,
     pkce: "s256",
     buildAuthorizeUrl({ app, redirectUri, state, codeChallenge }) {
-      const url = new URL("https://accounts.google.com/o/oauth2/v2/auth");
-      url.search = new URLSearchParams({
-        client_id: app.clientId ?? "",
-        redirect_uri: redirectUri,
-        response_type: "code",
-        scope: SCOPES.join(" "),
+      // Only builds a link: this client never sends anything.
+      return new OAuth2Client({ clientId: app.clientId ?? "", redirectUri }).generateAuthUrl({
+        scope: SCOPES,
         // A refresh token every time, so a reconnect replaces a dead one.
         access_type: "offline",
         prompt: "consent",
-        include_granted_scopes: "true",
+        include_granted_scopes: true,
         state,
         code_challenge: codeChallenge ?? "",
-        code_challenge_method: "S256",
-      }).toString();
-      return url.toString();
+        code_challenge_method: CodeChallengeMethod.S256,
+      });
     },
     async exchangeCode({ app, redirectUri, code, codeVerifier, fetch }) {
-      const tokens = await requestTokens(fetch, app, { grant_type: "authorization_code", code, redirect_uri: redirectUri, code_verifier: codeVerifier ?? "" }, "Google sign-in failed", null);
-      const data = await callGoogle(fetch, `${API}/channels?part=snippet&mine=true&maxResults=50`, tokens.accessToken, "YouTube channel list");
-      const channels = (Array.isArray(data.items) ? data.items : []) as JsonObject[];
+      const tokens = await requestTokens(fetch, app, "Google sign-in failed", null, async (client) => (await client.getToken({ code, codeVerifier: codeVerifier ?? undefined, redirect_uri: redirectUri })).tokens);
+      const { data } = await callLibrary("YouTube channel list", () => openYouTube(fetch, app, tokens.accessToken).channels.list({ part: ["snippet"], mine: true, maxResults: 50 }));
+      const channels = data.items ?? [];
       if (channels.length === 0) throw new ConnectorError("This Google account has no YouTube channel. Create one on YouTube, or sign in with the account that owns it.");
       return channels.map((channel) => {
-        const snippet = (channel.snippet ?? {}) as JsonObject;
-        const thumbnail = (((snippet.thumbnails ?? {}) as JsonObject).default ?? {}) as JsonObject;
+        const snippet = channel.snippet ?? {};
         return {
           platformUserId: String(channel.id),
-          username: typeof snippet.customUrl === "string" ? snippet.customUrl.replace(/^@/, "") : null,
-          displayName: typeof snippet.title === "string" ? snippet.title : null,
-          avatarUrl: typeof thumbnail.url === "string" ? thumbnail.url : null,
+          username: snippet.customUrl ? snippet.customUrl.replace(/^@/, "") : null,
+          displayName: snippet.title ?? null,
+          avatarUrl: snippet.thumbnails?.default?.url ?? null,
           tokens,
           meta: {},
         };
@@ -340,7 +357,12 @@ export const youtubeConnector = defineConnector({
     // A day's notice is enough for a login that only lasts 7 days.
     expiryWarningMs: 86_400_000,
     canRefresh: (tokens) => tokens.refreshToken !== null,
-    refreshTokens: (ctx) => requestTokens(ctx.fetch, ctx.app, { grant_type: "refresh_token", refresh_token: ctx.channel.tokens.refreshToken ?? "" }, "YouTube login renewal failed", ctx.channel.tokens),
+    refreshTokens: (ctx) =>
+      requestTokens(ctx.fetch, ctx.app, "YouTube login renewal failed", ctx.channel.tokens, async (client) => {
+        client.setCredentials({ refresh_token: ctx.channel.tokens.refreshToken });
+        await client.getAccessToken();
+        return client.credentials;
+      }),
   },
   content: {
     maxChars: 5000,

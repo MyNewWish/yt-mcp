@@ -8,6 +8,8 @@
 import type { Routes } from "./connector-contract";
 
 export const YOUTUBE_API = "https://www.googleapis.com/youtube/v3";
+/** Where `@googleapis/youtube` sends its calls. */
+export const YOUTUBE_LIBRARY_API = "https://youtube.googleapis.com/youtube/v3";
 export const YOUTUBE_START_UPLOAD = "POST https://www.googleapis.com/upload/youtube/v3/videos";
 export const YOUTUBE_UPLOAD = "PUT https://www.googleapis.com/upload/youtube/v3/videos";
 export const YOUTUBE_SET_THUMBNAIL = "POST https://www.googleapis.com/upload/youtube/v3/thumbnails/set";
@@ -88,7 +90,7 @@ export function createFakeYouTube(): FakeYouTube {
       // A renewal answers without a new refresh token, as Google does.
       return Response.json({ access_token: `ya29.renewed${suffix(n)}`, expires_in: 3599, token_type: "Bearer" });
     },
-    [`GET ${YOUTUBE_API}/channels`]: (request) => {
+    [`GET ${YOUTUBE_LIBRARY_API}/channels`]: (request) => {
       if (!isAuthorized(request)) return googleError(401, "authError", "Invalid Credentials");
       return Response.json({ items: fake.channels });
     },
