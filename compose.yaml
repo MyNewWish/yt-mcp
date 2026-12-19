@@ -1,11 +1,12 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # Copyright (c) 2026 MyNewWish LLC <https://mynewwish.com>
 
-# docker compose up -d
+# The published image: docker compose up -d  (update: docker compose pull && docker compose up -d)
+# To build from this clone instead, use compose.dev.yaml.
+name: yt-mcp
 services:
   yt-mcp:
-    build: .
-    image: yt-mcp
+    image: ghcr.io/mynewwish/yt-mcp:latest
     environment:
       # Optional: without it yt-mcp makes a key and keeps it in the volume.
       ENCRYPTION_KEY: ${ENCRYPTION_KEY:-}

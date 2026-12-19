@@ -15,11 +15,11 @@ You need only Docker.
 docker run -d --name yt-mcp --restart unless-stopped -p 127.0.0.1:8787:8787 -v yt-mcp-data:/data ghcr.io/mynewwish/yt-mcp:latest
 ```
 
-Or from a clone: `git clone https://github.com/MyNewWish/yt-mcp && cd yt-mcp && docker compose up -d --build`.
+Or with compose: download [compose.yaml](compose.yaml) and run `docker compose up -d`. To build from a clone instead: `docker compose -f compose.dev.yaml up -d --build`.
 
-Open http://localhost:8787. Your data lives in the `yt-mcp-data` volume.
+Open http://localhost:8787. Your data lives in a Docker volume.
 
-To update the image: `docker pull ghcr.io/mynewwish/yt-mcp:latest`, `docker rm -f yt-mcp`, then the same `docker run`. (From a clone: `git pull && docker compose up -d --build`.)
+To update: `docker pull ghcr.io/mynewwish/yt-mcp:latest`, `docker rm -f yt-mcp`, then the same `docker run`. With compose: `docker compose pull && docker compose up -d`.
 
 ## 2. Set it up
 
@@ -59,7 +59,7 @@ docker logs yt-mcp | grep "setup code"
 
 Save the setup page with the new code, then run it again without `-e YT_MCP_SETUP=1` so a restart doesn't reopen setup. With compose: `YT_MCP_SETUP=1 docker compose up -d`, then `docker compose up -d`.
 
-To start over from nothing (deletes every channel, post and login): `docker rm -f yt-mcp && docker volume rm yt-mcp-data` (or `docker compose down -v`).
+To start over from nothing (deletes every channel, post and login): `docker rm -f yt-mcp && docker volume rm yt-mcp-data` (with compose: `docker compose down -v`).
 
 ### Encryption key
 

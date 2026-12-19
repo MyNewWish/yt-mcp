@@ -1,0 +1,21 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+# Copyright (c) 2026 MyNewWish LLC <https://mynewwish.com>
+
+# Built from this clone: docker compose -f compose.dev.yaml up -d --build
+# Same project and volume as compose.yaml, so it replaces that container and keeps its data.
+name: yt-mcp
+services:
+  yt-mcp:
+    build: .
+    image: yt-mcp
+    environment:
+      ENCRYPTION_KEY: ${ENCRYPTION_KEY:-}
+      YT_MCP_SETUP: ${YT_MCP_SETUP:-}
+    ports:
+      - "127.0.0.1:8787:8787"
+    volumes:
+      - yt-mcp-data:/data
+    restart: unless-stopped
+
+volumes:
+  yt-mcp-data:
