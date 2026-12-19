@@ -85,16 +85,17 @@ describe("a done Post", () => {
   it("keeps a video two Posts use until both are done", async () => {
     refuseUploads(1);
     const video = await uploadVideo();
-    const first = await world.postVideo(ana, { mediaId: video.id });
+    // One at a time, so the refused upload is always the first Post's.
+    const { post: failed } = await world.postVideo(ana, { mediaId: video.id });
+    await runUploads();
     await world.postVideo(bo, { mediaId: video.id });
-
     await runUploads();
     const keptKeys = storedKeys().length;
-    await world.call("POST", `/api/posts/${first.post.id}/retry`);
+    await world.call("POST", `/api/posts/${failed.id}/retry`);
     await runUploads();
 
     expect(keptKeys).toBe(2);
-    expect((await world.readPost(first.post.id)).post.status).toBe("done");
+    expect((await world.readPost(failed.id)).post.status).toBe("done");
     expect(storedKeys()).toEqual([]);
   });
 });
@@ -194,6 +195,7 @@ describe("media no Post needs", () => {
     const start = Date.now();
     const video = await uploadVideo();
     const failed = await world.postVideo(ana, { mediaId: video.id });
+    await runUploads();
     const done = await world.postVideo(bo, { mediaId: video.id });
     await runUploads();
 
