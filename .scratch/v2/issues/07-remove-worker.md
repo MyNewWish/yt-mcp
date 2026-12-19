@@ -10,3 +10,8 @@
 - [ ] The bundled server starts with `node` alone, with no `node_modules` beside it, and serves setup, the dashboard and `/mcp`
 - [ ] An unwritable data folder and a broken database each show as a configuration problem with what to do
 - [ ] `npm run check` passes without wrangler
+
+## Comments
+
+- From 04: remove the dashboard's "automatic tries" text (always 0 now), and drop the unused `posts` columns `state`, `run_at` and `auto_retry_count` in a new migration (never edit a released one).
+- From 02: drop the empty `ASSETS` binding and its check, the per-request migration check, and silence workers-oauth-provider's misleading `wrangler.jsonc` warning at start.
