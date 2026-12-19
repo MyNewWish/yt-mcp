@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 MyNewWish LLC <https://mynewwish.com>
 
-// Activity entries for dashboard actions, through the Worker (spec "Actions recorded").
+// Activity entries for dashboard actions, through the app (spec "Actions recorded").
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ChannelSummary, ActivityEntry, Page, PostDetail } from "../../shared/api";
 import type { Connection, Media } from "../../shared/domain";
@@ -70,7 +70,7 @@ function recorded<S>(route: string, setup: () => Promise<S>, act: (prepared: S) 
 const nothing = async () => undefined;
 
 /**
- * Every state-changing dashboard route, each driven through the Worker. A new state-changing route
+ * Every state-changing dashboard route, each driven through the app. A new state-changing route
  * must be added here. Those that record nothing (spec "Not recorded"): POST /api/settings/test-email,
  * PUT /api/media/:mediaId/thumbnail and POST /api/notifications/mark-read. Posts are made by post_media,
  * not from the dashboard. POST /api/connectors/:connectorId/connect only starts YouTube's sign-in, so it records nothing either;

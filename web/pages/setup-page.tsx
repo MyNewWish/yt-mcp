@@ -12,7 +12,7 @@ import { Footer } from "../components/footer";
 import { INPUT_CLASS } from "../components/field-input";
 import { buttonClass, Card, Code, CopyField, Logo, Notice } from "../components/ui";
 
-/** A new key made in the browser: 32 random bytes as base64, like `npm run generate-key`. Never sent to the Worker. */
+/** A new key made in the browser: 32 random bytes as base64, like `npm run generate-key`. Never sent to the server. */
 function generateKey(): string {
   const bytes = crypto.getRandomValues(new Uint8Array(32));
   return btoa(String.fromCharCode(...bytes));
@@ -74,7 +74,7 @@ function FirstRunSetup({ setup }: { setup: SetupState }) {
   const [error, setError] = useState<FormError | null>(null);
   const [isSaving, setIsSaving] = useState(false);
   const [isSaved, setIsSaved] = useState(false);
-  const { redirectUris } = setup.setup;
+  const { redirectUrls } = setup.setup;
 
   async function save(event: FormEvent) {
     event.preventDefault();
@@ -131,8 +131,8 @@ function FirstRunSetup({ setup }: { setup: SetupState }) {
           One client serves both sign-in and YouTube uploads. In the Google Cloud console, create a <b>Web application</b> OAuth client (with the YouTube
           Data API v3 enabled; see <Code>docs/connectors/youtube.md</Code>) and add both <b>Authorized redirect URIs</b>:
         </p>
-        <CopyField value={redirectUris.youtube} />
-        <CopyField value={redirectUris.google} />
+        <CopyField value={redirectUrls.youtube} />
+        <CopyField value={redirectUrls.google} />
         <Field label="Client ID" value={googleId} onChange={setGoogleId} hint="Ends in .apps.googleusercontent.com." />
         <Field label="Client secret" value={googleSecret} onChange={setGoogleSecret} type="password" />
       </Card>
@@ -160,7 +160,7 @@ function FirstRunSetup({ setup }: { setup: SetupState }) {
             <p className="text-[15px] leading-relaxed">
               To also sign in with GitHub, create an OAuth App under GitHub <b>Settings › Developer settings</b> with this callback URL:
             </p>
-            <CopyField value={redirectUris.github} />
+            <CopyField value={redirectUrls.github} />
             <Field label="Client ID" value={githubId} onChange={setGithubId} />
             <Field label="Client secret" value={githubSecret} onChange={setGithubSecret} type="password" />
           </Card>

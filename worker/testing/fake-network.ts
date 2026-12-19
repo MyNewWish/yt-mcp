@@ -2,14 +2,14 @@
 // Copyright (c) 2026 MyNewWish LLC <https://mynewwish.com>
 
 /**
- * The faked outbound fetch for the Worker seam: answers by "METHOD https://host/path" and records every
+ * The faked outbound fetch for the app seam: answers by "METHOD https://host/path" and records every
  * request. Install it with `vi.stubGlobal("fetch", network.fetch)`.
  */
 
 /** Answers one route; may read the request. */
 export type FakeHandler = (request: Request) => Response | Promise<Response>;
 
-/** A request the Worker made, with its body read as text. */
+/** A request the app made, with its body read as text. */
 export interface RecordedRequest {
   method: string;
   url: URL;
@@ -38,7 +38,7 @@ export function matchesRoute(pattern: string, route: string): boolean {
   return patternParts.length === parts.length && patternParts.every((part, index) => part === "*" || part === parts[index]);
 }
 
-/** Creates a fake network; an unknown route throws, so tests see every call the Worker makes. */
+/** Creates a fake network; an unknown route throws, so tests see every call the app makes. */
 export function createFakeNetwork(routes: Record<string, FakeHandler> = {}): FakeNetwork {
   const table = new Map(Object.entries(routes));
   const requests: RecordedRequest[] = [];

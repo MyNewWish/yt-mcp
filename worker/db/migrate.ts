@@ -5,7 +5,7 @@ import type { Migration, MigrationRunner } from "../migrations";
 import { MIGRATIONS } from "./migration-list";
 import type { SqliteDatabase } from "../storage/sqlite-database";
 
-/** The ledger of applied migrations, one row per file (named as v1's D1 ledger was). */
+/** The ledger of applied migrations, one row per file (`d1_migrations`, named as v1's ledger was). */
 const CREATE_LEDGER_SQL =
   "CREATE TABLE IF NOT EXISTS d1_migrations (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT UNIQUE, applied_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP NOT NULL)";
 

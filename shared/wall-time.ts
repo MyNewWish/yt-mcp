@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 MyNewWish LLC <https://mynewwish.com>
 
-/** Wall-clock times in IANA time zones, through Intl only, for the browser and the Worker alike. */
+/** Wall-clock times in IANA time zones, through Intl only, for the browser and the server alike. */
 
 /** The wall-clock parts of a time in a time zone. */
 function readWallParts(at: number, timeZone: string): Record<string, number> {

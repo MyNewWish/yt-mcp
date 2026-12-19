@@ -100,7 +100,7 @@ Each suffix means one thing. Don't invent others such as `Info`, `Data` or `DTO`
 
 ## 7. Modules
 
-- Named exports only, no default exports, except where a tool requires one: the app entry (`worker/index.ts`), the Vite and Vitest configs, and module declarations for bundled files (`*.sql`).
+- Named exports only, no default exports, except where a tool requires one: the Vite and Vitest configs, and module declarations for bundled files (`*.sql`).
 - `import type` for imports used only as types.
 - No barrel re-exports except one `index.ts` per package.
 - A file that changes for two unrelated reasons is split.

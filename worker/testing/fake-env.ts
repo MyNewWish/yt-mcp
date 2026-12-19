@@ -3,7 +3,7 @@
 
 /**
  * The Env tests get (spec, seam 1): the real Node storage on a fresh temporary data folder, an upload
- * queue that runs only when the test calls `env.UPLOADS.run()`. The database adds two test hooks on
+ * queue that runs only when the test calls `env.UPLOADS.run()`. The database adds a simulated outage on
  * top of the real one; housekeeping runs only when the test calls `runUpkeep`.
  */
 import { mkdirSync, mkdtempSync, readdirSync, writeFileSync } from "node:fs";
@@ -25,7 +25,7 @@ export class TestDatabase extends SqliteDatabase {
   override execute(statement: Statement): ReturnType<SqliteDatabase["execute"]> {
     if (this.failNext?.test(statement.sql)) {
       this.failNext = null;
-      throw new Error("D1_ERROR: simulated outage");
+      throw new Error("simulated database outage");
     }
     return super.execute(statement);
   }

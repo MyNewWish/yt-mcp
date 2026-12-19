@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 MyNewWish LLC <https://mynewwish.com>
 
-// The Activity log: where an entry came from, reading every entry, paging and retention, through the Worker (spec "Activity log").
+// The Activity log: where an entry came from, reading every entry, paging and retention, through the app (spec "Activity log").
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ActivityEntry, Page } from "../../shared/api";
 import { createDashboardCaller, createOwnerCookie, ORIGIN, OWNER_EMAIL, type ApiCaller } from "../testing/api-client";
@@ -56,7 +56,7 @@ describe("where an entry came from", () => {
     const request = new Request(`${ORIGIN}/api/settings`, {
       method: "PATCH",
       // A header a caller can set is never taken as its address.
-      headers: { origin: ORIGIN, cookie: await createOwnerCookie(env), "content-type": "application/json", "cf-connecting-ip": "198.51.100.66", "x-forwarded-for": "198.51.100.66", "user-agent": userAgent },
+      headers: { origin: ORIGIN, cookie: await createOwnerCookie(env), "content-type": "application/json", "x-forwarded-for": "198.51.100.66", "user-agent": userAgent },
       body: JSON.stringify({ timezone: "Europe/Lisbon" }),
     });
 
@@ -92,7 +92,7 @@ describe("reading Activity", () => {
 describe("keeping Activity", () => {
   const DAY_MS = 86_400_000;
 
-  it("deletes entries older than 90 days on the cron and keeps newer ones", async () => {
+  it("deletes entries older than 90 days in housekeeping and keeps newer ones", async () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     const start = Date.UTC(2026, 0, 1);
     vi.setSystemTime(start);

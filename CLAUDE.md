@@ -4,7 +4,7 @@ yt-mcp: a local, Docker-run YouTube uploader with an MCP, built as a stripped co
 
 - Follow [CODING_STANDARDS.md](CODING_STANDARDS.md) and use the words in [GLOSSARY.md](GLOSSARY.md). Every source file starts with the license header (standards section 8).
 - `npm run check` must pass before a commit: license headers, typecheck, tests, the dashboard build and the server bundle.
-- Tests sit next to the code. They go through two seams only: the app's fetch (`fetchApp` in `worker/testing/fake-env.ts`) on a real SQLite database and a temporary data folder, with the fake networks in `worker/testing/`; and the Connector contract suite.
+- Tests sit next to the code. They go through two seams only. Seam 1 is the app as the Node server builds it: `openEnv`/`prepareDataFolder` then the app's fetch (`fetchApp` in `worker/testing/fake-env.ts`), on a real SQLite database and a temporary data folder, with the fake networks in `worker/testing/`. Tests may call those start-up functions (and `serveApp`/`stopServer` for the server itself); nothing private. Seam 2 is the Connector contract suite.
 - A new migration is a new numbered file in `migrations/` plus a line in `worker/db/migration-list.ts`. Never edit a released migration.
   The migration runner splits files strictly: each statement ends with `;` at the end of its line, `--` comments take whole lines, and no statement contains `;` (so no triggers).
 - It runs only locally, as a Node server in Docker. Never add a cloud deploy, a Cloudflare service or anything billed.

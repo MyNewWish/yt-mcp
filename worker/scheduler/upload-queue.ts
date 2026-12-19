@@ -10,6 +10,7 @@ import type { PostId } from "../../shared/domain";
 /** Uploads running at once. */
 const MAX_RUNNING_COUNT = 2;
 
+/** The line of Posts waiting to upload, run oldest first, at most two at once, in memory. */
 export class UploadQueue {
   private readonly waiting: PostId[] = [];
   private readonly running = new Set<Promise<void>>();

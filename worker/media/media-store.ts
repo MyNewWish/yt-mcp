@@ -25,7 +25,7 @@ export interface MediaRow {
   deleted_at: number | null;
 }
 
-/** An upload the Worker refused, with the reason in plain words. */
+/** An upload yt-mcp refused, with the reason in plain words. */
 export class MediaRejectedError extends Error {
   constructor(
     message: string,
@@ -111,7 +111,7 @@ export async function findMediaRow(db: SqliteDatabase, id: MediaId): Promise<Med
 /** Media rows in the order of `ids`; missing ones are left out. */
 export async function listMediaRows(db: SqliteDatabase, ids: readonly string[]): Promise<MediaRow[]> {
   if (ids.length === 0) return [];
-  // One JSON parameter, however many ids: D1 binds at most 100.
+  // One JSON parameter, however many ids.
   const { results } = await db.prepare("SELECT * FROM media WHERE id IN (SELECT value FROM json_each(?))").bind(JSON.stringify(ids)).all<MediaRow>();
   return ids.map((id) => results.find((r) => r.id === id)).filter((r): r is MediaRow => r !== undefined);
 }

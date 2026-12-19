@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 MyNewWish LLC <https://mynewwish.com>
 
-/** Channels in D1. Logins are stored encrypted; nothing here leaves the Worker except ChannelSummary. */
+/** Channels in the database. Logins are stored encrypted; nothing here leaves the server except ChannelSummary. */
 import type { ChannelSummary } from "../../shared/api";
 import { DEFAULT_FIELD_SETTINGS, type FieldSettings } from "../../shared/domain";
 import type { Channel, ChannelId, ChannelRecord, Connection, ConnectionId, JsonObject, Millis, ConnectorId, Tokens } from "../../shared/domain";

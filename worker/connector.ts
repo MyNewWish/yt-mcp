@@ -47,10 +47,10 @@ export interface OAuthConnect {
   scopes: string[];
   /** S256 per RFC 7636; "s256_hex" for TikTok, which wants the digest hex-encoded; "none" where PKCE isn't supported. */
   pkce: "s256" | "s256_hex" | "none";
-  buildAuthorizeUrl(input: { app: AppCredentials; redirectUri: string; state: string; codeChallenge: string | null }): string;
+  buildAuthorizeUrl(input: { app: AppCredentials; redirectUrl: string; state: string; codeChallenge: string | null }): string;
   exchangeCode(input: {
     app: AppCredentials;
-    redirectUri: string;
+    redirectUrl: string;
     code: string;
     codeVerifier: string | null;
     /** Every query parameter of the callback, for networks that return extra values. */
@@ -128,9 +128,10 @@ export interface Published {
   spent: BudgetCost;
   /**
    * Work left once the video is up (YouTube's custom thumbnail). It runs after the Post has its link,
-   * outside the upload queue's places, and never undoes the Post: a problem only adds a note.
+   * outside the upload queue's places, and never undoes the Post: a problem only adds a note. Null
+   * when there is none.
    */
-  finish?: () => Promise<Finished>;
+  finish: (() => Promise<Finished>) | null;
 }
 
 /** What a Published's finish came to: what it spent, and a note for the Post when it fell short. */

@@ -3,7 +3,7 @@
 
 /**
  * Imported first by the server: drops workers-oauth-provider's start-up warning that Client ID Metadata
- * Documents are off, which tells the owner to edit a wrangler config yt-mcp doesn't have. They are off
+ * Documents are off, which tells the owner to edit a Cloudflare config yt-mcp doesn't have. They are off
  * on purpose (see mcp/oauth-server.ts); every other warning passes.
  */
 const warn = console.warn;

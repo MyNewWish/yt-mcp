@@ -25,7 +25,7 @@ function describeError(error: string, provider: string | null, setup: SetupState
   return (
     <>
       {NAMES[rejected]} rejected yt-mcp's sign-in app, so trying again won't help. Check its client ID and secret, and that its redirect URIs include{" "}
-      <Code>{setup.setup.redirectUris[rejected]}</Code>. Locked out? Start yt-mcp with <Code>YT_MCP_SETUP=1</Code> to set it up again.
+      <Code>{setup.setup.redirectUrls[rejected]}</Code>. Locked out? Start yt-mcp with <Code>YT_MCP_SETUP=1</Code> to set it up again.
     </>
   );
 }

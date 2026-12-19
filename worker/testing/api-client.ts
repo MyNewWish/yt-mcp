@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 MyNewWish LLC <https://mynewwish.com>
 
-/** Calls the Worker as the dashboard does: same origin, signed in as the owner. */
+/** Calls the app as the dashboard does: same origin, signed in as the owner. */
 import { createSession, SESSION_COOKIE } from "../auth/sessions";
 import { readAllowedEmails, writeAllowedEmails } from "../auth/setup-store";
 import { hashSha256 } from "../crypto";
@@ -9,7 +9,7 @@ import { ensureMigrated } from "../db/migrate";
 import type { Env } from "../env";
 import { fetchApp } from "./fake-env";
 
-/** Where tests reach the Worker: a local address, as yt-mcp only answers those. */
+/** Where tests reach the app: a local address, as yt-mcp only answers those. */
 export const ORIGIN = "http://localhost:8787";
 /** The email the dashboard caller is signed in as. */
 export const OWNER_EMAIL = "owner@example.com";

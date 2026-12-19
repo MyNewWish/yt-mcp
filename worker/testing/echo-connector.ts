@@ -39,8 +39,8 @@ export const echoConnector = defineConnector({
     kind: "oauth",
     scopes: ["post.write", "offline"],
     pkce: "s256",
-    buildAuthorizeUrl: ({ app, redirectUri, state, codeChallenge }) =>
-      `${ECHO_API}/authorize?${new URLSearchParams({ client_id: app.clientId ?? "", redirect_uri: redirectUri, state, code_challenge: codeChallenge ?? "" })}`,
+    buildAuthorizeUrl: ({ app, redirectUrl, state, codeChallenge }) =>
+      `${ECHO_API}/authorize?${new URLSearchParams({ client_id: app.clientId ?? "", redirect_uri: redirectUrl, state, code_challenge: codeChallenge ?? "" })}`,
     async exchangeCode({ code, fetch }) {
       const res = await fetch(`${ECHO_API}/token`, { method: "POST", body: new URLSearchParams({ code }) });
       const t = (await res.json()) as { access_token: string; refresh_token: string; user_id: string; name: string };
@@ -111,6 +111,6 @@ export const echoConnector = defineConnector({
     if (res.status === 401) throw new ConnectorError("Echo login expired.", { needsReconnect: true });
     if (!res.ok) throw new ConnectorError(`Echo returned ${res.status}`, { isRetryable: res.status >= 500 });
     const { id } = (await res.json()) as { id: string };
-    return { platformPostId: id, url: `https://echo.example/p/${id}`, spent: { post: 1, quota_unit: uploaded.length * 10 } };
+    return { platformPostId: id, url: `https://echo.example/p/${id}`, spent: { post: 1, quota_unit: uploaded.length * 10 }, finish: null };
   },
 });

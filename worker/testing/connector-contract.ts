@@ -86,7 +86,7 @@ export function describeConnectorContract(fixture: ConnectorContractInput): void
           ? await connector.connect.verifyCredentials({ values: fixture.connect.values ?? {}, fetch: network.fetch })
           : await connector.connect.exchangeCode({
               app: fixture.app,
-              redirectUri: `https://yt-mcp.example.workers.dev/oauth/${connector.id}/callback`,
+              redirectUrl: `https://yt-mcp.example.workers.dev/oauth/${connector.id}/callback`,
               code: fixture.connect.callback?.code ?? "code",
               codeVerifier: connector.connect.pkce === "none" ? null : "verifier",
               params: new URLSearchParams(fixture.connect.callback ?? { code: "code" }),

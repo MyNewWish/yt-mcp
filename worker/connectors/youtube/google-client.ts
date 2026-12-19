@@ -7,10 +7,10 @@ import type { JsonObject } from "../../../shared/domain";
 import type { Fetch } from "../../connector";
 
 /** What a Google OAuth client needs: the Connector App's client and the fetch to send through. */
-export interface GoogleClientContext {
+export interface GoogleClientInput {
   clientId: string;
   clientSecret: string;
-  redirectUri?: string;
+  redirectUrl?: string;
   fetch: Fetch;
 }
 
@@ -18,11 +18,11 @@ export interface GoogleClientContext {
  * An OAuth2Client whose calls go through `fetch` and are never retried. Pass it as `auth` to
  * `youtube({ version: "v3", auth })` and the YouTube calls use the same fetch and login.
  */
-export function createGoogleClient(input: GoogleClientContext): OAuth2Client {
+export function createGoogleClient(input: GoogleClientInput): OAuth2Client {
   return new OAuth2Client({
     clientId: input.clientId,
     clientSecret: input.clientSecret,
-    redirectUri: input.redirectUri,
+    redirectUri: input.redirectUrl,
     // Retries are the caller's choice (and an upload must never repeat by itself).
     transporterOptions: { fetchImplementation: (url, init) => input.fetch(url, init), retryConfig: { retry: 0 } },
   });

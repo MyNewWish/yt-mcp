@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 MyNewWish LLC <https://mynewwish.com>
 
-/** Posts and their timeline in D1. */
+/** Posts and their timeline in the database. */
 import type { Page, PostDetail, PostSummary } from "../../shared/api";
 import type { ChannelId, JsonObject, MediaId, Post, PostError, PostEvent, PostEventType, PostId, PostStatus } from "../../shared/domain";
 import type { Env } from "../env";

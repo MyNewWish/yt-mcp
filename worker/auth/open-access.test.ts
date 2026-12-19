@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 MyNewWish LLC <https://mynewwish.com>
 
-// No sign-in, chosen at setup or in Settings, through the Worker (seam 1): the dashboard and /mcp answer
+// No sign-in, chosen at setup or in Settings, through the app (seam 1): the dashboard and /mcp answer
 // without a session or token, no OAuth is offered, and Activity has no email.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ActivityEntry, ApiError, Bootstrap, ChannelSummary, Page, SetupState, Settings } from "../../shared/api";

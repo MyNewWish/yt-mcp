@@ -4,7 +4,7 @@
 import type { Actor } from "../activity/activity-log";
 import type { Env } from "../env";
 
-/** Hono's types for this Worker: the bindings, and what middleware puts on the context. */
+/** Hono's types for the app: the Env, and what middleware puts on the context. */
 export interface AppEnv {
   Bindings: Env;
   Variables: {

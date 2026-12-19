@@ -2,7 +2,7 @@
 // Copyright (c) 2026 MyNewWish LLC <https://mynewwish.com>
 
 // Renewing logins in the background, once at a time, and warning before ones that can't renew expire
-// (spec "Scheduling, retries and budgets" cron, stories 36–37; seam 1).
+// (spec "Scheduling, retries and budgets" housekeeping, stories 36–37; seam 1).
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ChannelSummary, Page } from "../../shared/api";
 import type { Notification } from "../../shared/domain";
@@ -39,7 +39,7 @@ async function connect(name: string, canRenew = true): Promise<ChannelSummary> {
   return body.channels[0]!;
 }
 
-/** Runs the cron. */
+/** Runs housekeeping. */
 async function runCron(): Promise<void> {
   await runUpkeep(world.env);
 }

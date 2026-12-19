@@ -3,7 +3,7 @@
 
 /**
  * Approving an AI app (an MCP client). /authorize sends the browser here with what the page must
- * show; the decision goes to the Worker, and the browser goes back to the app. Shows what the MCP
+ * show; the decision goes to the server, and the browser goes back to the app. Shows what the MCP
  * authorization spec asks for: the app's name, whether that name is verified, where access goes, and
  * a warning when that's an app on this computer.
  */

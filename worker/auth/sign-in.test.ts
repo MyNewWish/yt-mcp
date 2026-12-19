@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 MyNewWish LLC <https://mynewwish.com>
 
-// Dashboard sign-in with Google or GitHub, sessions, the allowlist and closing setup, through the Worker (seam 1).
+// Dashboard sign-in with Google or GitHub, sessions, the allowlist and closing setup, through the app (seam 1).
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ActivityEntry, ApiError, ApiRoute, Bootstrap, Page, SetupState, Settings } from "../../shared/api";
 import { prepareDataFolder } from "../node/node-app";

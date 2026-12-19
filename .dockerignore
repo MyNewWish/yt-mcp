@@ -1,12 +1,10 @@
 # Keys and local state never go into the image.
-.dev.vars
 .env
 *.env
 node_modules
 .data
 dist
 build
-.out
 .git
 .scratch
 .claude

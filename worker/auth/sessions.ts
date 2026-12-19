@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 MyNewWish LLC <https://mynewwish.com>
 
-/** Server-side sessions: the cookie holds a random token; D1 holds its hash, the email and the expiry. */
+/** Server-side sessions: the cookie holds a random token; the database holds its hash, the email and the expiry. */
+import type { Millis } from "../../shared/domain";
 import type { Context, MiddlewareHandler } from "hono";
 import { deleteCookie, getCookie, setCookie } from "hono/cookie";
 import { createRandomToken, hashSha256 } from "../crypto";
@@ -79,6 +80,6 @@ export function requireSession(): MiddlewareHandler<AppEnv> {
 }
 
 /** Removes expired sessions; run from upkeep. */
-export async function deleteExpiredSessions(db: SqliteDatabase, now: number): Promise<void> {
+export async function deleteExpiredSessions(db: SqliteDatabase, now: Millis): Promise<void> {
   await db.prepare("DELETE FROM sessions WHERE expires_at <= ?").bind(now).run();
 }

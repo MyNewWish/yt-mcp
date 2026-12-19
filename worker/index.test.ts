@@ -5,19 +5,13 @@ import { describe, expect, it } from "vitest";
 import { createDashboardCaller, ORIGIN } from "./testing/api-client";
 import { createFakeEnv, fetchApp } from "./testing/fake-env";
 
-/** The app, as the Node server builds and starts it. */
-async function loadWorker() {
-  return { fetch: fetchApp };
-}
-
 function buildRequest(path: string): Request {
   return new Request(`${ORIGIN}${path}`);
 }
 
 describe("the app", () => {
   it("answers an unknown route with a not_found error and the security headers", async () => {
-    const worker = await loadWorker();
-    const response = await worker.fetch(buildRequest("/auth/nothing-here"), createFakeEnv());
+    const response = await fetchApp(buildRequest("/auth/nothing-here"), createFakeEnv());
 
     expect(response.status).toBe(404);
     expect(await response.json()).toEqual({ error: { code: "not_found", message: "No such route.", field: null } });
@@ -31,17 +25,13 @@ describe("the app", () => {
 
 describe("who the app answers", () => {
   it.each(["http://localhost:8787", "http://127.0.0.1:8787", "http://host.docker.internal:8787"])("answers a request addressed to %s", async (origin) => {
-    const worker = await loadWorker();
-
-    const response = await worker.fetch(new Request(`${origin}/api/setup`), createFakeEnv());
+    const response = await fetchApp(new Request(`${origin}/api/setup`), createFakeEnv());
 
     expect(response.status).toBe(200);
   });
 
   it.each(["https://evil.example/api/bootstrap", "http://attacker.example:8787/api/setup", "http://attacker.example:8787/mcp"])("refuses %s, as it isn't addressed to this machine", async (url) => {
-    const worker = await loadWorker();
-
-    const response = await worker.fetch(new Request(url), createFakeEnv());
+    const response = await fetchApp(new Request(url), createFakeEnv());
 
     expect(response.status).toBe(403);
     expect(await response.json()).toMatchObject({ error: { code: "forbidden" } });

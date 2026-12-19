@@ -78,7 +78,7 @@ export const renewingConnector = defineConnector({
     const response = await ctx.fetch(`${ORIGIN}/posts`, { method: "POST", headers: { authorization: `Bearer ${ctx.channel.tokens.accessToken}` }, body: input.text });
     if (response.status === 401) throw new ConnectorError("The login expired.", { needsReconnect: true });
     const { id } = (await response.json()) as { id: string };
-    return { kind: "done", platformPostId: id, url: `${ORIGIN}/posts/${id}`, spent: {} };
+    return { kind: "done", platformPostId: id, url: `${ORIGIN}/posts/${id}`, spent: {}, finish: null };
   },
 }) as unknown as AnyConnector;
 

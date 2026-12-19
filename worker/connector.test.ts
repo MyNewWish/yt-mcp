@@ -60,7 +60,7 @@ function publish(ctx: ConnectorContext, media: MediaHandle[]): Promise<Published
 describe("a Connector publishing through the interface", () => {
   it("publishes a text post in one call", async () => {
     const { ctx } = fakeNetwork({ "POST /posts": () => Response.json({ id: "p1" }) });
-    expect(await publish(ctx, [])).toEqual({ platformPostId: "p1", url: "https://echo.example/p/p1", spent: { post: 1, quota_unit: 0 } });
+    expect(await publish(ctx, [])).toEqual({ platformPostId: "p1", url: "https://echo.example/p/p1", spent: { post: 1, quota_unit: 0 }, finish: null });
   });
 
   it("uploads its media before the post, reporting what it spent", async () => {

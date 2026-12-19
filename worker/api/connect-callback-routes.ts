@@ -49,7 +49,7 @@ connectCallbackRoutes.get("/:connectorId/callback", async (c) => {
   try {
     const connected = await connector.connect.exchangeCode({
       app,
-      redirectUri: buildCallbackUrl(url.origin, connector),
+      redirectUrl: buildCallbackUrl(url.origin, connector),
       code,
       codeVerifier: state.codeVerifier,
       params: url.searchParams,

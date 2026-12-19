@@ -109,8 +109,8 @@ connectorRoutes.post("/:connectorId/connect", async (c) => {
     await c.env.DB.prepare("INSERT INTO oauth_states (state, kind, data, expires_at) VALUES (?, 'connect', ?, ?)")
       .bind(state, JSON.stringify({ connectorId: connector.id, codeVerifier }), Date.now() + CONNECT_STATE_LIFETIME_MS)
       .run();
-    const redirectUri = buildCallbackUrl(new URL(c.req.url).origin, connector);
-    return c.json({ redirectUrl: connector.connect.buildAuthorizeUrl({ app, redirectUri, state, codeChallenge }) });
+    const redirectUrl = buildCallbackUrl(new URL(c.req.url).origin, connector);
+    return c.json({ redirectUrl: connector.connect.buildAuthorizeUrl({ app, redirectUrl, state, codeChallenge }) });
   }
   const values = (body?.values ?? {}) as FieldValues;
   const problem = validateFieldValues(connector.connect.fields, values, "values");

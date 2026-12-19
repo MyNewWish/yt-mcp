@@ -5,7 +5,7 @@
  * Uploads one Post from the queue: checks its Budget, claims it, calls the Connector once and records
  * the outcome. Nothing is retried by itself; Try again queues the Post anew.
  */
-import type { BudgetCost, ChannelId, ChannelRecord, ConnectionId, ConnectorId, ErrorTraits, JsonObject, PostError, PostId } from "../../shared/domain";
+import type { BudgetCost, ChannelId, ChannelRecord, ConnectionId, ConnectorId, ErrorTraits, JsonObject, Millis, PostError, PostId } from "../../shared/domain";
 import { toWallTime } from "../../shared/wall-time";
 import { describeLimitWindow, findEarliestFit, recordSpending, releasePost, reservePost } from "../budgets/budget-store";
 import { findReconnectAt, markConnectionNeedsReconnect, readChannelRecord, saveConnectionTokens } from "../channels/channel-store";
@@ -22,13 +22,13 @@ import { addPostEvent, findPostRow, type PostRow } from "../posts/post-store";
 import { readSetting } from "../settings";
 import type { SqliteDatabase } from "../storage/sqlite-database";
 
-/** What one upload came to; a done one may carry a note (the thumbnail wasn't set). */
-type Result = ({ kind: "done"; note?: string | null } & Published) | ({ kind: "error"; message: string } & ErrorTraits);
+/** What one upload came to; a done one carries a note when something was left undone (the thumbnail wasn't set). */
+type Result = ({ kind: "done"; note: string | null } & Published) | ({ kind: "error"; message: string } & ErrorTraits);
 
 /** An upload's outcome, ready to record. */
 interface Outcome {
   result: Result;
-  at: number;
+  at: Millis;
   /** "YouTube · Rye & Co.", for the timeline. */
   target: string;
   /** Saved data couldn't be decrypted: the key-mismatch Notification stands in for the Post's own. */
@@ -36,6 +36,9 @@ interface Outcome {
   /** The Connection whose login the upload used: the one a refused login marks. */
   connectionId?: ConnectionId;
 }
+
+/** A Post waiting or uploading; a refusal before the claim (quota) finds the Post still pending. */
+const UNFINISHED_STATUS_SQL = "status IN ('pending', 'running')";
 
 /** Waits before each try at recording an outcome: YouTube already has the video, so it must not be lost. */
 const RECORD_DELAYS_MS = [0, 1_000, 10_000, 60_000];
@@ -77,7 +80,7 @@ export async function runUpload(env: Env, postId: PostId): Promise<void> {
     }
   } catch (error) {
     console.error(`Post ${postId}: couldn't upload:`, error);
-    await abandonPost(env, postId, "yt-mcp couldn't read its database to upload this. Press Try again.").catch((e: unknown) => console.error(`Couldn't fail post ${postId}:`, e));
+    await failUnfinishedPosts(env, "yt-mcp couldn't read its database to upload this. Press Try again.", postId).catch((e: unknown) => console.error(`Couldn't fail post ${postId}:`, e));
     return;
   }
   if (!post || !outcome) return;
@@ -87,12 +90,12 @@ export async function runUpload(env: Env, postId: PostId): Promise<void> {
     return;
   }
   // The video is up: save its link now, and finish (the thumbnail) without holding an upload place.
-  const { finish, ...published } = result;
+  const { finish } = result;
   const uploaded = post;
-  if (!(await recordWithRetries(postId, () => recordVideoLink(env, uploaded, published, outcome!.at)))) return;
+  if (!(await recordWithRetries(postId, () => recordVideoLink(env, uploaded, result, outcome!.at)))) return;
   env.UPLOADS.follow(async () => {
     const finished = await finish().catch((error: unknown) => ({ spent: {}, note: `Finishing the upload failed: ${error instanceof Error ? error.message : String(error)}` }));
-    await recordWithRetries(postId, () => recordOutcome(env, uploaded, { ...outcome!, result: { ...published, spent: finished.spent, note: finished.note }, at: Date.now() }));
+    await recordWithRetries(postId, () => recordOutcome(env, uploaded, { ...outcome!, result: { ...result, finish: null, spent: finished.spent, note: finished.note }, at: Date.now() }));
   });
 }
 
@@ -111,7 +114,7 @@ async function recordWithRetries(postId: PostId, write: () => Promise<void>): Pr
 }
 
 /** Saves the link of a video that is up while its Post still finishes, with what the upload spent. Safe to repeat. */
-async function recordVideoLink(env: Env, post: PostRow, published: Published, at: number): Promise<void> {
+async function recordVideoLink(env: Env, post: PostRow, published: Published, at: Millis): Promise<void> {
   const db = env.DB;
   await db.batch([
     db.prepare("UPDATE posts SET video_id = ?, url = ?, published_at = ?, updated_at = ? WHERE id = ? AND status = 'running'").bind(published.platformPostId, published.url, at, at, post.id),
@@ -119,17 +122,28 @@ async function recordVideoLink(env: Env, post: PostRow, published: Published, at
   ]);
 }
 
-/** "YouTube · Rye & Co.". */
+/** "YouTube · Rye & Co.": the Post's Connector and its Channel's label, when the Channel is still there. */
+function formatTarget(post: PostRow, channelLabel: string | undefined): string {
+  return `${findConnector(post.connector_id)?.name ?? post.connector_id} · ${channelLabel ?? "a disconnected channel"}`;
+}
+
+/** The Post's target, reading its Channel's label. */
 async function describeTarget(env: Env, post: PostRow): Promise<string> {
-  const label = await env.DB.prepare("SELECT label FROM channels WHERE id = ?").bind(post.channel_id).first<{ label: string }>();
-  return `${findConnector(post.connector_id)?.name ?? post.connector_id} · ${label?.label ?? "a disconnected channel"}`;
+  const channel = await env.DB.prepare("SELECT label FROM channels WHERE id = ?").bind(post.channel_id).first<{ label: string }>();
+  return formatTarget(post, channel?.label);
+}
+
+/** A Post's saved fields: the description as the post's text (empty when unset), the rest as options. */
+function readPostFields(post: PostRow): { text: string; options: JsonObject } {
+  const { description, ...options } = JSON.parse(post.fields) as JsonObject;
+  return { text: typeof description === "string" ? description : "", options };
 }
 
 /** Calls the Connector once. Failures to read our own data throw; the Connector's never do. */
 async function attemptUpload(env: Env, post: PostRow): Promise<Outcome> {
   const connector = findConnector(post.connector_id);
   let channel = await readChannelRecord(env, post.channel_id as ChannelId);
-  const target = `${connector?.name ?? post.connector_id} · ${channel?.label ?? "a disconnected channel"}`;
+  const target = formatTarget(post, channel?.label);
   const fail = (message: string): Outcome => ({ result: createErrorResult(message), at: Date.now(), target });
   if (!connector) return fail(`yt-mcp no longer supports ${post.connector_id}.`);
   if (!channel) return fail("This channel was disconnected.");
@@ -138,7 +152,8 @@ async function attemptUpload(env: Env, post: PostRow): Promise<Outcome> {
     return { result: createErrorResult(`${connector.name} needs you to reconnect this channel.`, { needsReconnect: true }), at: Date.now(), target };
   }
 
-  const { description, thumbnailMediaId, ...rest } = JSON.parse(post.fields) as JsonObject;
+  const { text, options: fields } = readPostFields(post);
+  const { thumbnailMediaId, ...rest } = fields;
   const mediaIds = [post.media_id, ...(typeof thumbnailMediaId === "string" ? [thumbnailMediaId] : [])];
   const rows = await listMediaRows(env.DB, mediaIds);
   const video = rows.find((m) => m.id === post.media_id);
@@ -162,7 +177,7 @@ async function attemptUpload(env: Env, post: PostRow): Promise<Outcome> {
   };
   let result: Result;
   try {
-    result = { kind: "done", ...(await connector.publish(ctx, { text: typeof description === "string" ? description : "", media: [media!], optionMedia, options })) };
+    result = { kind: "done", note: null, ...(await connector.publish(ctx, { text, media: [media!], optionMedia, options })) };
   } catch (error) {
     // A ConnectorError keeps its traits; anything else is a network failure.
     result =
@@ -191,13 +206,11 @@ async function renewIfDue(env: Env, connector: AnyConnector, channel: ChannelRec
 async function recordOutcome(env: Env, post: PostRow, { result, at, target, isKeyMismatch, connectionId }: Outcome): Promise<void> {
   const db = env.DB;
   const postId = post.id as PostId;
-  // A refusal before the claim (quota) finds the Post still pending.
-  const isActive = "status IN ('pending', 'running')";
   switch (result.kind) {
     case "done":
       await db.batch([
         db
-          .prepare(`UPDATE posts SET status = 'done', video_id = ?, url = ?, error = NULL, retry_block = NULL, published_at = COALESCE(published_at, ?), updated_at = ? WHERE id = ? AND ${isActive}`)
+          .prepare(`UPDATE posts SET status = 'done', video_id = ?, url = ?, error = NULL, retry_block = NULL, published_at = COALESCE(published_at, ?), updated_at = ? WHERE id = ? AND ${UNFINISHED_STATUS_SQL}`)
           .bind(result.platformPostId, result.url, at, at, postId),
         addPostEvent(db, { postId, type: "done", message: `Uploaded to ${target}${result.note ? `. ${result.note}` : ""}`, at }),
         ...recordSpending(db, post.connector_id as ConnectorId, post.channel_id as ChannelId, postId, result.spent, at),
@@ -211,8 +224,8 @@ async function recordOutcome(env: Env, post: PostRow, { result, at, target, isKe
         // That sign-in is dead but another reaches the Channel: mark it and go again at once with the next one.
         await db.batch([
           markConnectionNeedsReconnect(db, connectionId),
-          db.prepare(`UPDATE posts SET status = 'pending', error = ?, updated_at = ? WHERE id = ? AND ${isActive}`).bind(JSON.stringify(error), at, postId),
-          addPostEvent(db, { postId, type: "retry", message: `${target}: a sign-in was refused; retrying with another one`, at }),
+          db.prepare(`UPDATE posts SET status = 'pending', error = ?, updated_at = ? WHERE id = ? AND ${UNFINISHED_STATUS_SQL}`).bind(JSON.stringify(error), at, postId),
+          addPostEvent(db, { postId, type: "other_sign_in", message: `${target}: a sign-in was refused; trying another sign-in for this channel`, at }),
           releasePost(db, postId),
         ]);
         // Nothing was uploaded with the refused login, so this isn't a retry of the upload.
@@ -223,7 +236,7 @@ async function recordOutcome(env: Env, post: PostRow, { result, at, target, isKe
       await db.batch([
         ...(result.needsReconnect && connectionId ? [markConnectionNeedsReconnect(db, connectionId)] : []),
         db
-          .prepare(`UPDATE posts SET status = 'failed', error = ?, retry_block = ?, updated_at = ? WHERE id = ? AND ${isActive}`)
+          .prepare(`UPDATE posts SET status = 'failed', error = ?, retry_block = ?, updated_at = ? WHERE id = ? AND ${UNFINISHED_STATUS_SQL}`)
           .bind(JSON.stringify(error), result.needsReconnect ? "needs_reconnect" : null, at, postId),
         addPostEvent(db, { postId, type: "failed", message: failedMessage, at }),
         releasePost(db, postId),
@@ -245,14 +258,14 @@ async function recordOutcome(env: Env, post: PostRow, { result, at, target, isKe
   }
 }
 
-/** Fails unfinished Posts (one, or all when `postId` is null) that can't run, so they don't wait forever. */
-async function abandonPost(env: Env, postId: PostId | null, message: string): Promise<void> {
+/** Fails every unfinished Post, or only `onlyPostId`, when it can't run, so none waits forever. */
+async function failUnfinishedPosts(env: Env, message: string, onlyPostId?: PostId): Promise<void> {
   const now = Date.now();
   const error: PostError = { message, isRetryable: true, needsReconnect: false, retryAfterMs: null };
   const { results } = await env.DB.prepare(
-    "UPDATE posts SET status = 'failed', error = ?, updated_at = ? WHERE (?3 IS NULL OR id = ?3) AND status IN ('pending', 'running') RETURNING id, channel_id",
+    `UPDATE posts SET status = 'failed', error = ?, updated_at = ? WHERE (?3 IS NULL OR id = ?3) AND ${UNFINISHED_STATUS_SQL} RETURNING id, channel_id`,
   )
-    .bind(JSON.stringify(error), now, postId)
+    .bind(JSON.stringify(error), now, onlyPostId ?? null)
     .all<{ id: PostId; channel_id: ChannelId }>();
   if (results.length === 0) return;
   await env.DB.batch(
@@ -279,14 +292,14 @@ export async function failInterruptedPosts(env: Env): Promise<void> {
     await addPostEvent(env.DB, { postId: post.id as PostId, type: "done", message: `Uploaded to ${await describeTarget(env, post)}. ${INTERRUPTED_FINISH_NOTE}`, at: now }).run();
     await deleteMediaIfDone(env, post.id as PostId, now);
   }
-  await abandonPost(env, null, INTERRUPTED_MESSAGE);
+  await failUnfinishedPosts(env, INTERRUPTED_MESSAGE);
 }
 
 /**
  * Why the Post can't start now because its Budget (YouTube's daily quota, per Connector App) is used
  * up, saying when it resets; null when it fits.
  */
-async function findBudgetRefusal(env: Env, post: PostRow, now: number): Promise<string | null> {
+async function findBudgetRefusal(env: Env, post: PostRow, now: Millis): Promise<string | null> {
   const connector = findConnector(post.connector_id);
   if (!connector || connector.rateLimits.length === 0) return null;
   const fit = await findEarliestFit(env.DB, connector, post.channel_id as ChannelId, await estimateCost(env, post), now);
@@ -303,8 +316,8 @@ async function estimateCost(env: Env, post: PostRow): Promise<BudgetCost> {
   const connector = findConnector(post.connector_id);
   if (!connector?.estimateCost) return { post: 1 };
   const media = (await listMediaRows(env.DB, [post.media_id])).map(toMediaFacts);
-  const { description, ...options } = JSON.parse(post.fields) as JsonObject;
-  return connector.estimateCost({ text: typeof description === "string" ? description : "", media, options: connector.options.parse(options) });
+  const { text, options } = readPostFields(post);
+  return connector.estimateCost({ text, media, options: connector.options.parse(options) });
 }
 
 /** Whether a Connection other than this one still reaches the Channel and works. */
@@ -322,7 +335,7 @@ export async function stopChannelPosts(env: Env, channelId: ChannelId, message: 
   const error: PostError = { message, isRetryable: false, needsReconnect: true, retryAfterMs: null };
   const { results } = await env.DB.prepare(
     `UPDATE posts SET status = 'failed', error = ?, retry_block = 'needs_reconnect', updated_at = ?
-     WHERE channel_id = ? AND status IN ('pending', 'running') AND video_id IS NULL RETURNING id`,
+     WHERE channel_id = ? AND ${UNFINISHED_STATUS_SQL} AND video_id IS NULL RETURNING id`,
   )
     .bind(JSON.stringify(error), now, channelId)
     .all<{ id: string }>();

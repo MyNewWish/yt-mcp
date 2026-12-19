@@ -6,7 +6,7 @@
  * using it is done, a failed Post's when the owner asks, and 7 days after its upload when no Post needs it
  * (never posted, or every Post using it done or failed). A video several Posts use stays while any of them still uploads.
  */
-import type { PostId } from "../../shared/domain";
+import type { PostId, Millis } from "../../shared/domain";
 import type { Env } from "../env";
 import { addPostEvent } from "../posts/post-store";
 import { MEDIA_RETENTION_MS } from "../scheduler";
@@ -25,7 +25,7 @@ const NEEDED_MEDIA_IDS =
   "SELECT media_id FROM posts WHERE status <> 'done' UNION SELECT json_extract(fields, '$.thumbnailMediaId') FROM posts WHERE status <> 'done' AND json_extract(fields, '$.thumbnailMediaId') IS NOT NULL";
 
 /** Deletes these files from the media folder and marks them deleted, saying so on every Post that used them. */
-async function deleteFiles(env: Env, rows: MediaRow[], now: number): Promise<void> {
+async function deleteFiles(env: Env, rows: MediaRow[], now: Millis): Promise<void> {
   if (rows.length === 0) return;
   const ids = JSON.stringify(rows.map((m) => m.id));
   await env.MEDIA.delete(rows.flatMap((m) => [m.r2_key, ...(m.thumbnail_key ? [m.thumbnail_key] : [])]));
@@ -44,7 +44,7 @@ async function deleteFiles(env: Env, rows: MediaRow[], now: number): Promise<voi
 }
 
 /** After a Post is done: deletes its files unless another Post still needs them. Never throws. */
-export async function deleteMediaIfDone(env: Env, postId: PostId, now: number): Promise<void> {
+export async function deleteMediaIfDone(env: Env, postId: PostId, now: Millis): Promise<void> {
   try {
     const { results } = await env.DB.prepare(`SELECT * FROM media WHERE id IN (${POST_MEDIA_IDS}) AND deleted_at IS NULL AND id NOT IN (${NEEDED_MEDIA_IDS})`)
       .bind(postId)
@@ -57,7 +57,7 @@ export async function deleteMediaIfDone(env: Env, postId: PostId, now: number): 
 }
 
 /** The owner's request for a failed Post: deletes its files unless another Post still uploads them. */
-export async function deleteFailedPostMedia(env: Env, postId: PostId, now: number): Promise<void> {
+export async function deleteFailedPostMedia(env: Env, postId: PostId, now: Millis): Promise<void> {
   const { results } = await env.DB.prepare(
     `SELECT * FROM media WHERE id IN (${POST_MEDIA_IDS}) AND deleted_at IS NULL
        AND id NOT IN (${UNFINISHED_MEDIA_IDS})`,
@@ -85,7 +85,7 @@ export async function deleteUnusedMedia(env: Env, ids: readonly string[]): Promi
  * The housekeeping sweep: files of done Posts whose deletion failed, and Media 7 days old that no Post
  * waiting or uploading needs, whatever mix of done and failed Posts used it.
  */
-export async function sweepMedia(env: Env, now: number): Promise<void> {
+export async function sweepMedia(env: Env, now: Millis): Promise<void> {
   const { results: done } = await env.DB.prepare(
     `SELECT * FROM media WHERE deleted_at IS NULL AND id IN (SELECT media_id FROM posts WHERE status = 'done') AND id NOT IN (${NEEDED_MEDIA_IDS}) LIMIT ?`,
   )

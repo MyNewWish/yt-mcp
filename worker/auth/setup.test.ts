@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 MyNewWish LLC <https://mynewwish.com>
 
-// First-run setup through the Worker (seam 1): it is guarded by a code that only the log shows, saves
+// First-run setup through the app (seam 1): it is guarded by a code that only the log shows, saves
 // the Google client (as the YouTube Connector App), the allowed emails and an optional GitHub client.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ApiError, ConnectorDetail, SetupState } from "../../shared/api";
@@ -53,7 +53,7 @@ describe("while setup is open", () => {
 
     expect(setup.setup).toEqual({
       isOpen: true,
-      redirectUris: {
+      redirectUrls: {
         youtube: `${ORIGIN}/oauth/youtube/callback`,
         google: `${ORIGIN}/auth/google/callback`,
         github: `${ORIGIN}/auth/github/callback`,

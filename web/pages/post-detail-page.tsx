@@ -29,7 +29,7 @@ const RETRY_BLOCK_REASONS: Record<RetryBlock, string> = {
 /** Timeline entries, in plain words. */
 const EVENT_LABELS: Record<PostEventType, string> = {
   created: "Posted by an AI client",
-  retry: "Tried again automatically",
+  other_sign_in: "Trying another sign-in for this channel",
   manual_retry: "Tried again from the dashboard",
   done: "Uploaded to YouTube",
   failed: "Failed",

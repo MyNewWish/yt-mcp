@@ -2,9 +2,9 @@
 // Copyright (c) 2026 MyNewWish LLC <https://mynewwish.com>
 
 /**
- * The parts of a Connector that are plain data, which the dashboard needs as much as the Worker:
+ * The parts of a Connector that are plain data, which the dashboard needs as much as the server:
  * its setup guide, form fields, content limits, rate limits and composer hints.
- * The Connector interface itself (with its methods) is Worker-only.
+ * The Connector interface itself (with its methods) is server-only.
  */
 import type { BudgetAction, MediaType, Millis } from "./domain";
 

@@ -7,7 +7,7 @@
  * asking for a reconnect when one is dead. Logins belong to Connections; a Connection's renewals run
  * one at a time, since a network that rotates refresh tokens invalidates the old one on use.
  */
-import type { ChannelId, ConnectionId, NotificationId, Tokens } from "../../shared/domain";
+import type { ChannelId, ConnectionId, NotificationId, Tokens, Millis } from "../../shared/domain";
 import type { Env } from "../env";
 import { createId } from "../ids";
 import { ConnectorError, type AnyConnector } from "../connector";
@@ -19,7 +19,7 @@ import { findReconnectAt, markConnectionNeedsReconnect, readChannelRecord, readC
 import type { Statement } from "../storage/sqlite-database";
 
 const DAY_MS = 86_400_000;
-/** Renewals started per housekeeping run, to stay well inside a Worker invocation's subrequest limit. */
+/** Renewals started per housekeeping run, so one run stays short; the rest wait for the next. */
 const MAX_RENEWALS_PER_RUN = 10;
 
 /** How a renewal went. */
@@ -114,7 +114,7 @@ interface LoginRow {
  * Housekeeping's part: renews logins inside their refresh window, warns 7 days before a login that can't
  * renew expires, and asks for a reconnect once it has.
  */
-export async function keepLoginsAlive(env: Env, now: number): Promise<void> {
+export async function keepLoginsAlive(env: Env, now: Millis): Promise<void> {
   const { results } = await env.DB.prepare("SELECT id, connector_id, token_expires_at, reconnect_at FROM connections WHERE status = 'active'").all<LoginRow>();
   let renewalCount = 0;
   for (const row of results) {

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 MyNewWish LLC <https://mynewwish.com>
 
-// Configuration problems through the Worker (seam 1): each bad value is named on the setup page or in
+// Configuration problems through the app (seam 1): each bad value is named on the setup page or in
 // the bootstrap, by variable and severity, and never repeats the value.
 import { mkdtempSync, writeFileSync } from "node:fs";
 import { join } from "node:path";

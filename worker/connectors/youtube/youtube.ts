@@ -232,9 +232,9 @@ export const youtubeConnector = defineConnector({
     kind: "oauth",
     scopes: SCOPES,
     pkce: "s256",
-    buildAuthorizeUrl({ app, redirectUri, state, codeChallenge }) {
+    buildAuthorizeUrl({ app, redirectUrl, state, codeChallenge }) {
       // Only builds a link: this client never sends anything.
-      return new OAuth2Client({ clientId: app.clientId ?? "", redirectUri }).generateAuthUrl({
+      return new OAuth2Client({ clientId: app.clientId ?? "", redirectUri: redirectUrl }).generateAuthUrl({
         scope: SCOPES,
         // A refresh token every time, so a reconnect replaces a dead one.
         access_type: "offline",
@@ -245,8 +245,8 @@ export const youtubeConnector = defineConnector({
         code_challenge_method: CodeChallengeMethod.S256,
       });
     },
-    async exchangeCode({ app, redirectUri, code, codeVerifier, fetch }) {
-      const tokens = await requestTokens(fetch, app, "Google sign-in failed", null, async (client) => (await client.getToken({ code, codeVerifier: codeVerifier ?? undefined, redirect_uri: redirectUri })).tokens);
+    async exchangeCode({ app, redirectUrl, code, codeVerifier, fetch }) {
+      const tokens = await requestTokens(fetch, app, "Google sign-in failed", null, async (client) => (await client.getToken({ code, codeVerifier: codeVerifier ?? undefined, redirect_uri: redirectUrl })).tokens);
       const { data } = await callLibrary("YouTube channel list", () => openYouTube(fetch, app, tokens.accessToken).channels.list({ part: ["snippet"], mine: true, maxResults: 50 }));
       const channels = data.items ?? [];
       if (channels.length === 0) throw new ConnectorError("This Google account has no YouTube channel. Create one on YouTube, or sign in with the account that owns it.");
@@ -314,7 +314,7 @@ export const youtubeConnector = defineConnector({
       platformPostId: videoId,
       url: `https://www.youtube.com/watch?v=${videoId}`,
       spent: { upload: 1 },
-      ...(thumbnail ? { finish: () => setThumbnailWhenProcessed(ctx, videoId, thumbnail) } : {}),
+      finish: thumbnail ? () => setThumbnailWhenProcessed(ctx, videoId, thumbnail) : null,
     };
   },
 });

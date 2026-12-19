@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 MyNewWish LLC <https://mynewwish.com>
 
-// A changed ENCRYPTION_KEY through the Worker (seam 1): the setup page, the API, an upload and
+// A changed ENCRYPTION_KEY through the app (seam 1): the setup page, the API, an upload and
 // one Notification all say the key no longer matches, and restoring the key clears it.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ChannelSummary, ApiError, Page, SetupState } from "../../shared/api";
@@ -93,7 +93,7 @@ describe("a changed ENCRYPTION_KEY", () => {
     expect(world.youtube.videos).toHaveLength(0);
   });
 
-  it("is logged on every cron run", async () => {
+  it("is logged on every housekeeping run", async () => {
     world.env.ENCRYPTION_KEY = OTHER_KEY;
 
     await runUpkeep(world.env);

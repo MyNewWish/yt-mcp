@@ -70,7 +70,7 @@ describe("YouTube specifics", () => {
   it("makes a Channel of every channel the Google account manages", async () => {
     const network = createFakeNetwork(fakeYouTube.routes);
 
-    const channels = await (youtubeConnector.connect as Extract<typeof youtubeConnector.connect, { kind: "oauth" }>).exchangeCode({ app, redirectUri: "https://yt-mcp.example/oauth/youtube/callback", code: "c", codeVerifier: "v", params: new URLSearchParams(), fetch: network.fetch });
+    const channels = await (youtubeConnector.connect as Extract<typeof youtubeConnector.connect, { kind: "oauth" }>).exchangeCode({ app, redirectUrl: "https://yt-mcp.example/oauth/youtube/callback", code: "c", codeVerifier: "v", params: new URLSearchParams(), fetch: network.fetch });
 
     expect(channels.map((a) => [a.platformUserId, a.displayName, a.username])).toEqual([
       ["UC_rye", "Rye & Co.", "ryeandco"],
@@ -81,7 +81,7 @@ describe("YouTube specifics", () => {
   it("knows a login of an app in Testing dies after 7 days, and one In production doesn't", async () => {
     const network = createFakeNetwork(fakeYouTube.routes);
     const connect = youtubeConnector.connect as Extract<typeof youtubeConnector.connect, { kind: "oauth" }>;
-    const input = { redirectUri: "https://yt-mcp.example/oauth/youtube/callback", code: "c", codeVerifier: "v", params: new URLSearchParams(), fetch: network.fetch };
+    const input = { redirectUrl: "https://yt-mcp.example/oauth/youtube/callback", code: "c", codeVerifier: "v", params: new URLSearchParams(), fetch: network.fetch };
 
     const [testing] = await connect.exchangeCode({ ...input, app });
     const [production] = await connect.exchangeCode({ ...input, app: { ...app, publishingStatus: "In production" } });

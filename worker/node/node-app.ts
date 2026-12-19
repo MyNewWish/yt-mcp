@@ -17,6 +17,7 @@ import { isSetupOpen, logSetupCode, reopenSetupIfAsked } from "../auth/setup-sto
 import { describeDataFolderProblem } from "../config/configuration-checks";
 import { ensureEncryptionKey } from "../config/encryption-key";
 import { ensureMigrated } from "../db/migrate";
+import { handleAppRequest } from "../index";
 import type { Env } from "../env";
 import { isLocalRequest } from "../http/local-host";
 import { setRemoteAddress } from "../http/remote-address";
@@ -27,7 +28,6 @@ import { MediaFolder } from "../storage/media-folder";
 import { SqliteDatabase } from "../storage/sqlite-database";
 import { SqliteKV } from "../storage/sqlite-kv";
 import type { ExecutionContext } from "./cloudflare-workers";
-import worker from "../index";
 
 /** The paths the app answers before any static file. */
 const APP_PATHS = /^\/((api|auth|media|oauth|mcp|\.well-known)(\/|$)|authorize$)/;
@@ -96,7 +96,7 @@ export function createNodeApp(env: Env, staticDir: string): Hono {
     } satisfies ExecutionContext;
     setRemoteAddress(c.req.raw, getConnInfo(c).remote.address);
     // The app also refuses other hosts, so the dashboard is refused there too.
-    if (APP_PATHS.test(c.req.path) || !isLocalRequest(c.req.raw)) return worker.fetch(c.req.raw, env, ctx);
+    if (APP_PATHS.test(c.req.path) || !isLocalRequest(c.req.raw)) return handleAppRequest(c.req.raw, env, ctx);
     await next();
   });
   app.use(addSecurityHeaders());

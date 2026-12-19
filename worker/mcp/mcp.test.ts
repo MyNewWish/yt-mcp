@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 MyNewWish LLC <https://mynewwish.com>
 
-// The MCP server through the Worker (seam 1): a client registers, the owner approves it in the dashboard,
+// The MCP server through the app (seam 1): a client registers, the owner approves it in the dashboard,
 // and with its token it lists the Channels it may post to and uploads media through a single-use URL,
 // until it is revoked or its email is no longer allowed. Activity names the client and the email.
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
@@ -37,12 +37,12 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-/** A request to the Worker as a client would send it. */
+/** A request to the app as a client would send it. */
 async function send(url: string, init: RequestInit = {}): Promise<Response> {
   return fetchApp(new Request(url, init), world.env);
 }
 
-/** An MCP client approved by the owner, talking to the Worker in-process with its token. */
+/** An MCP client approved by the owner, talking to the app in-process with its token. */
 async function connectMcp(accessToken?: string): Promise<Client> {
   const token = accessToken ?? (await authorizeMcpClient(world.env)).accessToken;
   const transport = new StreamableHTTPClientTransport(new URL(`${ORIGIN}/mcp`), {

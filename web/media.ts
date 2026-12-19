@@ -3,7 +3,7 @@
 
 /**
  * Media in the browser: reading a file's size and length, making its small WebP thumbnail (a shrunk
- * image, or a video's first frame), and uploading both. The Worker never makes thumbnails.
+ * image, or a video's first frame), and uploading both. The server never makes thumbnails.
  */
 import { MAX_THUMBNAIL_BYTES, type Media, type MediaId } from "../shared/domain";
 import type { ApiError } from "../shared/api";
@@ -88,7 +88,7 @@ function sendMedia(file: File, headers: Record<string, string>, onProgress: (fra
   });
 }
 
-/** Uploads a file and its thumbnail, reporting how much has been sent. Throws ApiRequestError when the Worker refuses it. */
+/** Uploads a file and its thumbnail, reporting how much has been sent. Throws ApiRequestError when the server refuses it. */
 export async function uploadFile(file: File, onProgress?: (fraction: number) => void): Promise<Media> {
   const { facts, thumbnail } = await inspectFile(file);
   const headers: Record<string, string> = { "content-type": file.type, "x-filename": encodeURIComponent(file.name) };

@@ -7,7 +7,7 @@ import { describe, expect, it } from "vitest";
 import { CONNECTORS } from "../connectors/registry";
 import { renderConnectorDoc, renderConnectorIndex } from "./connector-docs";
 
-// Vitest runs in Node from the repo root; the Worker's types don't include Node's, so load fs untyped.
+// Vitest runs in Node from the repo root.
 const fs = (await import("node:fs/promises" as string)) as {
   readFile(path: string, encoding: "utf8"): Promise<string>;
   writeFile(path: string, content: string): Promise<void>;

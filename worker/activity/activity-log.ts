@@ -7,7 +7,7 @@
  */
 import type { MiddlewareHandler } from "hono";
 import type { ActivityAction, ActivityEntry, ActivityOutcome, ActivitySource, ActivityTarget, ActivityTargetKind, ActivityVia, Page } from "../../shared/api";
-import type { Channel, ActivityEntryId, JsonObject, ConnectorId } from "../../shared/domain";
+import type { Channel, ActivityEntryId, JsonObject, ConnectorId, Millis } from "../../shared/domain";
 import type { AppEnv } from "../http/app-env";
 import { readRemoteAddress } from "../http/remote-address";
 import type { SqliteDatabase } from "../storage/sqlite-database";
@@ -162,6 +162,6 @@ export async function listActivity(db: SqliteDatabase, cursor: string | undefine
 }
 
 /** Deletes entries past the retention period; run from housekeeping, as one statement. */
-export async function deleteOldActivity(db: SqliteDatabase, now: number): Promise<void> {
+export async function deleteOldActivity(db: SqliteDatabase, now: Millis): Promise<void> {
   await db.prepare("DELETE FROM activity WHERE at < ?").bind(now - ACTIVITY_RETENTION_MS).run();
 }

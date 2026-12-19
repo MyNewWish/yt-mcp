@@ -2,11 +2,11 @@
 // Copyright (c) 2026 MyNewWish LLC <https://mynewwish.com>
 
 /**
- * The app: the API under /api, networks' sign-ins under /oauth, media, MCP at /mcp behind OAuth, (housekeeping runs from
- * the Node server's timer). It answers only requests
- * addressed to this machine; the dashboard's API and approving MCP clients need a signed-in allowed
- * email (/auth), unless no sign-in was chosen at setup: then both are open, with no OAuth. The Node app
- * (node/node-app.ts) sends these paths here and serves the dashboard's files itself.
+ * The app: the API under /api, networks' sign-ins under /oauth, media, and MCP at /mcp behind OAuth.
+ * It answers only requests addressed to this machine; the dashboard's API and approving MCP clients
+ * need a signed-in allowed email (/auth), unless no sign-in was chosen at setup: then both are open,
+ * with no OAuth. The Node app (node/node-app.ts) sends these paths here and serves the dashboard's
+ * files itself; housekeeping runs from the Node server's timer.
  */
 import { Hono } from "hono";
 import { attachActor } from "./activity/activity-log";
@@ -100,20 +100,18 @@ async function isOpenAccess(env: Env): Promise<boolean> {
 }
 
 /**
- * The app's entry. Requests pass through the MCP OAuth server, which serves discovery, tokens and /mcp,
+ * Answers one request to the app's paths. Requests pass through the MCP OAuth server, which serves discovery, tokens and /mcp,
  * and hands everything else to the app. Without a data folder the app alone answers, refusing
  * everything but the setup page, which names the problem.
  * With no sign-in there is no OAuth to offer, so clients don't start one: /mcp goes to the app without a
  * token and the OAuth paths answer 404.
  */
-export default {
-  async fetch(request: Request, env: Env, ctx: ExecutionContext) {
-    if (!isLocalRequest(request)) return createErrorResponse("forbidden", "yt-mcp only answers requests to localhost, 127.0.0.1 or host.docker.internal.");
-    if (!env.OAUTH_KV) return app.fetch(request, env, ctx);
-    const { pathname } = new URL(request.url);
-    if (OAUTH_SERVER_PATHS.test(pathname) && (await isOpenAccess(env))) {
-      return pathname === MCP_PATH ? app.fetch(request, env, ctx) : createErrorResponse("not_found", "yt-mcp has no sign-in, so there's no OAuth: connect to /mcp without a token.");
-    }
-    return serveWithOAuth(request, env, ctx, app, mcpApiHandler);
-  },
-};
+export async function handleAppRequest(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
+  if (!isLocalRequest(request)) return createErrorResponse("forbidden", "yt-mcp only answers requests to localhost, 127.0.0.1 or host.docker.internal.");
+  if (!env.OAUTH_KV) return app.fetch(request, env, ctx);
+  const { pathname } = new URL(request.url);
+  if (OAUTH_SERVER_PATHS.test(pathname) && (await isOpenAccess(env))) {
+    return pathname === MCP_PATH ? app.fetch(request, env, ctx) : createErrorResponse("not_found", "yt-mcp has no sign-in, so there's no OAuth: connect to /mcp without a token.");
+  }
+  return serveWithOAuth(request, env, ctx, app, mcpApiHandler);
+}

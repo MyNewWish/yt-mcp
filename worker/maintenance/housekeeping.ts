@@ -2,6 +2,7 @@
 // Copyright (c) 2026 MyNewWish LLC <https://mynewwish.com>
 
 /** Housekeeping: one timer in the server runs every upkeep task at start and then hourly. */
+import type { Millis } from "../../shared/domain";
 import { keepLoginsAlive } from "../channels/token-refresh";
 import { deleteOldActivity } from "../activity/activity-log";
 import { deleteExpiredSessions } from "../auth/sessions";
@@ -14,7 +15,7 @@ import { sweepMedia } from "../media/media-cleanup";
 export const HOUSEKEEPING_INTERVAL_MS = 60 * 60_000;
 
 /** Runs every upkeep task once. */
-export async function runHousekeeping(env: Env, now: number): Promise<void> {
+export async function runHousekeeping(env: Env, now: Millis): Promise<void> {
   const problems = await checkConfiguration(env);
   logConfigurationProblems(problems, { isEveryRun: true });
   // With no data folder there's nothing to keep; the setup page and the log above say why.
@@ -23,8 +24,7 @@ export async function runHousekeeping(env: Env, now: number): Promise<void> {
   const canDecrypt = !problems.some(isKeyMismatch);
   await deleteOldActivity(env.DB, now);
   await deleteExpiredSessions(env.DB, now);
-  // The OAuth records' table (see SqliteKV): expired rows already read as missing; this frees their space.
-  await env.DB.prepare("DELETE FROM oauth_kv WHERE expiration <= ?").bind(Math.floor(now / 1000)).run();
+  env.OAUTH_KV.deleteExpired(now);
   await sweepMedia(env, now);
   if (canDecrypt) await keepLoginsAlive(env, now);
 }

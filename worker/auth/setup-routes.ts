@@ -86,7 +86,7 @@ export async function saveSignInSetup(c: Context<AppEnv>, setup: SignInSetup): P
     ...(setup.allowedEmails ? [writeAllowedEmails(env.DB, setup.allowedEmails)] : []),
     ...(setup.github !== undefined ? [await writeGitHubClient(env, setup.github)] : []),
   ];
-  // D1 refuses an empty batch; with no sign-in there may be nothing to save here.
+  // The database refuses an empty batch; with no sign-in there may be nothing to save here.
   if (statements.length > 0) await env.DB.batch(statements);
 }
 
@@ -106,7 +106,7 @@ async function readSetupState(c: Context<AppEnv>): Promise<SetupState> {
     needsEncryptionKey: codes.includes("encryption_key_weak"),
     setup: {
       isOpen,
-      redirectUris: { youtube: `${origin}/oauth/youtube/callback`, google: `${origin}/auth/google/callback`, github: `${origin}/auth/github/callback` },
+      redirectUrls: { youtube: `${origin}/oauth/youtube/callback`, google: `${origin}/auth/google/callback`, github: `${origin}/auth/github/callback` },
     },
     signInProviders: hasDb ? await listSignInProviders(env) : [],
     accessMode: hasDb ? await readAccessMode(env.DB) : null,

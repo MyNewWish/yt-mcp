@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 MyNewWish LLC <https://mynewwish.com>
 
-// Connectors and Channels through the Worker (spec, seam 1), with YouTube as the Connector.
+// Connectors and Channels through the app (spec, seam 1), with YouTube as the Connector.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ActivityEntry, ApiError, ChannelSummary, ConnectorDetail, ConnectorSummary, PostDetail } from "../../shared/api";
 import type { Connection } from "../../shared/domain";

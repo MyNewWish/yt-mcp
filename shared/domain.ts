@@ -2,7 +2,7 @@
 // Copyright (c) 2026 MyNewWish LLC <https://mynewwish.com>
 
 /**
- * Domain entities shared by the Worker, the dashboard and the MCP server.
+ * Domain entities shared by the server, the dashboard and the MCP server.
  * Terms follow GLOSSARY.md; names and shapes follow CODING_STANDARDS.md.
  */
 
@@ -194,7 +194,7 @@ export interface Post {
 }
 
 /** Kinds of entries in a Post's timeline. */
-export const POST_EVENT_TYPES = ["created", "retry", "manual_retry", "done", "failed", "media_deleted"] as const;
+export const POST_EVENT_TYPES = ["created", "other_sign_in", "manual_retry", "done", "failed", "media_deleted"] as const;
 /** Kinds of entries in a Post's timeline. */
 export type PostEventType = (typeof POST_EVENT_TYPES)[number];
 

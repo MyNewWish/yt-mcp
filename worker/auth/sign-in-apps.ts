@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 MyNewWish LLC <https://mynewwish.com>
 
-/** How the Worker talks to GitHub and Google to learn who is signing in. */
+/** How yt-mcp talks to GitHub and Google to learn who is signing in. */
 import { CodeChallengeMethod, OAuth2Client } from "google-auth-library";
 import type { SignInProviderId } from "../../shared/api";
 import { readConnectorApp } from "../channels/connector-app-store";
@@ -18,11 +18,11 @@ export interface SignInEmail {
 /** What one sign-in app needs. */
 interface SignInAppConfig {
   /** The link that sends the browser to GitHub or Google to consent. */
-  buildAuthorizeUrl(input: { clientId: string; redirectUri: string; state: string; codeChallenge: string }): string;
+  buildAuthorizeUrl(input: { clientId: string; redirectUrl: string; state: string; codeChallenge: string }): string;
   /** The saved OAuth client, or null when there is none. */
   readClient(env: Env): Promise<OAuthClient | null>;
   /** Exchanges the code and returns the account's emails. */
-  fetchEmails(input: { code: string; codeVerifier: string; redirectUri: string; clientId: string; clientSecret: string }): Promise<SignInEmail[]>;
+  fetchEmails(input: { code: string; codeVerifier: string; redirectUrl: string; clientId: string; clientSecret: string }): Promise<SignInEmail[]>;
 }
 
 /** Thrown when GitHub or Google answers with something unusable. */
@@ -79,11 +79,11 @@ async function fetchAccessToken(endpointName: string, url: string, body: URLSear
 }
 
 const GITHUB: SignInAppConfig = {
-  buildAuthorizeUrl({ clientId, redirectUri, state, codeChallenge }) {
+  buildAuthorizeUrl({ clientId, redirectUrl, state, codeChallenge }) {
     const url = new URL("https://github.com/login/oauth/authorize");
     url.search = new URLSearchParams({
       client_id: clientId,
-      redirect_uri: redirectUri,
+      redirect_uri: redirectUrl,
       response_type: "code",
       scope: "read:user user:email",
       state,
@@ -93,11 +93,11 @@ const GITHUB: SignInAppConfig = {
     return url.toString();
   },
   readClient: readGitHubClient,
-  async fetchEmails({ code, codeVerifier, redirectUri, clientId, clientSecret }) {
+  async fetchEmails({ code, codeVerifier, redirectUrl, clientId, clientSecret }) {
     const accessToken = await fetchAccessToken(
       "GitHub's token endpoint",
       "https://github.com/login/oauth/access_token",
-      new URLSearchParams({ client_id: clientId, client_secret: clientSecret, code, redirect_uri: redirectUri, code_verifier: codeVerifier }),
+      new URLSearchParams({ client_id: clientId, client_secret: clientSecret, code, redirect_uri: redirectUrl, code_verifier: codeVerifier }),
       { accept: "application/json" },
     );
     const emails = await fetchJson<{ email: string; verified: boolean }[]>("GitHub's emails endpoint", "https://api.github.com/user/emails", {
@@ -108,17 +108,17 @@ const GITHUB: SignInAppConfig = {
 };
 
 const GOOGLE: SignInAppConfig = {
-  buildAuthorizeUrl({ clientId, redirectUri, state, codeChallenge }) {
+  buildAuthorizeUrl({ clientId, redirectUrl, state, codeChallenge }) {
     // Only builds a link: this client never sends anything.
-    return new OAuth2Client({ clientId, redirectUri }).generateAuthUrl({ scope: "openid email", state, code_challenge: codeChallenge, code_challenge_method: CodeChallengeMethod.S256 });
+    return new OAuth2Client({ clientId, redirectUri: redirectUrl }).generateAuthUrl({ scope: "openid email", state, code_challenge: codeChallenge, code_challenge_method: CodeChallengeMethod.S256 });
   },
   // The YouTube Connector App's Google client serves sign-in too.
   async readClient(env) {
     const app = await readConnectorApp(env, "youtube");
     return typeof app?.clientId === "string" && typeof app.clientSecret === "string" ? { clientId: app.clientId, clientSecret: app.clientSecret } : null;
   },
-  async fetchEmails({ code, codeVerifier, redirectUri, clientId, clientSecret }) {
-    const client = createGoogleClient({ clientId, clientSecret, redirectUri, fetch: (input, init) => fetch(input, init) });
+  async fetchEmails({ code, codeVerifier, redirectUrl, clientId, clientSecret }) {
+    const client = createGoogleClient({ clientId, clientSecret, redirectUrl, fetch: (input, init) => fetch(input, init) });
     try {
       client.setCredentials((await client.getToken({ code, codeVerifier })).tokens);
       const { data: user } = await client.request<{ email?: string; email_verified?: boolean }>({ url: "https://openidconnect.googleapis.com/v1/userinfo" });

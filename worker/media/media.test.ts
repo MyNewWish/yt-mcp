@@ -41,7 +41,7 @@ async function uploadMedia(type: string, size = 2048, extraHeaders: Record<strin
   return body as Media;
 }
 
-/** Fetches a URL from the Worker as a stranger would: no cookie. */
+/** Fetches a URL from the app as a stranger would: no cookie. */
 async function fetchAsStranger(url: string, headers: Record<string, string> = {}): Promise<Response> {
   return fetchApp(new Request(url, { headers }), world.env);
 }

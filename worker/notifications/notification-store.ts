@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 MyNewWish LLC <https://mynewwish.com>
 
-/** Notifications in D1: raising them, listing them, and marking them read. */
+/** Notifications in the database: raising them, listing them, and marking them read. */
 import type { Page } from "../../shared/api";
 import type { ChannelId, Notification, NotificationId, NotificationKind, PostId } from "../../shared/domain";
 import { createId } from "../ids";

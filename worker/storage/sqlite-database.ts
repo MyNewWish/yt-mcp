@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 MyNewWish LLC <https://mynewwish.com>
 
-/** The database binding on node:sqlite: the slice of D1's API the app uses, over one file. */
+/** The app's database on node:sqlite, over one file: statements bound and run, and batches in one transaction. */
 import { DatabaseSync, type SQLInputValue } from "node:sqlite";
 
 interface Result<T = Record<string, unknown>> {
@@ -50,7 +50,7 @@ export class SqliteDatabase {
   /** Runs one statement. Public only for Statement. */
   execute(statement: Statement): Result {
     for (const p of statement.params) {
-      if (p === undefined) throw new Error("D1_TYPE_ERROR: Type 'undefined' not supported");
+      if (p === undefined) throw new Error(`An undefined value can't be bound (use null): ${statement.sql}`);
     }
     const prepared = this.sqlite.prepare(statement.sql);
     const params = statement.params as SQLInputValue[];
@@ -60,10 +60,10 @@ export class SqliteDatabase {
     return { results: [], success: true, meta: { changes: Number(prepared.run(...params).changes) } };
   }
 
-  /** Like D1: all statements in one transaction, rolled back together on any error. */
+  /** Runs all statements in one transaction, rolled back together on any error. */
   async batch(statements: Statement[]): Promise<Result[]> {
-    // As D1 does: an empty batch is an error, not a no-op.
-    if (statements.length === 0) throw new Error("D1_ERROR: No SQL statements detected.");
+    // An empty batch is a caller's mistake, so it's an error, not a no-op.
+    if (statements.length === 0) throw new Error("An empty batch has no statements to run.");
     this.sqlite.exec("BEGIN");
     try {
       const out = statements.map((s) => this.execute(s));

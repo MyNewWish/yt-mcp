@@ -2,11 +2,11 @@
 // Copyright (c) 2026 MyNewWish LLC <https://mynewwish.com>
 
 /**
- * The internal JSON API between the Worker and the dashboard (same origin, session cookie), and the
+ * The internal JSON API between the server and the dashboard (same origin, session cookie), and the
  * response shapes the MCP tools share with it. There is no public REST API.
  *
  * `ApiRoutes` maps "METHOD /path" to its params, query, body and response, so the dashboard's client
- * and the Worker's handlers are checked against one table. Rules: CODING_STANDARDS.md section 4.
+ * and the server's handlers are checked against one table. Rules: CODING_STANDARDS.md section 4.
  */
 import type {
   Channel,
@@ -302,7 +302,7 @@ export interface SetupState {
   /** True when ENCRYPTION_KEY is missing or too short on a fresh instance, so the setup page offers a new key. */
   needsEncryptionKey: boolean;
   /** First-run setup: open until the first sign-in. Its code is only ever in the log. */
-  setup: { isOpen: boolean; redirectUris: { youtube: string; google: string; github: string } };
+  setup: { isOpen: boolean; redirectUrls: { youtube: string; google: string; github: string } };
   /** How one may sign in: Google once its client is saved, GitHub once its app is. */
   signInProviders: SignInProviderId[];
   /** How people get in; null until setup is saved. */

@@ -33,7 +33,7 @@ function toLocalPath(value: string | undefined): string {
 }
 
 /** The redirect URI registered with GitHub or Google, as the setup page shows it. */
-function buildRedirectUri(origin: string, provider: SignInProviderId): string {
+function buildRedirectUrl(origin: string, provider: SignInProviderId): string {
   return `${origin}/auth/${provider}/callback`;
 }
 
@@ -63,7 +63,7 @@ authRoutes.get("/:signInProvider/start", async (c) => {
 
   const url = config.buildAuthorizeUrl({
     clientId: client.clientId,
-    redirectUri: buildRedirectUri(new URL(c.req.url).origin, provider),
+    redirectUrl: buildRedirectUrl(new URL(c.req.url).origin, provider),
     state,
     codeChallenge: await createPkceChallenge(codeVerifier),
   });
@@ -98,7 +98,7 @@ authRoutes.get("/:signInProvider/callback", async (c) => {
 
   let emails;
   try {
-    emails = await SIGN_IN_APP_CONFIGS[provider].fetchEmails({ code, codeVerifier: saved.codeVerifier, redirectUri: buildRedirectUri(origin, provider), ...client });
+    emails = await SIGN_IN_APP_CONFIGS[provider].fetchEmails({ code, codeVerifier: saved.codeVerifier, redirectUrl: buildRedirectUrl(origin, provider), ...client });
   } catch (error) {
     if (!(error instanceof SignInAppError)) throw error;
     console.error("sign-in failed", error.message);
