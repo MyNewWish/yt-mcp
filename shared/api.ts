@@ -255,7 +255,6 @@ export type ConfigurationProblemSeverity = (typeof CONFIGURATION_PROBLEM_SEVERIT
 /** What kind of configuration problem it is: stable, unlike the message. */
 export const CONFIGURATION_PROBLEM_CODES = [
   "binding_missing",
-  "encryption_key_missing",
   "encryption_key_weak",
   "key_mismatch",
   "mcp_key_missing",

@@ -14,7 +14,7 @@ function generateKey(): string {
 }
 
 /** Problems the key cards below already explain, so "What to fix" doesn't repeat them. */
-const EXPLAINED_BY_KEYS: readonly ConfigurationProblemCode[] = ["encryption_key_missing", "encryption_key_weak", "mcp_key_missing", "mcp_key_weak"];
+const EXPLAINED_BY_KEYS: readonly ConfigurationProblemCode[] = ["encryption_key_weak", "mcp_key_missing", "mcp_key_weak"];
 
 /** One key to add, with a freshly generated value. */
 function KeyCard({ name, purpose }: { name: string; purpose: string }) {

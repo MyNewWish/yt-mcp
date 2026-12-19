@@ -55,7 +55,6 @@ interface BadValueRow {
 }
 
 const BAD_VALUES: BadValueRow[] = [
-  { name: "a missing key", change: (env) => (env.ENCRYPTION_KEY = ""), variable: "ENCRYPTION_KEY", severity: "blocking", value: null },
   { name: "a short key on a fresh instance", change: (env) => (env.ENCRYPTION_KEY = "password"), variable: "ENCRYPTION_KEY", severity: "blocking", value: "password" },
   { name: "a missing MCP_KEY", change: (env) => (env.MCP_KEY = ""), variable: "MCP_KEY", severity: "blocking", value: null },
   { name: "a short MCP_KEY", change: (env) => (env.MCP_KEY = "short-mcp-key"), variable: "MCP_KEY", severity: "blocking", value: "short-mcp-key" },
@@ -103,24 +102,21 @@ describe("a weak ENCRYPTION_KEY", () => {
     expect(setup.configurationProblems).toEqual([expect.objectContaining({ variable: "ENCRYPTION_KEY", severity: "blocking" })]);
   });
 
-  it("lets a fresh start run with no ENCRYPTION_KEY or MCP_KEY: not ready, with both named and both keys offered", async () => {
+  it("lets a fresh start run with no ENCRYPTION_KEY: yt-mcp makes its own, and only MCP_KEY is asked for", async () => {
     const env = createFakeEnv();
     Object.assign(env, { ENCRYPTION_KEY: undefined, MCP_KEY: undefined });
 
     const setup = await readSetup(env);
 
-    expect(setup).toMatchObject({ isReady: false, needsEncryptionKey: true, needsMcpKey: true });
-    expect(setup.configurationProblems.map((problem) => problem.code)).toEqual(expect.arrayContaining(["encryption_key_missing", "mcp_key_missing"]));
+    expect(setup).toMatchObject({ isReady: false, needsEncryptionKey: false, needsMcpKey: true });
+    expect(setup.configurationProblems.map((problem) => problem.code)).toEqual(["mcp_key_missing"]);
   });
 
-  it("asks the setup page to offer a new key when the key is missing or weak on a fresh instance", async () => {
+  it("asks the setup page to offer a new key when the key is weak on a fresh instance", async () => {
     const env = createWorkingEnv();
     expect((await readSetup(env)).needsEncryptionKey).toBe(false);
 
     env.ENCRYPTION_KEY = "short-key";
-    expect((await readSetup(env)).needsEncryptionKey).toBe(true);
-
-    env.ENCRYPTION_KEY = "";
     expect((await readSetup(env)).needsEncryptionKey).toBe(true);
   });
 
@@ -161,7 +157,7 @@ describe("MCP_KEY", () => {
 describe("while a blocking problem remains", () => {
   it("refuses the dashboard API and MCP, but still answers the setup state", async () => {
     const env = createWorkingEnv();
-    delete (env as Partial<FakeEnv>).ENCRYPTION_KEY;
+    env.ENCRYPTION_KEY = "short-key";
     const call = createDashboardCaller(env);
 
     const bootstrap = await call<{ error: { code: string } }>("GET", "/api/bootstrap");

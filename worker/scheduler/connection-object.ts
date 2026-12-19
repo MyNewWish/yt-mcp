@@ -9,6 +9,7 @@ import { DurableObject } from "cloudflare:workers";
 import type { ConnectionId } from "../../shared/domain";
 import { renewConnectionLogin, type RenewalOutcome } from "../channels/token-refresh";
 import type { Env } from "../env";
+import { ensureEncryptionKey } from "../config/encryption-key";
 
 /** The Durable Object behind one Connection. */
 export class ConnectionObject extends DurableObject<Env> {
@@ -16,9 +17,11 @@ export class ConnectionObject extends DurableObject<Env> {
 
   /** Renews the login if it is due (or always, when forced). Callers arriving meanwhile share the one renewal. */
   async renew(connectionId: ConnectionId, isForced: boolean): Promise<RenewalOutcome> {
-    this.renewal ??= renewConnectionLogin(this.env, connectionId, isForced).finally(() => {
-      this.renewal = null;
-    });
+    this.renewal ??= ensureEncryptionKey(this.env)
+      .then(() => renewConnectionLogin(this.env, connectionId, isForced))
+      .finally(() => {
+        this.renewal = null;
+      });
     return this.renewal;
   }
 }

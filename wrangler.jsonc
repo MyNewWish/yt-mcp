@@ -14,8 +14,10 @@
   // Migration files are bundled as text and applied by the Worker on its first request.
   "rules": [{ "type": "Text", "globs": ["**/*.sql"], "fallthrough": true }],
   "observability": { "enabled": true },
-  // Read from .dev.vars, or from the process environment (as in Docker), and nothing else from it.
-  "secrets": { "required": ["ENCRYPTION_KEY", "MCP_KEY"] },
+  // Optional: .dev.vars or the process environment (as in Docker) overrides these, and nothing else is
+  // read from the environment. Without ENCRYPTION_KEY, yt-mcp makes one and keeps it in its database.
+  "vars": { "ENCRYPTION_KEY": "" },
+  "secrets": { "required": ["MCP_KEY"] },
   // Local only (`wrangler dev --persist-to`): no ids, nothing is ever created on Cloudflare.
   "d1_databases": [{ "binding": "DB", "database_name": "yt-mcp", "migrations_dir": "migrations" }],
   "r2_buckets": [{ "binding": "MEDIA", "bucket_name": "yt-mcp-media" }],

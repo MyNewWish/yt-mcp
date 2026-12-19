@@ -17,7 +17,7 @@ export async function readSetupState(env: Env): Promise<SetupState> {
     configurationProblems: blockingProblems,
     // A blocking missing or weak key means nothing is saved yet, so a new key loses nothing. On a
     // mismatch the old key must come back instead.
-    needsEncryptionKey: codes.includes("encryption_key_missing") || codes.includes("encryption_key_weak"),
+    needsEncryptionKey: codes.includes("encryption_key_weak"),
     needsMcpKey: codes.includes("mcp_key_missing") || codes.includes("mcp_key_weak"),
   };
 }

@@ -1,8 +1,6 @@
-# Copy to .dev.vars for `npm run dev` (wrangler dev), and fill in both keys. In Docker, pass them as
-# environment variables instead. Make each with `npm run generate-key`; the setup page offers them too.
+# Copy to .dev.vars for `npm run dev` (wrangler dev). In Docker, pass these as environment variables instead.
 #
-# ENCRYPTION_KEY: protects saved logins and Connector App secrets. Keep a copy: changing it means
-# connecting everything again.
-# MCP_KEY: AI clients send it as `Authorization: Bearer <MCP_KEY>` to use /mcp.
-ENCRYPTION_KEY="replace with the output of: npm run generate-key"
-MCP_KEY="replace with another output of: npm run generate-key"
+# MCP_KEY: AI clients send it as `Authorization: Bearer <MCP_KEY>` to use /mcp. Make one with `npm run generate-key`.
+# ENCRYPTION_KEY (optional): protects saved logins and Connector App secrets. Without it yt-mcp makes one
+# and keeps it in its local database. Once set, keep it: changing it means connecting everything again.
+MCP_KEY="replace with the output of: npm run generate-key"

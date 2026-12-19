@@ -17,6 +17,7 @@ import { hasMcpKey } from "./mcp-key";
 import { TOOL_ACTIVITY, type ToolActivityInput } from "./tool-activity";
 import { TOOL_HANDLERS, ToolError, type ToolContext } from "./tool-handlers";
 import { buildMcpTools, MCP_TOOL_NAMES, type McpToolName } from "./tools";
+import { ensureEncryptionKey } from "../config/encryption-key";
 
 const SERVER_INFO = { name: "yt-mcp", title: "yt-mcp", version: "1.0.0" };
 const INSTRUCTIONS =
@@ -83,6 +84,7 @@ function readClientName(request: Request): string {
 export async function handleMcp(request: Request, env: Env): Promise<Response> {
   if (!(await hasMcpKey(env, request))) return createErrorResponse("unauthenticated", "Send the MCP key as `Authorization: Bearer <MCP_KEY>`.");
   await ensureMigrated(env.DB);
+  await ensureEncryptionKey(env);
   const refusal = await refuseUntilConfigured(env);
   if (refusal) return refusal;
   const clientName = readClientName(request);

@@ -31,6 +31,7 @@ import { requireSameOrigin } from "./http/same-origin";
 import { addSecurityHeaders } from "./http/security-headers";
 import { handleMcp } from "./mcp/mcp-handler";
 import { isLocalRequest } from "./http/local-host";
+import { ensureEncryptionKey } from "./config/encryption-key";
 
 export { ConnectionObject } from "./scheduler/connection-object";
 export { PostObject } from "./scheduler/post-object";
@@ -44,6 +45,7 @@ app.use(async (c, next) => {
   if (c.env.DB) {
     try {
       await ensureMigrated(c.env.DB);
+      await ensureEncryptionKey(c.env);
     } catch (error) {
       console.error("migrations failed", error);
       return createErrorResponse("internal", "The database isn't ready. Try again in a moment.");

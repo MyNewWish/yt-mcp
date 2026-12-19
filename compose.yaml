@@ -8,7 +8,8 @@ services:
     build: .
     image: yt-mcp
     environment:
-      ENCRYPTION_KEY: ${ENCRYPTION_KEY:?Set ENCRYPTION_KEY, e.g. with --env-file}
+      # Optional: without it yt-mcp makes a key and keeps it in the volume.
+      ENCRYPTION_KEY: ${ENCRYPTION_KEY:-}
       MCP_KEY: ${MCP_KEY:?Set MCP_KEY, e.g. with --env-file}
     # This machine only: nothing else on the network reaches the dashboard or /mcp.
     ports:

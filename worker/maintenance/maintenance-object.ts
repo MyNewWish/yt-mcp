@@ -14,6 +14,7 @@ import { ensureMigrated } from "../db/migrate";
 import type { Env } from "../env";
 import { sweepMedia } from "../media/media-cleanup";
 import { rearmLostPosts } from "../scheduler/run-post";
+import { ensureEncryptionKey } from "../config/encryption-key";
 
 /** How often upkeep runs. */
 export const MAINTENANCE_INTERVAL_MS = 15 * 60_000;
@@ -24,6 +25,7 @@ export const MAINTENANCE_OBJECT_NAME = "maintenance";
 export async function runMaintenance(env: Env, now: number): Promise<void> {
   // The key check reads the settings table, so migrate first when there is a database at all.
   if (env.DB) await ensureMigrated(env.DB);
+  await ensureEncryptionKey(env);
   const problems = await checkConfiguration(env);
   logConfigurationProblems(problems, { isEveryRun: true });
   if (problems.some((problem) => problem.variable === "DB")) return;

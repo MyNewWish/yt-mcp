@@ -12,6 +12,7 @@ import type { Env } from "../env";
 import { RETRY_POLICY } from "../scheduler";
 import type { GuardedCall } from "./run-once";
 import { abandonPost, runPostStep, type NextStep, type StepJournal, type StepOutcome } from "./run-post";
+import { ensureEncryptionKey } from "../config/encryption-key";
 
 /** Storage keys. */
 const POST_ID_KEY = "postId";
@@ -70,6 +71,7 @@ export class PostObject extends DurableObject<Env> {
     let next: NextStep | null;
     try {
       await ensureMigrated(this.env.DB);
+      await ensureEncryptionKey(this.env);
       next = await runPostStep(this.env, postId, stepNumber, this.createJournal());
       await storage.delete(INFRA_FAILURE_COUNT_KEY);
     } catch (error) {

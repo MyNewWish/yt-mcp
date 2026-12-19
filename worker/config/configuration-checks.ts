@@ -33,17 +33,8 @@ const buildWarning: ProblemBuilder = (code, variable, message, fix) => ({ code, 
 
 const checkEncryptionKey: ConfigurationCheck = async (env) => {
   const makeKey = "Make one with `npm run generate-key` or use the key offered on the setup page";
-  if (!env.ENCRYPTION_KEY) {
-    return [
-      buildBlockingProblem(
-        "encryption_key_missing",
-        "ENCRYPTION_KEY",
-        "ENCRYPTION_KEY isn't set. It protects saved logins and Connector App secrets.",
-        `${makeKey}, then ${SECRETS_PAGE} and add it as the secret ENCRYPTION_KEY.`,
-      ),
-    ];
-  }
-  if (env.ENCRYPTION_KEY.length >= MIN_ENCRYPTION_KEY_LENGTH) return [];
+  // Unset, yt-mcp makes its own (ensureEncryptionKey): only a weak key from the environment is a problem.
+  if (!env.ENCRYPTION_KEY || env.ENCRYPTION_KEY.length >= MIN_ENCRYPTION_KEY_LENGTH) return [];
   const message = `ENCRYPTION_KEY is shorter than ${MIN_ENCRYPTION_KEY_LENGTH} characters, so it's easy to guess.`;
   // Changing the key would disconnect what's already saved, so then it's only a warning.
   const hasEncryptedData = env.DB ? (await findEncryptedSample(env.DB)) !== null : false;
