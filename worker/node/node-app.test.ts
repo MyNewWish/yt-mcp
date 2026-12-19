@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 MyNewWish LLC <https://mynewwish.com>
 
+import { writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { ORIGIN } from "../testing/api-client";
-import { createFakeEnv, fetchApp, TestDatabase, type FakeEnv } from "../testing/fake-env";
+import { createFakeEnv, fetchApp, listMediaFiles, TestDatabase, type FakeEnv } from "../testing/fake-env";
 import { prepareDataFolder } from "./node-app";
 
 function readAppliedMigrations(db: TestDatabase): string[] {
@@ -53,6 +55,16 @@ describe("starting on a data folder", () => {
 
     expect(readAppliedMigrations(reopened)).toEqual(["0001_initial.sql"]);
     expect(reopened.failNext).not.toBeNull();
+  });
+
+  it("removes the .part files a server stopped mid-upload left, and keeps finished files", async () => {
+    const env = createFakeEnv();
+    writeFileSync(join(env.MEDIA.dir, "med_kept"), "video");
+    writeFileSync(join(env.MEDIA.dir, "med_cut.0b6c1d2e.part"), "half a video");
+
+    await prepareDataFolder(env, ORIGIN);
+
+    expect(listMediaFiles(env)).toEqual(["med_kept"]);
   });
 
   it("prints the setup code while setup is open", async () => {

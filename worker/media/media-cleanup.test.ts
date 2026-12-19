@@ -12,6 +12,7 @@ import { runUpkeep } from "../testing/run-upkeep";
 
 const MINUTE_MS = 60_000;
 const HOUR_MS = 60 * MINUTE_MS;
+const DAY_MS = 24 * HOUR_MS;
 
 let world: PostingHarness;
 let ana: ChannelSummary;
@@ -168,15 +169,48 @@ describe("a failed Post", () => {
   });
 });
 
-describe("media never posted", () => {
-  it("is swept 25 hours after its upload, and not before", async () => {
+describe("media no Post needs", () => {
+  it("is deleted 7 days after its upload when every Post using it failed, and not before", async () => {
+    refuseUploads(1);
+    const start = Date.now();
+    const { post } = await world.postVideo(ana, { mediaId: (await uploadVideo()).id });
+    await runUploads();
+
+    vi.setSystemTime(start + 6 * DAY_MS);
+    await runUpkeep(world.env);
+    const before = storedKeys().length;
+    vi.setSystemTime(start + 7 * DAY_MS + MINUTE_MS);
+    await runUpkeep(world.env);
+    const detail = await world.readPost(post.id);
+
+    expect(before).toBe(2);
+    expect(storedKeys()).toEqual([]);
+    expect(detail.media[0]?.deletedAt).not.toBeNull();
+    expect(detail.post).toMatchObject({ status: "failed", retryBlock: "media_deleted" });
+  });
+
+  it("keeps a 7-day-old video a Post is still uploading, even if another Post using it failed", async () => {
+    refuseUploads(1);
+    const start = Date.now();
+    const video = await uploadVideo();
+    await world.postVideo(ana, { mediaId: video.id });
+    await runUploads();
+    await world.postVideo(bo, { mediaId: video.id });
+
+    vi.setSystemTime(start + 8 * DAY_MS);
+    await runUpkeep(world.env);
+
+    expect(storedKeys().length).toBe(2);
+  });
+
+  it("is removed 7 days after its upload when never posted, and not before", async () => {
     const start = Date.now();
     await uploadVideo();
 
-    vi.setSystemTime(start + 25 * HOUR_MS - MINUTE_MS);
+    vi.setSystemTime(start + 7 * DAY_MS - MINUTE_MS);
     await runUpkeep(world.env);
     const before = storedKeys().length;
-    vi.setSystemTime(start + 25 * HOUR_MS + MINUTE_MS);
+    vi.setSystemTime(start + 7 * DAY_MS + MINUTE_MS);
     await runUpkeep(world.env);
 
     expect(before).toBe(2);

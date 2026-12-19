@@ -2,8 +2,8 @@
 // Copyright (c) 2026 MyNewWish LLC <https://mynewwish.com>
 
 /**
- * The Worker: the API under /api, networks' sign-ins under /oauth, media, MCP at /mcp behind OAuth, and
- * the Durable Object classes (upkeep runs from MaintenanceObject's alarm). It answers only requests
+ * The Worker: the API under /api, networks' sign-ins under /oauth, media, MCP at /mcp behind OAuth, (housekeeping runs from
+ * the Node server's timer). It answers only requests
  * addressed to this machine; the dashboard's API and approving MCP clients need a signed-in allowed
  * email (/auth), unless no sign-in was chosen at setup: then both are open, with no OAuth. Static assets are served by Cloudflare before the Worker runs, with the same security
  * headers (see web's `_headers`).
@@ -21,7 +21,6 @@ import { postRoutes } from "./api/post-routes";
 import { connectorRoutes } from "./api/connector-routes";
 import { settingsRoutes } from "./api/settings-routes";
 import { publicRoutes } from "./api/public-routes";
-import { ensureMaintenance } from "./maintenance/maintenance-object";
 import { KeyMismatchError } from "./config/key-check";
 import { refuseUntilConfigured } from "./config/configuration-checks";
 import { ensureMigrated } from "./db/migrate";
@@ -39,9 +38,6 @@ import { readAccessMode, reopenSetupIfAsked } from "./auth/setup-store";
 import { requireSession } from "./auth/sessions";
 import { authRoutes } from "./auth/sign-in-routes";
 
-export { ConnectionObject } from "./scheduler/connection-object";
-export { MaintenanceObject } from "./maintenance/maintenance-object";
-
 const app = new Hono<AppEnv>();
 
 app.use(addSecurityHeaders());
@@ -56,7 +52,6 @@ app.use(async (c, next) => {
       console.error("migrations failed", error);
       return createErrorResponse("internal", "The database isn't ready. Try again in a moment.");
     }
-    if (c.env.MAINTENANCE) await ensureMaintenance(c.env);
   }
   if (!c.req.path.startsWith("/api/setup")) {
     const refusal = await refuseUntilConfigured(c.env);

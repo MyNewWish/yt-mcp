@@ -7,6 +7,7 @@ import type { ActivityEntry, ApiError, ApiRoute, Bootstrap, Page, SetupState, Se
 import { ORIGIN } from "../testing/api-client";
 import { fetchApp, createFakeEnv, type FakeEnv } from "../testing/fake-env";
 import { createFakeNetwork, type FakeNetwork } from "../testing/fake-network";
+import { runUpkeep } from "../testing/run-upkeep";
 import { completeSetup, createSignedInCaller, GITHUB_CLIENT, GOOGLE_CLIENT, signIn } from "../testing/sign-in";
 
 const DAY_MS = 86_400_000;
@@ -238,6 +239,19 @@ describe("sessions", () => {
 
     expect(before.status).toBe(200);
     expect(after.status).toBe(401);
+  });
+
+  it("has its expired session removed by housekeeping", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    await signInAs("owner@example.com");
+    const countSessions = () => env.DB.rows<{ count: number }>("SELECT count(*) AS count FROM sessions")[0]!.count;
+    const before = countSessions();
+
+    vi.setSystemTime(Date.now() + 30 * DAY_MS + 60_000);
+    await runUpkeep(env);
+
+    expect(before).toBe(1);
+    expect(countSessions()).toBe(0);
   });
 
   it("ends the session on sign-out, so the same cookie stops working", async () => {

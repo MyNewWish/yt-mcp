@@ -7,7 +7,7 @@
  */
 import { randomUUID } from "node:crypto";
 import { createReadStream, createWriteStream, mkdirSync } from "node:fs";
-import { rename, rm, stat, statfs, writeFile } from "node:fs/promises";
+import { readdir, rename, rm, stat, statfs, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
@@ -106,6 +106,11 @@ export class MediaFolder {
 
   async delete(keys: string | string[]): Promise<void> {
     for (const key of Array.isArray(keys) ? keys : [keys]) await rm(this.pathOf(key), { force: true });
+  }
+
+  /** Removes the `.part` files of uploads cut off by a stop. Only at start, when no upload is running. */
+  async removePartFiles(): Promise<void> {
+    for (const name of await readdir(this.dir)) if (name.endsWith(".part")) await rm(join(this.dir, name), { force: true });
   }
 
   private async readSize(key: string): Promise<number | null> {

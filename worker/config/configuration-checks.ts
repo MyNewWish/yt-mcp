@@ -16,7 +16,7 @@ import { checkKeyMatch } from "./key-check";
 import { createErrorResponse } from "../http/errors";
 
 /** Bindings the Worker can't run without, as named in wrangler.jsonc. */
-const REQUIRED_BINDINGS = ["DB", "MEDIA", "CONNECTION", "MAINTENANCE", "ASSETS", "OAUTH_KV"] as const;
+const REQUIRED_BINDINGS = ["DB", "MEDIA", "ASSETS", "OAUTH_KV"] as const;
 
 /** Where secrets are set, as the start of a fix. */
 const SECRETS_PAGE = "Open `.dev.vars` (or the container's environment)";

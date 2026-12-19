@@ -10,7 +10,7 @@ import type { ActivityAction, ActivityEntry, ActivityOutcome, ActivitySource, Ac
 import type { Channel, ActivityEntryId, JsonObject, ConnectorId } from "../../shared/domain";
 import type { AppEnv } from "../http/app-env";
 
-/** How long entries are kept before the cron deletes them. */
+/** How long entries are kept before housekeeping deletes them. */
 export const ACTIVITY_RETENTION_MS = 90 * 86_400_000;
 
 const PAGE_SIZE = 50;
@@ -159,7 +159,7 @@ export async function listActivity(db: D1Database, cursor: string | undefined): 
   return { items: rows.map(toActivityEntry), nextCursor: results.length > PAGE_SIZE ? String(rows.at(-1)!.id) : null };
 }
 
-/** Deletes entries past the retention period; run from the cron, as one statement. */
+/** Deletes entries past the retention period; run from housekeeping, as one statement. */
 export async function deleteOldActivity(db: D1Database, now: number): Promise<void> {
   await db.prepare("DELETE FROM activity WHERE at < ?").bind(now - ACTIVITY_RETENTION_MS).run();
 }

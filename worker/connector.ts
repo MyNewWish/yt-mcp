@@ -72,7 +72,7 @@ export interface TokenRefresh {
   /** How long before `expiresAt` to refresh. */
   refreshAheadMs: Millis;
   /**
-   * True for logins that die unless renewed while still valid (Meta's 60-day logins): the cron renews
+   * True for logins that die unless renewed while still valid (Meta's 60-day logins): housekeeping renews
    * them inside `refreshAheadMs` even with no post due. Others renew just before an upload.
    */
   isRenewedInBackground: boolean;
