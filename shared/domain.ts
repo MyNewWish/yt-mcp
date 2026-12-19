@@ -74,7 +74,7 @@ export interface Channel {
 }
 
 /** A post field a Channel can make mandatory: the YouTube options plus the description. */
-export const FIELD_KEYS = ["title", "description", "tags", "privacy", "isMadeForKids", "categoryId", "thumbnailMediaId"] as const;
+export const FIELD_KEYS = ["title", "description", "tags", "privacy", "publishAt", "isMadeForKids", "categoryId", "thumbnailMediaId"] as const;
 /** A post field a Channel can make mandatory. */
 export type FieldKey = (typeof FIELD_KEYS)[number];
 

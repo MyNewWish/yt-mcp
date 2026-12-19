@@ -80,9 +80,10 @@ function Page({ children }: { children: ReactNode }) {
 }
 
 /** A sent field's value in words, using the Connector's choice labels. */
-function describeValue(value: JsonValue | undefined, labels: Record<string, string> | undefined): string {
+function describeValue(value: JsonValue | undefined, labels: Record<string, string> | undefined, format?: string): string {
   if (value === undefined || value === null || value === "") return "Not set";
   if (typeof value === "boolean") return value ? "Yes" : "No";
+  if (format === "date-time" && typeof value === "string") return new Date(value).toLocaleString();
   if (typeof value === "string") return labels?.[value] ?? value;
   return JSON.stringify(value);
 }
@@ -187,7 +188,7 @@ function PostView({ detail, onChange }: { detail: PostDetail; onChange: () => vo
               {FIELD_KEYS.filter((key) => key !== "thumbnailMediaId").map((key) => (
                 <div key={key} className="contents">
                   <dt className="text-muted font-semibold">{options[key]?.title ?? (key === "description" ? "Description" : key)}</dt>
-                  <dd className="m-0 whitespace-pre-wrap">{describeValue(post.fields[key], options[key]?.["x-labels"])}</dd>
+                  <dd className="m-0 whitespace-pre-wrap">{describeValue(post.fields[key], options[key]?.["x-labels"], options[key]?.format)}</dd>
                 </div>
               ))}
             </dl>

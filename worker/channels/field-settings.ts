@@ -9,8 +9,8 @@ import { countText } from "../../shared/count-text";
 import { FIELD_KEYS, type FieldKey, type FieldSettings, type JsonValue } from "../../shared/domain";
 import type { AnyConnector } from "../connector";
 
-/** Fields that never take a default: the title is always asked for, and a thumbnail is a file per video. */
-const NO_DEFAULT: readonly FieldKey[] = ["title", "thumbnailMediaId"];
+/** Fields that never take a default: the title is always asked for, and a release time and a thumbnail are per video. */
+const NO_DEFAULT: readonly FieldKey[] = ["title", "publishAt", "thumbnailMediaId"];
 
 /** A refusal, with the dotted path of the offending input. */
 export interface FieldSettingsProblem {
@@ -49,7 +49,7 @@ export function parseFieldSettings(connector: AnyConnector, input: unknown): { s
   for (const [key, value] of Object.entries(given)) {
     if (!isFieldKey(key)) return { problem: { message: `${connector.name} has no ${key} field.`, field: `fieldSettings.defaults.${key}` } };
     if (value === null || value === "") continue;
-    if (NO_DEFAULT.includes(key)) return { problem: { message: `The ${key === "title" ? "title" : "custom thumbnail"} can't have a default.`, field: `fieldSettings.defaults.${key}` } };
+    if (NO_DEFAULT.includes(key)) return { problem: { message: `The ${{ title: "title", publishAt: "release time" }[key as string] ?? "custom thumbnail"} can't have a default.`, field: `fieldSettings.defaults.${key}` } };
     if (mandatory.includes(key)) continue;
     const problem = checkFieldValue(connector, key, value);
     if (problem) return { problem: { message: problem, field: `fieldSettings.defaults.${key}` } };

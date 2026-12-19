@@ -115,6 +115,22 @@ describe("YouTube specifics", () => {
     });
   });
 
+  it("schedules the release: uploads as private with YouTube's release time, whatever the visibility", async () => {
+    const { ctx } = createContext();
+    const releaseAt = new Date(Date.now() + 86_400_000).toISOString();
+
+    await publish(ctx, { text: "", media: [createTestMedia({ type: "video/mp4" })], options: { title: "Rye day", privacy: "public", publishAt: releaseAt } });
+
+    expect(fakeYouTube.videos[0]?.metadata.status).toEqual({ privacyStatus: "private", publishAt: releaseAt, selfDeclaredMadeForKids: false });
+  });
+
+  it("refuses a release time that isn't a date and time with its zone, or that has passed", () => {
+    expect(youtubeConnector.options.safeParse({ title: "Rye", publishAt: "tomorrow" }).success).toBe(false);
+    expect(youtubeConnector.options.safeParse({ title: "Rye", publishAt: "2030-01-01T10:00" }).success).toBe(false);
+    expect(youtubeConnector.options.safeParse({ title: "Rye", publishAt: new Date(Date.now() - 60_000).toISOString() }).success).toBe(false);
+    expect(youtubeConnector.options.safeParse({ title: "Rye", publishAt: "2099-01-01T10:00:00+08:00" }).success).toBe(true);
+  });
+
   it("needs a title, and refuses one YouTube won't take", () => {
     expect(youtubeConnector.options.safeParse({}).success).toBe(false);
     expect(youtubeConnector.options.safeParse({ title: "x".repeat(101) }).success).toBe(false);

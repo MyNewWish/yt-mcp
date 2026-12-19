@@ -56,6 +56,11 @@ const optionsSchema = z.object({
     .refine((title) => !/[<>]/.test(title), "YouTube titles can't contain < or >.")
     .meta({ title: "Title", description: "Up to 100 characters. The post's text becomes the description." }),
   privacy: z.enum(["public", "unlisted", "private"]).default("public").meta({ title: "Visibility", "x-labels": { public: "Public", unlisted: "Unlisted", private: "Private" } }),
+  publishAt: z.iso
+    .datetime({ offset: true, error: "Give the release time as a date and time with its time zone, like 2027-01-31T18:00:00+08:00." })
+    .refine((time) => Date.parse(time) > Date.now(), "The release time has passed. Choose a later one.")
+    .optional()
+    .meta({ title: "Release at", description: "Uploads it as private now; YouTube makes it public at this time." }),
   isMadeForKids: z.boolean().default(false).meta({ title: "Made for kids", description: "YouTube requires you to say whether the video is made for children." }),
   tags: z
     .string()
@@ -145,7 +150,10 @@ async function insertVideo(ctx: ConnectorContext, video: MediaHandle, descriptio
       part: ["snippet", "status"],
       requestBody: {
         snippet: { title: options.title, description, ...(tags?.length ? { tags } : {}), categoryId: options.categoryId ?? "22" },
-        status: { privacyStatus: options.privacy, selfDeclaredMadeForKids: options.isMadeForKids },
+        // YouTube takes a release time only on a private video, and makes it public then.
+        status: options.publishAt
+          ? { privacyStatus: "private", publishAt: options.publishAt, selfDeclaredMadeForKids: options.isMadeForKids }
+          : { privacyStatus: options.privacy, selfDeclaredMadeForKids: options.isMadeForKids },
       },
       media: { mimeType: video.type, body },
     }),

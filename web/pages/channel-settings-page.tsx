@@ -13,7 +13,7 @@ import { buttonClass, Card, Notice, PageTitle, Pill } from "../components/ui";
 import { useBootstrap } from "../session";
 
 /** Fields that never take a default. */
-const NO_DEFAULT: readonly FieldKey[] = ["title", "thumbnailMediaId"];
+const NO_DEFAULT: readonly FieldKey[] = ["title", "publishAt", "thumbnailMediaId"];
 
 export function ChannelSettingsPage() {
   const { channelId } = useParams();

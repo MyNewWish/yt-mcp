@@ -26,12 +26,21 @@ interface OptionSchema {
   minimum?: number;
   maximum?: number;
   maxLength?: number;
+  /** "date-time": an ISO time with its zone (YouTube's release time). */
+  format?: string;
   /** What the server uses when the option is left out. */
   default?: JsonValue;
   /** The option holds the id of an uploaded file of this kind (YouTube's custom thumbnail). */
   "x-media"?: "image";
   /** Readable names for enum values, from the Connector's `.meta()`. */
   "x-labels"?: Record<string, string>;
+}
+
+/** An ISO time as a datetime-local input shows it, in the browser's time zone. */
+function toLocalInput(iso: JsonValue | undefined): string {
+  if (typeof iso !== "string" || Number.isNaN(Date.parse(iso))) return "";
+  const time = new Date(iso);
+  return new Date(time.getTime() - time.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
 }
 
 /** More choices than this show as a list to pick from rather than radio buttons. */
@@ -204,6 +213,23 @@ export function ConnectorOptionsCard({
                 </div>
                 {helpLine}
               </fieldset>
+            );
+          }
+          if (option.format === "date-time") {
+            return (
+              <label key={key} className="flex flex-col gap-1.5 text-sm font-semibold">
+                {label}
+                <input
+                  className={INPUT_CLASS}
+                  type="datetime-local"
+                  value={toLocalInput(values[key])}
+                  aria-invalid={error ? true : undefined}
+                  aria-describedby={help ? helpId : undefined}
+                  // The browser reads the typed time in its own zone; the server gets it with the zone.
+                  onChange={(event) => set(key, event.target.value ? new Date(event.target.value).toISOString() : undefined)}
+                />
+                {helpLine}
+              </label>
             );
           }
           const isNumber = option.type === "number" || option.type === "integer";
