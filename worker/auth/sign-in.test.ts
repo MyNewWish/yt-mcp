@@ -4,9 +4,8 @@
 // Dashboard sign-in with Google or GitHub, sessions, the allowlist and closing setup, through the Worker (seam 1).
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ActivityEntry, ApiError, ApiRoute, Bootstrap, Page, SetupState, Settings } from "../../shared/api";
-import worker from "../index";
 import { ORIGIN } from "../testing/api-client";
-import { createFakeContext, createFakeEnv, type FakeEnv } from "../testing/fake-env";
+import { fetchApp, createFakeEnv, type FakeEnv } from "../testing/fake-env";
 import { createFakeNetwork, type FakeNetwork } from "../testing/fake-network";
 import { completeSetup, createSignedInCaller, GITHUB_CLIENT, GOOGLE_CLIENT, signIn } from "../testing/sign-in";
 
@@ -27,7 +26,7 @@ afterEach(() => {
 });
 
 async function send(path: string, init: RequestInit = {}): Promise<Response> {
-  return worker.fetch(new Request(`${ORIGIN}${path}`, { redirect: "manual", ...init }), env, createFakeContext());
+  return fetchApp(new Request(`${ORIGIN}${path}`, { redirect: "manual", ...init }), env);
 }
 
 async function readSetup(): Promise<SetupState> {

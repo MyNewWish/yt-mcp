@@ -5,8 +5,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ActivityEntry, ApiError, ChannelSummary, ConnectorDetail, ConnectorSummary, PostDetail } from "../../shared/api";
 import type { Connection } from "../../shared/domain";
-import worker from "../index";
-import { createFakeContext, createFakeEnv, type FakeEnv } from "../testing/fake-env";
+import { fetchApp, createFakeEnv, type FakeEnv } from "../testing/fake-env";
 import { authorizeMcpClient, callMcpTool } from "../testing/mcp-client";
 import { createFakeNetwork, type FakeNetwork } from "../testing/fake-network";
 import { createOwnerCookie, ORIGIN } from "../testing/api-client";
@@ -32,7 +31,7 @@ afterEach(() => vi.unstubAllGlobals());
 async function call(method: string, path: string, body?: unknown): Promise<Response> {
   const headers: Record<string, string> = { origin: ORIGIN, cookie };
   if (body !== undefined) headers["content-type"] = "application/json";
-  return worker.fetch(new Request(`${ORIGIN}${path}`, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) }), env, createFakeContext());
+  return fetchApp(new Request(`${ORIGIN}${path}`, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) }), env);
 }
 
 async function saveApp(values: Record<string, string> = { clientId: "123-abc.apps.googleusercontent.com", clientSecret: CLIENT_SECRET }): Promise<Response> {
@@ -267,10 +266,9 @@ describe("Connections", () => {
   async function postTo(channel: ChannelSummary): Promise<string> {
     const size = 4096;
     const media = (await (
-      await worker.fetch(
+      await fetchApp(
         new Request(`${ORIGIN}/api/media`, { method: "POST", headers: { origin: ORIGIN, cookie, "content-type": "video/mp4", "content-length": String(size), "x-filename": "rye.mp4" }, body: new Uint8Array(size) }),
         env,
-        createFakeContext(),
       )
     ).json()) as { id: string };
     const { accessToken } = await authorizeMcpClient(env);

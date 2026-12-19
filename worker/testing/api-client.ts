@@ -7,8 +7,7 @@ import { readAllowedEmails, writeAllowedEmails } from "../auth/setup-store";
 import { hashSha256 } from "../crypto";
 import { ensureMigrated } from "../db/migrate";
 import type { Env } from "../env";
-import worker from "../index";
-import { createFakeContext } from "./fake-env";
+import { fetchApp } from "./fake-env";
 
 /** Where tests reach the Worker: a local address, as yt-mcp only answers those. */
 export const ORIGIN = "http://localhost:8787";
@@ -46,7 +45,7 @@ export function createCookieCaller(env: Env, readCookie: () => Promise<string>):
     };
     const requestBody = body === undefined ? undefined : isRaw ? body : JSON.stringify(body);
     const request = new Request(`${ORIGIN}${path}`, { method, headers, body: requestBody as BodyInit | undefined });
-    const response = await worker.fetch(request, env, createFakeContext());
+    const response = await fetchApp(request, env);
     const text = await response.text();
     let parsed: unknown = text;
     try {

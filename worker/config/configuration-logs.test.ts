@@ -4,9 +4,8 @@
 // Configuration problems in Workers Logs, through the Worker (seam 1): once per isolate, and again
 // on every cron run. Its own file, because each test file is a fresh isolate.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import worker from "../index";
 import { ORIGIN } from "../testing/api-client";
-import { createFakeContext, createFakeEnv, type FakeEnv } from "../testing/fake-env";
+import { fetchApp, createFakeEnv, type FakeEnv } from "../testing/fake-env";
 import { createFakeNetwork } from "../testing/fake-network";
 import { runUpkeep } from "../testing/run-upkeep";
 
@@ -33,7 +32,7 @@ describe("logging configuration problems", () => {
     const env = createFakeEnv();
     env.ENCRYPTION_KEY = "short-key";
 
-    for (let i = 0; i < 3; i++) await worker.fetch(new Request(`${ORIGIN}/api/setup`), env, createFakeContext());
+    for (let i = 0; i < 3; i++) await fetchApp(new Request(`${ORIGIN}/api/setup`), env);
     const afterRequests = logs.filter((line) => line.startsWith("yt-mcp config:") && line.includes("ENCRYPTION_KEY"));
     await runCron(env);
     await runCron(env);

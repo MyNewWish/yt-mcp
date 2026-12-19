@@ -17,13 +17,14 @@ function writeSecurityHeadersFile(): Plugin {
   };
 }
 
-/** Where `wrangler dev` serves the Worker while `vite` serves the dashboard. */
-const WORKER_URL = "http://localhost:8787";
+/** Where `npm run dev` serves the app while `vite` serves the dashboard. */
+const SERVER_URL = "http://localhost:8787";
 
 /** Builds web/ into dist/, the Worker's static assets. */
 export default defineConfig({
   root: "web",
   plugins: [react(), tailwindcss(), writeSecurityHeadersFile()],
   build: { outDir: "../dist", emptyOutDir: true },
-  server: { proxy: { "/api": WORKER_URL } },
+  // The server's own paths, as the Node app sends them to the app before any static file.
+  server: { proxy: { "^/(api|auth|media|oauth|mcp|\\.well-known)(/|$)|^/authorize$": SERVER_URL } },
 });

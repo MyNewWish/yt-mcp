@@ -5,9 +5,8 @@
 // start, keeps it in the database and uses it everywhere, uploads included; a key in the environment wins.
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { ChannelSummary, SetupState } from "../../shared/api";
-import worker from "../index";
 import { ORIGIN } from "../testing/api-client";
-import { createFakeContext } from "../testing/fake-env";
+import { fetchApp } from "../testing/fake-env";
 import { createPostingHarness, type PostingHarness } from "../testing/posting-harness";
 
 let world: PostingHarness;
@@ -30,7 +29,7 @@ function readStoredKeys(): unknown[] {
 }
 
 async function readSetup(): Promise<SetupState> {
-  return (await (await worker.fetch(new Request(`${ORIGIN}/api/setup`), world.env, createFakeContext())).json()) as SetupState;
+  return (await (await fetchApp(new Request(`${ORIGIN}/api/setup`), world.env)).json()) as SetupState;
 }
 
 it("makes a key on first start and keeps using it after a restart, uploads included", async () => {

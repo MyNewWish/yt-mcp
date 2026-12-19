@@ -3,3 +3,4 @@ dist
 .out
 .wrangler
 .dev.vars
+.data

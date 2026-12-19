@@ -5,13 +5,14 @@
  * The Env tests get (spec, seam 1): the real Node storage on a fresh temporary data folder, and
  * doubles only for the Durable Objects. The database adds two test hooks on top of the real one.
  */
-import { mkdtempSync, readdirSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { inject } from "vitest";
 import type { Env } from "../env";
 import { ConnectionObject } from "../scheduler/connection-object";
 import { PostObject } from "../scheduler/post-object";
 import { MaintenanceObject } from "../maintenance/maintenance-object";
+import { createNodeApp } from "../node/node-app";
 import { MediaFolder } from "../storage/media-folder";
 import { SqliteDatabase, type Statement } from "../storage/sqlite-database";
 import { SqliteKV } from "../storage/sqlite-kv";
@@ -60,7 +61,23 @@ export function listMediaFiles(env: FakeEnv): string[] {
   return readdirSync(env.MEDIA.dir).sort();
 }
 
-/** An ExecutionContext that runs nothing in the background. */
-export function createFakeContext(): ExecutionContext {
-  return { waitUntil: () => {}, passThroughOnException: () => {}, props: {} } as unknown as ExecutionContext;
+/** A stand-in for the built dashboard: an index.html and one asset. */
+export function writeTestDashboard(): string {
+  const dir = join(inject("testRoot"), "dist");
+  mkdirSync(join(dir, "assets"), { recursive: true });
+  writeFileSync(join(dir, "index.html"), "<!doctype html><title>test dashboard</title>\n");
+  writeFileSync(join(dir, "assets", "app.js"), "console.log('app');\n");
+  return dir;
+}
+
+const apps = new WeakMap<Env, ReturnType<typeof createNodeApp>>();
+
+/** Sends a request to the app built the way the Node server builds it, one app per Env. */
+export async function fetchApp(request: Request, env: Env): Promise<Response> {
+  let app = apps.get(env);
+  if (!app) {
+    app = createNodeApp(env, writeTestDashboard());
+    apps.set(env, app);
+  }
+  return app.fetch(request);
 }

@@ -9,7 +9,7 @@
     "node": ">=22.22"
   },
   "scripts": {
-    "dev": "npm run build && wrangler dev",
+    "dev": "npm run build && DATA_DIR=.data HOST=localhost tsx watch --import ./worker/node/module-hooks.ts worker/server.ts",
     "dev:web": "vite",
     "build": "vite build",
     "generate-key": "node scripts/generate-key.mjs",

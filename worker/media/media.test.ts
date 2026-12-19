@@ -5,8 +5,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ChannelSummary, ApiError, Page, PostSummary } from "../../shared/api";
 import type { Media } from "../../shared/domain";
-import worker from "../index";
-import { createFakeContext, listMediaFiles } from "../testing/fake-env";
+import { fetchApp, listMediaFiles } from "../testing/fake-env";
 import { createPostingHarness, type PostingHarness } from "../testing/posting-harness";
 import { ORIGIN } from "../testing/api-client";
 
@@ -44,7 +43,7 @@ async function uploadMedia(type: string, size = 2048, extraHeaders: Record<strin
 
 /** Fetches a URL from the Worker as a stranger would: no cookie. */
 async function fetchAsStranger(url: string, headers: Record<string, string> = {}): Promise<Response> {
-  return worker.fetch(new Request(url, { headers }), world.env, createFakeContext());
+  return fetchApp(new Request(url, { headers }), world.env);
 }
 
 describe("uploading", () => {

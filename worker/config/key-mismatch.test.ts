@@ -7,8 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ChannelSummary, ApiError, Page, SetupState } from "../../shared/api";
 import type { Notification } from "../../shared/domain";
 import { encryptJson } from "../crypto";
-import worker from "../index";
-import { createFakeContext } from "../testing/fake-env";
+import { fetchApp } from "../testing/fake-env";
 import { createPostingHarness, type PostingHarness } from "../testing/posting-harness";
 import { ORIGIN } from "../testing/api-client";
 import { runUpkeep } from "../testing/run-upkeep";
@@ -33,7 +32,7 @@ afterEach(() => {
 });
 
 async function readSetup(): Promise<SetupState> {
-  const response = await worker.fetch(new Request(`${ORIGIN}/api/setup`), world.env, createFakeContext());
+  const response = await fetchApp(new Request(`${ORIGIN}/api/setup`), world.env);
   return (await response.json()) as SetupState;
 }
 

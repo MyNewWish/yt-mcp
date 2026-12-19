@@ -7,9 +7,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Bootstrap, ConfigurationProblem, SetupState } from "../../shared/api";
 import { encryptJson } from "../crypto";
 import type { Env } from "../env";
-import worker from "../index";
 import { createDashboardCaller, ORIGIN } from "../testing/api-client";
-import { createFakeContext, createFakeEnv, type FakeEnv } from "../testing/fake-env";
+import { fetchApp, createFakeEnv, type FakeEnv } from "../testing/fake-env";
 import { createFakeNetwork } from "../testing/fake-network";
 import { authorizeMcpClient, postMcp } from "../testing/mcp-client";
 
@@ -29,7 +28,7 @@ function createWorkingEnv(): FakeEnv {
 }
 
 async function readSetup(env: Env): Promise<SetupState> {
-  const response = await worker.fetch(new Request(`${ORIGIN}/api/setup`), env, createFakeContext());
+  const response = await fetchApp(new Request(`${ORIGIN}/api/setup`), env);
   return (await response.json()) as SetupState;
 }
 

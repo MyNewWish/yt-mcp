@@ -9,9 +9,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ActivityEntry, ChannelSummary, McpClient, Page } from "../../shared/api";
 import type { Media } from "../../shared/domain";
 import { writeAllowedEmails } from "../auth/setup-store";
-import worker from "../index";
 import { ORIGIN, OWNER_EMAIL } from "../testing/api-client";
-import { createFakeContext, listMediaFiles } from "../testing/fake-env";
+import { fetchApp, listMediaFiles } from "../testing/fake-env";
 import { YOUTUBE_START_UPLOAD } from "../testing/fake-youtube";
 import { authorizeMcpClient, callMcpTool, decideConsent, MCP_REDIRECT_URI, postMcp, startMcpAuthorization } from "../testing/mcp-client";
 import { createPostingHarness, type PostingHarness } from "../testing/posting-harness";
@@ -39,14 +38,14 @@ afterEach(() => {
 
 /** A request to the Worker as a client would send it. */
 async function send(url: string, init: RequestInit = {}): Promise<Response> {
-  return worker.fetch(new Request(url, init), world.env, createFakeContext());
+  return fetchApp(new Request(url, init), world.env);
 }
 
 /** An MCP client approved by the owner, talking to the Worker in-process with its token. */
 async function connectMcp(accessToken?: string): Promise<Client> {
   const token = accessToken ?? (await authorizeMcpClient(world.env)).accessToken;
   const transport = new StreamableHTTPClientTransport(new URL(`${ORIGIN}/mcp`), {
-    fetch: async (input, init) => worker.fetch(new Request(input, init), world.env, createFakeContext()),
+    fetch: async (input, init) => fetchApp(new Request(input, init), world.env),
     requestInit: { headers: { authorization: `Bearer ${token}` } },
   });
   const client = new Client({ name: "test-agent", version: "1.0.0" });
@@ -74,7 +73,7 @@ async function createUpload(client: Client, sizeBytes: number, contentType = "vi
 async function putUpload(upload: Upload, body: BodyInit, url = upload.uploadUrl, headers: Record<string, string> = {}): Promise<Response> {
   // Node needs duplex for a streamed body.
   const init = { method: "PUT", headers: { ...upload.headers, ...headers }, body, duplex: "half" } as RequestInit;
-  return worker.fetch(new Request(url, init), world.env, createFakeContext());
+  return fetchApp(new Request(url, init), world.env);
 }
 
 /** Changes a Channel in the dashboard. */

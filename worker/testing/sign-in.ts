@@ -4,9 +4,8 @@
 /** Runs first-run setup and signs in through the real Google or GitHub flow, against the fake network. */
 import { vi } from "vitest";
 import type { AccessMode, SignInProviderId } from "../../shared/api";
-import worker from "../index";
 import { createCookieCaller, ORIGIN, type ApiCaller } from "./api-client";
-import { createFakeContext, type FakeEnv } from "./fake-env";
+import { fetchApp, type FakeEnv } from "./fake-env";
 import type { FakeNetwork } from "./fake-network";
 
 /** The sign-in apps setup saves in these tests. */
@@ -17,7 +16,7 @@ export const GITHUB_CLIENT = { clientId: "Iv1.github", clientSecret: "github-sec
 export async function completeSetup(env: FakeEnv, input: { allowedEmails?: string[]; hasGitHub?: boolean; access?: AccessMode } = {}): Promise<void> {
   const log = vi.spyOn(console, "log").mockImplementation(() => {});
   const send = (method: string, path: string, body?: unknown) =>
-    worker.fetch(new Request(`${ORIGIN}${path}`, { method, headers: { origin: ORIGIN, "content-type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) }), env, createFakeContext());
+    fetchApp(new Request(`${ORIGIN}${path}`, { method, headers: { origin: ORIGIN, "content-type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) }), env);
   await send("GET", "/api/setup");
   const code = /setup code: (\w+)/.exec(log.mock.calls.flat().join(" "))?.[1];
   log.mockRestore();
@@ -64,9 +63,9 @@ export async function signIn(env: FakeEnv, network: FakeNetwork, input: SignInIn
   answerSignIn(network, input);
   const origin = input.origin ?? ORIGIN;
   const query = input.returnTo ? `?returnTo=${encodeURIComponent(input.returnTo)}` : "";
-  const start = await worker.fetch(new Request(`${origin}/auth/${input.provider}/start${query}`), env, createFakeContext());
+  const start = await fetchApp(new Request(`${origin}/auth/${input.provider}/start${query}`), env);
   const state = new URL(start.headers.get("location") ?? "", origin).searchParams.get("state") ?? "";
-  const response = await worker.fetch(new Request(`${origin}/auth/${input.provider}/callback?code=the-code&state=${state}`), env, createFakeContext());
+  const response = await fetchApp(new Request(`${origin}/auth/${input.provider}/callback?code=the-code&state=${state}`), env);
   const cookie = (response.headers.get("set-cookie") ?? "").split(";")[0] ?? "";
   return { start, response, cookie, state };
 }

@@ -7,9 +7,8 @@
  */
 import { createPkceChallenge, createRandomToken } from "../crypto";
 import type { Env } from "../env";
-import worker from "../index";
 import { createOwnerCookie, ORIGIN } from "./api-client";
-import { createFakeContext } from "./fake-env";
+import { fetchApp } from "./fake-env";
 
 /** Where the test client says its loopback callback listens, as Claude Code does. */
 export const MCP_REDIRECT_URI = "http://127.0.0.1:33418/callback";
@@ -43,7 +42,7 @@ export interface McpAuthorization {
 }
 
 async function send(env: Env, url: string, init: RequestInit = {}): Promise<Response> {
-  return worker.fetch(new Request(url, init), env, createFakeContext());
+  return fetchApp(new Request(url, init), env);
 }
 
 /** The name=value pairs of a response's Set-Cookie headers. */

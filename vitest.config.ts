@@ -18,8 +18,8 @@ function loadSqlAsText(): Plugin {
 export default defineConfig({
   plugins: [loadSqlAsText()],
   resolve: {
-    // The Workers runtime module, replaced by a stand-in outside the runtime.
-    alias: { "cloudflare:workers": fileURLToPath(new URL("./worker/testing/cloudflare-workers.ts", import.meta.url)) },
+    // The Workers runtime module, replaced by the stand-in the Node server uses.
+    alias: { "cloudflare:workers": fileURLToPath(new URL("./worker/node/cloudflare-workers.ts", import.meta.url)) },
   },
   test: {
     include: ["{worker,shared,web,scripts}/**/*.test.ts"],

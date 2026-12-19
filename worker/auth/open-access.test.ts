@@ -5,9 +5,8 @@
 // without a session or token, no OAuth is offered, and Activity has no email.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ActivityEntry, ApiError, Bootstrap, ChannelSummary, Page, SetupState, Settings } from "../../shared/api";
-import worker from "../index";
 import { createCookieCaller, ORIGIN, type ApiCaller } from "../testing/api-client";
-import { createFakeContext, createFakeEnv, type FakeEnv } from "../testing/fake-env";
+import { fetchApp, createFakeEnv, type FakeEnv } from "../testing/fake-env";
 import { createFakeNetwork } from "../testing/fake-network";
 import { authorizeMcpClient, callMcpTool, postMcp } from "../testing/mcp-client";
 import { createPostingHarness, type PostingHarness } from "../testing/posting-harness";
@@ -24,7 +23,7 @@ afterEach(() => {
 });
 
 function send(env: FakeEnv, url: string, init: RequestInit = {}): Promise<Response> {
-  return worker.fetch(new Request(url, { redirect: "manual", ...init }), env, createFakeContext());
+  return fetchApp(new Request(url, { redirect: "manual", ...init }), env);
 }
 
 /** A dashboard caller with no cookie at all. */

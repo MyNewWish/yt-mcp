@@ -4,9 +4,8 @@
 // The Activity log: where an entry came from, reading every entry, paging and retention, through the Worker (spec "Activity log").
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ActivityEntry, Page } from "../../shared/api";
-import worker from "../index";
 import { createDashboardCaller, createOwnerCookie, ORIGIN, OWNER_EMAIL, type ApiCaller } from "../testing/api-client";
-import { createFakeContext, createFakeEnv, type FakeEnv } from "../testing/fake-env";
+import { fetchApp, createFakeEnv, type FakeEnv } from "../testing/fake-env";
 import { authorizeMcpClient, callMcpTool } from "../testing/mcp-client";
 import { createFakeNetwork } from "../testing/fake-network";
 import { runUpkeep } from "../testing/run-upkeep";
@@ -47,7 +46,7 @@ async function callMcp(name: string, args: Record<string, unknown>): Promise<unk
 async function uploadOverMcp(ip: string): Promise<Response> {
   const upload = (await callMcp("create_media_upload", { filename: "loaf.png", contentType: "image/png", sizeBytes: 4 })) as { uploadUrl: string; headers: Record<string, string> };
   const request = new Request(upload.uploadUrl, { method: "PUT", headers: { ...upload.headers, "cf-connecting-ip": ip }, body: new Uint8Array(4) });
-  return worker.fetch(request, env, createFakeContext());
+  return fetchApp(request, env);
 }
 
 describe("where an entry came from", () => {
@@ -61,7 +60,7 @@ describe("where an entry came from", () => {
     // Cloudflare sets the country on request.cf.
     Object.assign(request, { cf: { country: "NZ" } });
 
-    await worker.fetch(request, env, createFakeContext());
+    await fetchApp(request, env);
 
     expect((await readActivity()).items).toEqual([
       expect.objectContaining({ action: "settings_update", email: OWNER_EMAIL, via: "dashboard", clientId: null, clientName: null, ip: "203.0.113.7", country: "NZ", userAgent: userAgent.slice(0, 200) }),
