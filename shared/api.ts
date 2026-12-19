@@ -17,6 +17,7 @@ import type {
   ActivityEntryId,
   BudgetStatus,
   JsonObject,
+  JsonValue,
   McpClientId,
   Media,
   MediaId,
@@ -133,6 +134,13 @@ export interface PostSummary extends Post {
   channelLabel: string | null;
   /** The field sent as the video's title. */
   title: string;
+}
+
+/** What the dashboard sends to post one video to several Channels: for each, exactly its mandatory fields. */
+export interface PostInput {
+  mediaId: MediaId;
+  channelIds: ChannelId[];
+  fieldsByChannel: Record<ChannelId, Record<string, JsonValue>>;
 }
 
 /** One Post with everything about it. */
@@ -377,6 +385,8 @@ export interface ApiRoutes {
   "GET /api/connections": Route<{ res: Connection[] }>;
   "DELETE /api/connections/:connectionId": Route<{ params: { connectionId: ConnectionId }; res: NoContent }>;
   "GET /api/posts": Route<{ query: { status?: PostStatus; channelId?: ChannelId; cursor?: string; limit?: number }; res: Page<PostSummary> }>;
+  /** One Post per Channel, made only when every Channel accepts. Errors: validation and others naming the field, e.g. "fieldsByChannel.<channelId>.title"; not_found for an unknown or paused Channel. */
+  "POST /api/posts": Route<{ body: PostInput; res: { posts: PostSummary[] } }>;
   "GET /api/posts/:postId": Route<{ params: { postId: PostId }; res: PostDetail }>;
   /** Deletes the Post and its stored video, stopping an upload in progress. */
   "DELETE /api/posts/:postId": Route<{ params: { postId: PostId }; res: NoContent }>;

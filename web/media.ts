@@ -6,7 +6,8 @@
  * image, or a video's first frame), and uploading both. The Worker never makes thumbnails.
  */
 import { MAX_THUMBNAIL_BYTES, type Media, type MediaId } from "../shared/domain";
-import { callApi } from "./api";
+import type { ApiError } from "../shared/api";
+import { ApiRequestError, callApi } from "./api";
 
 /** The thumbnail's longest side. */
 const THUMBNAIL_SIDE_PX = 320;
@@ -69,14 +70,32 @@ async function inspectFile(file: File): Promise<{ facts: Pick<Media, "width" | "
   }
 }
 
-/** Uploads a file and its thumbnail. Throws ApiRequestError when the Worker refuses it. */
-export async function uploadFile(file: File): Promise<Media> {
+/** POST /api/media through XMLHttpRequest, because fetch can't report upload progress. */
+function sendMedia(file: File, headers: Record<string, string>, onProgress: (fraction: number) => void): Promise<Media> {
+  return new Promise((resolve, reject) => {
+    const request = new XMLHttpRequest();
+    request.open("POST", "/api/media");
+    for (const [name, value] of Object.entries(headers)) request.setRequestHeader(name, value);
+    request.responseType = "json";
+    request.upload.onprogress = (event) => event.lengthComputable && onProgress(event.loaded / event.total);
+    request.onerror = () => reject(new Error("couldn't be reached"));
+    request.onload = () => {
+      if (request.status >= 200 && request.status < 300) return resolve(request.response as Media);
+      const error = (request.response as ApiError | null)?.error;
+      reject(new ApiRequestError(request.status, error?.code ?? "internal", error?.message ?? "Something went wrong.", error?.field ?? null));
+    };
+    request.send(file);
+  });
+}
+
+/** Uploads a file and its thumbnail, reporting how much has been sent. Throws ApiRequestError when the Worker refuses it. */
+export async function uploadFile(file: File, onProgress?: (fraction: number) => void): Promise<Media> {
   const { facts, thumbnail } = await inspectFile(file);
   const headers: Record<string, string> = { "content-type": file.type, "x-filename": encodeURIComponent(file.name) };
   if (facts.width) headers["x-width"] = String(facts.width);
   if (facts.height) headers["x-height"] = String(facts.height);
   if (facts.durationMs) headers["x-duration-ms"] = String(facts.durationMs);
-  const media = await callApi("POST /api/media", { body: file, headers });
+  const media = onProgress ? await sendMedia(file, headers, onProgress) : await callApi("POST /api/media", { body: file, headers });
   if (!thumbnail) return media;
   return saveThumbnail(media.id, thumbnail).catch(() => media);
 }

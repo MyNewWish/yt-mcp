@@ -8,7 +8,7 @@
  */
 import type { ApiErrorCode, PostDetail } from "../../shared/api";
 import { findMediaProblems } from "../../shared/check-media";
-import type { ChannelId, JsonObject, JsonValue, MediaId, PostId } from "../../shared/domain";
+import type { Channel, ChannelId, ConnectorId, JsonObject, JsonValue, MediaId, PostId } from "../../shared/domain";
 import { findChannel } from "../channels/channel-store";
 import { readConnectorApp } from "../channels/connector-app-store";
 import { checkFieldValue } from "../channels/field-settings";
@@ -40,8 +40,21 @@ export interface PostMediaInput {
 /** The same answer for an unknown Channel and a paused one: a paused Channel doesn't exist for the AI. */
 const CHANNEL_NOT_FOUND = "Channel not found. Use list_channels for the channels you may post to.";
 
+/** A Post that passed every check, ready to store: what createPost needs. */
+export interface CheckedPost {
+  channel: Channel;
+  connectorId: ConnectorId;
+  mediaId: MediaId;
+  fields: JsonObject;
+}
+
 /** Checks and stores a Post, and starts its upload. Throws PostRejectedError. */
 export async function postMedia(env: Env, input: PostMediaInput, origin: string): Promise<PostDetail> {
+  return createPost(env, await checkPost(env, input), origin);
+}
+
+/** Checks a Post without storing anything, so several can be checked before any is made. Throws PostRejectedError. */
+export async function checkPost(env: Env, input: PostMediaInput): Promise<CheckedPost> {
   const channel = await findChannel(env.DB, input.channelId);
   const connector = channel ? findConnector(channel.connectorId) : null;
   if (!channel || !connector || channel.isPaused) throw new PostRejectedError("not_found", CHANNEL_NOT_FOUND, "channelId");
@@ -83,14 +96,18 @@ export async function postMedia(env: Env, input: PostMediaInput, origin: string)
     throw new PostRejectedError("connector_app_missing", `Set up the ${connector.name} app in the dashboard first.`);
   }
   if (channel.status === "needs_reconnect") throw new PostRejectedError("needs_reconnect", `Reconnect ${channel.label} in the dashboard before posting to it.`);
+  return { channel, connectorId: connector.id, mediaId: input.mediaId, fields };
+}
 
+/** Stores a checked Post and starts its upload. */
+export async function createPost(env: Env, { channel, connectorId, mediaId, fields }: CheckedPost, origin: string): Promise<PostDetail> {
   const postId = createId<PostId>("post");
   const now = Date.now();
   await env.DB.batch([
     env.DB.prepare(
       `INSERT INTO posts (id, channel_id, connector_id, media_id, fields, status, attempt_count, auto_retry_count, run_at, state, created_at, updated_at)
        VALUES (?, ?, ?, ?, ?, 'pending', 0, 0, ?, '{}', ?, ?)`,
-    ).bind(postId, channel.id, connector.id, video.id, JSON.stringify(fields), now, now, now),
+    ).bind(postId, channel.id, connectorId, mediaId, JSON.stringify(fields), now, now, now),
     addPostEvent(env.DB, { postId, type: "created", message: `Uploading to ${channel.label}`, at: now }),
   ]);
   await armPost(env, postId, now);

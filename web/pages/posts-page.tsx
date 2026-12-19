@@ -60,7 +60,15 @@ export function PostsPage() {
   const isFiltered = Boolean(status || channelId);
   return (
     <div className="mx-auto flex max-w-[1160px] flex-col gap-5 px-6 pt-8 pb-14">
-      <PageTitle title="Posts" lead="Every video an AI client posted to YouTube, newest first." />
+      <PageTitle
+        title="Posts"
+        lead="Every video posted to YouTube, by an AI client or from here, newest first."
+        action={
+          <Link to="/post" className={buttonClass("primary")}>
+            Post a video
+          </Link>
+        }
+      />
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div role="tablist" aria-label="Filter posts by status" className="flex flex-wrap gap-1.5">
           {POST_FILTERS.map((filter) => {
@@ -103,7 +111,7 @@ export function PostsPage() {
             "No posts here."
           ) : (
             <>
-              No posts yet. Posts appear here when an AI client posts a video with <Code>post_media</Code>.
+              No posts yet. Posts appear here when an AI client posts a video with <Code>post_media</Code>, or when you <Link to="/post">post a video</Link>.
             </>
           )}
         </Notice>

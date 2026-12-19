@@ -18,6 +18,7 @@ import { ConnectClientPage } from "./pages/connect-client-page";
 import { ActivityPage } from "./pages/activity-page";
 import { PostDetailPage } from "./pages/post-detail-page";
 import { PostsPage } from "./pages/posts-page";
+import { PostVideoPage } from "./pages/post-video-page";
 import { ConnectorSetupPage } from "./pages/connector-setup-page";
 import { ConnectorsPage } from "./pages/connectors-page";
 import { NotificationsPage } from "./pages/notifications-page";
@@ -39,6 +40,7 @@ export function App() {
       <Route element={<Shell setup={setup.data} />}>
         <Route path="/" element={<Navigate to="/posts" replace />} />
         <Route path="/posts" element={<PostsPage />} />
+        <Route path="/post" element={<PostVideoPage />} />
         <Route path="/posts/:postId" element={<PostDetailPage />} />
         <Route path="/connectors" element={<ConnectorsPage />} />
         <Route path="/connectors/:connectorId" element={<ConnectorSetupPage />} />
