@@ -8,10 +8,7 @@ import { useState, type ReactNode } from "react";
 export function Logo({ size = 28 }: { size?: number }) {
   return (
     <span className="text-text flex items-center gap-2.5">
-      <svg width={size} height={size} viewBox="0 0 28 28" aria-hidden="true" className="text-accent">
-        <circle cx="7" cy="14" r="4" fill="none" stroke="currentColor" strokeWidth="2.5" />
-        <path d="M11 14h6M17 14l5-6M17 14l5 6M17 14h6" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" fill="none" />
-      </svg>
+      <img src="/favicon.svg" width={size} height={size} alt="" className="rounded-md" />
       <span className="font-display text-xl font-bold">yt-mcp</span>
     </span>
   );
