@@ -35,18 +35,30 @@ function TimeZoneCard() {
   const [isSaved, setIsSaved] = useState(false);
   const current = bootstrap.settings.timezone;
   const zones = listTimeZones();
+  const browserZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const [typed, setTyped] = useState(current);
 
   async function change(timezone: string) {
     setError(null);
     setIsSaved(false);
     try {
       await callApi("PATCH /api/settings", { body: { timezone } });
+      setTyped(timezone);
       setIsSaved(true);
       reloadBootstrap();
     } catch (caught) {
       setError(readFormError(caught).message);
     }
   }
+
+  /** Saves as soon as the text is a known zone, whatever its case; the list filters as you type. */
+  function onType(value: string) {
+    setTyped(value);
+    const match = zones.find((zone) => zone.toLowerCase() === value.trim().toLowerCase());
+    if (match && match !== current) void change(match);
+  }
+
+  const isUnknown = typed.trim() !== "" && !zones.some((zone) => zone.toLowerCase() === typed.trim().toLowerCase());
 
   return (
     <Card>
@@ -55,14 +67,33 @@ function TimeZoneCard() {
       </h2>
       <label className="flex flex-col gap-1.5 text-sm font-semibold">
         Show times in
-        <select className={INPUT_CLASS} value={current} onChange={(e) => void change(e.target.value)}>
-          {(zones.includes(current) ? zones : [current, ...zones]).map((zone) => (
+        <input
+          className={INPUT_CLASS}
+          list="time-zone-list"
+          value={typed}
+          placeholder="Type a city or region, e.g. Los_Angeles"
+          onChange={(e) => onType(e.target.value)}
+          onFocus={(e) => e.target.select()}
+          onBlur={() => (isUnknown || typed.trim() === "" ? setTyped(current) : undefined)}
+          autoComplete="off"
+          spellCheck={false}
+        />
+        <datalist id="time-zone-list">
+          {zones.map((zone) => (
             <option key={zone} value={zone}>
-              {zone} ({formatZoneOffset(zone)})
+              {formatZoneOffset(zone)}
             </option>
           ))}
-        </select>
+        </datalist>
+        <span className="text-muted text-[13px] font-normal">
+          Now {current} ({formatZoneOffset(current)}). {isUnknown ? "No zone has that name yet; keep typing or pick one from the list." : ""}
+        </span>
       </label>
+      {browserZone && browserZone !== current && zones.includes(browserZone) ? (
+        <button type="button" className={`${buttonClass()} self-start`} onClick={() => void change(browserZone)}>
+          Use this browser's zone ({browserZone})
+        </button>
+      ) : null}
       {isSaved ? <Notice tone="ok" role="status">Saved. Times now show in {current}.</Notice> : null}
       {error ? (
         <Notice tone="bad" role="alert">

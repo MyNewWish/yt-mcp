@@ -61,13 +61,37 @@ The first visit opens the setup page. You do it once.
 
 yt-mcp makes its own encryption key on first start and keeps it in the volume, where it encrypts your Google logins and client secrets. To keep the key outside the volume instead, set `ENCRYPTION_KEY` in the container's environment (`ENCRYPTION_KEY=... docker compose up -d`, a 32+ character random value) before saving anything, and keep it: a different key later means connecting everything again.
 
-**Locked out?** (a wrong email, a deleted Google client) Start once with `YT_MCP_SETUP=1 docker compose up -d`, read the new code from the log, set up again, then start normally. Nothing saved is lost.
-
 What Google imposes:
 
 - **Uploads are private until your project passes YouTube's API audit.** Videos from an unaudited project are locked to private, whatever visibility you choose. Make them public by hand in YouTube Studio, or apply for the audit ([YouTube API Services audit form](https://support.google.com/youtube/contact/yt_api_form)).
 - **Daily quota.** Each Google Cloud project gets 100 uploads a day, plus 10,000 quota units for everything else (a custom thumbnail uses 50). Every channel using that project shares it, and it resets at midnight Pacific time. A post that would go over fails before it starts and says when the quota resets; press **Try again** after that. Check the current figures on [YouTube's quota page](https://developers.google.com/youtube/v3/determine_quota_cost).
 - **Testing logins expire.** While the consent screen is in Testing, Google logins expire after 7 days. yt-mcp warns you, and you reconnect in one click. Publish the app (In production) to keep logins.
+
+### Reset the setup
+
+**Set up again, keeping everything** (a wrong or lost email, a deleted Google client, or to change how people get in when you can't sign in). Your channels, posts and uploads stay.
+
+```sh
+YT_MCP_SETUP=1 docker compose up -d          # restarts with setup open and a new code
+docker compose logs yt-mcp | grep "setup code"
+```
+
+Open http://localhost:8787, enter the new code and save the setup page again. Then start normally, so a later restart doesn't reopen setup:
+
+```sh
+docker compose up -d
+```
+
+With the published image, do the same with `docker rm -f yt-mcp` and your `docker run` command plus `-e YT_MCP_SETUP=1`, then once more without it.
+
+**Start over from nothing.** This deletes every channel, post, upload, sign-in and the encryption key:
+
+```sh
+docker compose down -v                       # or: docker rm -f yt-mcp && docker volume rm yt-mcp-data
+docker compose up -d
+```
+
+If you can still sign in, you don't need either: change the allowed emails, the GitHub app and the sign-in choice in **Settings**.
 
 ## 3. Connect your channels
 
@@ -107,6 +131,8 @@ On Linux without Docker Desktop, start that container with `--add-host=host.dock
 - **With no sign-in,** there is nothing to approve: the tools work at once.
 
 Then ask, for example: *"Upload ~/videos/rye.mp4 to my Bakery channel, titled 'Rye day'."* The assistant lists the channels, uploads the file, posts it, and can check `list_posted_media` until it's done. Retry a failed post from the dashboard's **Posts** page.
+
+You can also post without an AI: **Post a video** in the dashboard uploads a file, lets you pick channels and fill their mandatory fields, and posts it the same way.
 
 `post_media` returns right away and the upload to YouTube runs inside yt-mcp, so a long upload doesn't hit the MCP client's tool timeout. Only the assistant's own `curl` of the file takes as long as the file needs.
 
