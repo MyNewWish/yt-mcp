@@ -3,11 +3,14 @@
 
 // YouTube through the app (seam 1): channels from one sign-in, the Testing login deadline, the
 // Channel's defaults, the upload and the custom thumbnail.
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import type { ChannelSummary, ConnectorSummary } from "../../shared/api";
+import { dirname } from "node:path";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { ChannelSummary, ConnectorSummary, PostDetail } from "../../shared/api";
 import type { Media, Notification } from "../../shared/domain";
-import { listMediaFiles } from "../testing/fake-env";
-import { createFakeYouTube, YOUTUBE_SET_THUMBNAIL } from "../testing/fake-youtube";
+import { prepareDataFolder } from "../node/node-app";
+import { createDashboardCaller } from "../testing/api-client";
+import { createFakeEnv, listMediaFiles } from "../testing/fake-env";
+import { createFakeYouTube, YOUTUBE_PROCESSING_CHECK, YOUTUBE_SET_THUMBNAIL } from "../testing/fake-youtube";
 import { createPostingHarness, type PostingHarness } from "../testing/posting-harness";
 import { runUpkeep } from "../testing/run-upkeep";
 
@@ -110,28 +113,99 @@ it("uploads the video with the fields the agent sent and the Channel's defaults 
   ]);
 });
 
-it("uploads with the custom thumbnail, then deletes the files", async () => {
-  await setFieldSettings(["title", "thumbnailMediaId"]);
+describe("the custom thumbnail", () => {
+  const CHECK_MS = 30_000;
+  beforeEach(async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "Date"] });
+    await setFieldSettings(["title", "thumbnailMediaId"]);
+  });
+  const postWithThumbnail = async (title = "Rye day") => (await world.postVideo(channel, { mediaId: video.id, fields: { title, thumbnailMediaId: thumbnail.id } })).post.id;
+  /** Waits until the Post has its YouTube link, while its upload job is still going. */
+  const waitForVideoLink = (postId: string) => vi.waitFor(async () => expect((await world.readPost(postId)).post.videoId).not.toBeNull());
+  const doneEvent = async (postId: string) => (await world.readPost(postId)).events.find((e) => e.type === "done");
+  const countRequests = (route: string) => world.network.requests.filter((r) => `${r.method} ${r.url.origin}${r.url.pathname}` === route).length;
 
-  const created = await world.postVideo(channel, { mediaId: video.id, fields: { title: "Rye day", thumbnailMediaId: thumbnail.id } });
-  await world.env.UPLOADS.run();
-  const detail = await world.readPost(created.post.id);
+  it("is set once YouTube has processed the video, checking every 30 seconds, then the files are deleted", async () => {
+    fakeYouTube.processingCheckCount = 2;
 
-  expect(detail.post.status).toBe("done");
-  expect(fakeYouTube.thumbnails).toEqual([{ videoId: detail.post.videoId, sizeBytes: 2048 }]);
-  expect(detail.media.map((m) => m.id).sort()).toEqual([video.id, thumbnail.id].sort());
-  expect(detail.media.every((m) => m.deletedAt !== null)).toBe(true);
-  expect(listMediaFiles(world.env)).toEqual([]);
-});
+    const postId = await postWithThumbnail();
+    const run = world.env.UPLOADS.run();
+    await waitForVideoLink(postId);
+    await vi.advanceTimersByTimeAsync(2 * CHECK_MS);
+    const whileProcessing = [...fakeYouTube.thumbnails];
+    await vi.advanceTimersByTimeAsync(CHECK_MS);
+    await run;
+    const detail = await world.readPost(postId);
 
-it("leaves the Post done when YouTube refuses the thumbnail", async () => {
-  await setFieldSettings(["title", "thumbnailMediaId"]);
-  world.network.on(YOUTUBE_SET_THUMBNAIL, () => Response.json({ error: { code: 403, message: "The channel can't set custom thumbnails.", errors: [{ reason: "forbidden" }] } }, { status: 403 }));
+    expect(whileProcessing).toEqual([]);
+    expect(countRequests(YOUTUBE_PROCESSING_CHECK)).toBe(3);
+    expect(fakeYouTube.thumbnails).toEqual([{ videoId: detail.post.videoId, sizeBytes: 2048 }]);
+    expect(detail.post.status).toBe("done");
+    expect(detail.events.find((e) => e.type === "done")?.message).not.toMatch(/thumbnail/);
+    expect(detail.media.every((m) => m.deletedAt !== null)).toBe(true);
+    expect(listMediaFiles(world.env)).toEqual([]);
+  });
 
-  const created = await world.postVideo(channel, { mediaId: video.id, fields: { title: "Rye day", thumbnailMediaId: thumbnail.id } });
-  await world.env.UPLOADS.run();
-  const { post } = await world.readPost(created.post.id);
+  it("doesn't hold an upload place while it waits: two other Posts upload meanwhile", async () => {
+    fakeYouTube.processingCheckCount = 5;
 
-  expect(post).toMatchObject({ status: "done", error: null, videoId: fakeYouTube.videos[0]!.id });
-  expect(world.network.requests.filter((r) => `${r.method} ${r.url.origin}${r.url.pathname}` === YOUTUBE_SET_THUMBNAIL)).toHaveLength(1);
+    const postId = await postWithThumbnail();
+    await world.postVideo(channel, { fields: { title: "second", thumbnailMediaId: thumbnail.id } });
+    await world.postVideo(channel, { fields: { title: "third", thumbnailMediaId: thumbnail.id } });
+    const run = world.env.UPLOADS.run();
+    await waitForVideoLink(postId);
+    await vi.waitFor(() => expect(fakeYouTube.videos).toHaveLength(3));
+    const thumbnailsMeanwhile = fakeYouTube.thumbnails.length;
+    await vi.advanceTimersByTimeAsync(10 * CHECK_MS);
+    await run;
+
+    expect(thumbnailsMeanwhile).toBe(0);
+    expect(fakeYouTube.thumbnails).toHaveLength(3);
+  });
+
+  it("leaves the Post done with a note when YouTube refuses it", async () => {
+    world.network.on(YOUTUBE_SET_THUMBNAIL, () => Response.json({ error: { code: 403, message: "The channel can't set custom thumbnails.", errors: [{ reason: "forbidden" }] } }, { status: 403 }));
+
+    const postId = await postWithThumbnail();
+    const run = world.env.UPLOADS.run();
+    await waitForVideoLink(postId);
+    await vi.advanceTimersByTimeAsync(CHECK_MS);
+    await run;
+    const { post } = await world.readPost(postId);
+
+    expect(post).toMatchObject({ status: "done", error: null, videoId: fakeYouTube.videos[0]!.id });
+    expect((await doneEvent(postId))?.message).toMatch(/thumbnail wasn't set.*can't set custom thumbnails/);
+    expect(countRequests(YOUTUBE_SET_THUMBNAIL)).toBe(1);
+    expect(listMediaFiles(world.env)).toEqual([]);
+  });
+
+  it("gives up after 30 minutes of processing, leaving the Post done with a note", async () => {
+    fakeYouTube.processingCheckCount = 1000;
+
+    const postId = await postWithThumbnail();
+    const run = world.env.UPLOADS.run();
+    await waitForVideoLink(postId);
+    await vi.advanceTimersByTimeAsync(30 * 60_000);
+    await run;
+
+    expect((await world.readPost(postId)).post.status).toBe("done");
+    expect((await doneEvent(postId))?.message).toMatch(/thumbnail wasn't set.*30 minutes/);
+    expect(countRequests(YOUTUBE_PROCESSING_CHECK)).toBe(60);
+    expect(fakeYouTube.thumbnails).toEqual([]);
+  });
+
+  it("leaves the Post done with a note when a restart cuts the wait short", async () => {
+    const postId = await postWithThumbnail();
+    void world.env.UPLOADS.run();
+    await waitForVideoLink(postId);
+
+    const restarted = createFakeEnv(dirname(world.env.MEDIA.dir));
+    await prepareDataFolder(restarted, "http://localhost:8787");
+    const { post, events } = (await createDashboardCaller(restarted)<PostDetail>("GET", `/api/posts/${postId}`)).body;
+
+    expect(post).toMatchObject({ status: "done", error: null, videoId: fakeYouTube.videos[0]!.id });
+    expect(events.find((e) => e.type === "done")?.message).toMatch(/thumbnail wasn't set.*restart/);
+    expect(fakeYouTube.thumbnails).toEqual([]);
+    expect(listMediaFiles(restarted)).toEqual([]);
+  });
 });

@@ -13,6 +13,8 @@ const MAX_RUNNING_COUNT = 2;
 export class UploadQueue {
   private readonly waiting: PostId[] = [];
   private readonly running = new Set<Promise<void>>();
+  /** Work after an upload (waiting to set a thumbnail): it holds no upload place. */
+  private readonly following = new Set<Promise<void>>();
 
   /**
    * `upload` runs one Post and never throws. With `startsAtOnce` false (tests) nothing starts until
@@ -29,12 +31,18 @@ export class UploadQueue {
     if (this.startsAtOnce) this.startWaiting();
   }
 
-  /** Runs the line until it is empty. */
+  /** Runs `work` (which never throws) beside the uploads, without taking a place. */
+  follow(work: () => Promise<void>): void {
+    const job: Promise<void> = work().finally(() => this.following.delete(job));
+    this.following.add(job);
+  }
+
+  /** Runs the line, and the work that follows the uploads, until both are done. */
   async run(): Promise<void> {
     for (;;) {
       this.startWaiting();
-      if (this.running.size === 0) return;
-      await Promise.race(this.running);
+      if (this.running.size === 0 && this.following.size === 0) return;
+      await Promise.race([...this.running, ...this.following]);
     }
   }
 

@@ -7,12 +7,13 @@
  */
 import type { Routes } from "./connector-contract";
 
-export const YOUTUBE_API = "https://www.googleapis.com/youtube/v3";
 /** Where `@googleapis/youtube` sends its calls. */
 export const YOUTUBE_LIBRARY_API = "https://youtube.googleapis.com/youtube/v3";
 /** `videos.insert`: the video's details and bytes in one request. */
 export const YOUTUBE_INSERT = "POST https://youtube.googleapis.com/upload/youtube/v3/videos";
-export const YOUTUBE_SET_THUMBNAIL = "POST https://www.googleapis.com/upload/youtube/v3/thumbnails/set";
+/** `videos.list` with processingDetails: has YouTube finished processing the video? */
+export const YOUTUBE_PROCESSING_CHECK = "GET https://youtube.googleapis.com/youtube/v3/videos";
+export const YOUTUBE_SET_THUMBNAIL = "POST https://youtube.googleapis.com/upload/youtube/v3/thumbnails/set";
 export const YOUTUBE_TOKEN = "POST https://oauth2.googleapis.com/token";
 
 /** What a video was sent with. */
@@ -103,7 +104,8 @@ export function createFakeYouTube(): FakeYouTube {
       fake.videos.push({ id, metadata, sizeBytes: video.length });
       return Response.json({ id, ...metadata });
     },
-    [`GET ${YOUTUBE_API}/videos`]: (request) => {
+    [YOUTUBE_PROCESSING_CHECK]: (request) => {
+      if (!isAuthorized(request)) return googleError(401, "authError", "Invalid Credentials");
       const id = new URL(request.url).searchParams.get("id") ?? "";
       const checks = (checksById.get(id) ?? 0) + 1;
       checksById.set(id, checks);
@@ -111,6 +113,7 @@ export function createFakeYouTube(): FakeYouTube {
       return Response.json({ items: fake.videos.some((v) => v.id === id) ? [{ id, processingDetails: { processingStatus } }] : [] });
     },
     [YOUTUBE_SET_THUMBNAIL]: async (request) => {
+      if (!isAuthorized(request)) return googleError(401, "authError", "Invalid Credentials");
       const videoId = new URL(request.url).searchParams.get("videoId") ?? "";
       fake.thumbnails.push({ videoId, sizeBytes: (await request.arrayBuffer()).byteLength });
       return Response.json({ items: [{ default: { url: `https://i.ytimg.com/vi/${videoId}/default.jpg` } }] });

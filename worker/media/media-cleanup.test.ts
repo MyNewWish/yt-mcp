@@ -64,7 +64,12 @@ describe("a done Post", () => {
     await world.call("PATCH", `/api/channels/${ana.id}`, { fieldSettings: { mandatory: ["title", "thumbnailMediaId"], defaults: {} } });
     const { post } = await world.postVideo(ana, { mediaId: video.id, fields: { title: "Rye day", thumbnailMediaId: cover.id } });
 
-    await runUploads();
+    // The thumbnail is set once YouTube has processed the video, a few 30-second checks later.
+    vi.useFakeTimers({ toFake: ["Date", "setTimeout"] });
+    const run = runUploads();
+    await vi.waitFor(async () => expect((await world.readPost(post.id)).post.videoId).not.toBeNull());
+    await vi.advanceTimersByTimeAsync(2 * MINUTE_MS);
+    await run;
     const detail = await world.readPost(post.id);
 
     expect(detail.post.status).toBe("done");

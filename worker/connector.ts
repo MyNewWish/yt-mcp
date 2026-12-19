@@ -124,6 +124,17 @@ export interface Published {
   platformPostId: string;
   url: string | null;
   spent: BudgetCost;
+  /**
+   * Work left once the video is up (YouTube's custom thumbnail). It runs after the Post has its link,
+   * outside the upload queue's places, and never undoes the Post: a problem only adds a note.
+   */
+  finish?: () => Promise<Finished>;
+}
+
+/** What a Published's finish came to: what it spent, and a note for the Post when it fell short. */
+export interface Finished {
+  spent: BudgetCost;
+  note: string | null;
 }
 
 /**

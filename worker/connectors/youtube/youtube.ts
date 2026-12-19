@@ -4,7 +4,8 @@
 /**
  * YouTube: uploads to the channels a Google sign-in manages, through the user's own Google Cloud app.
  * The video goes up in one `videos.insert` call of Google's library, streamed from disk; an
- * interrupted upload fails and Try again starts it over. An optional custom thumbnail follows.
+ * interrupted upload fails and Try again starts it over. An optional custom thumbnail follows once
+ * YouTube has processed the video.
  */
 import { Readable } from "node:stream";
 import type { ReadableStream as NodeReadableStream } from "node:stream/web";
@@ -12,11 +13,10 @@ import { youtube, type youtube_v3 } from "@googleapis/youtube";
 import { CodeChallengeMethod, OAuth2Client, type Credentials } from "google-auth-library";
 import { z } from "zod";
 import type { JsonObject, Tokens } from "../../../shared/domain";
-import { defineConnector, ConnectorError, type AppCredentials, type ConnectorContext, type Fetch, type MediaHandle, type Published } from "../../connector";
+import { defineConnector, ConnectorError, type AppCredentials, type ConnectorContext, type Fetch, type Finished, type MediaHandle, type Published } from "../../connector";
 import { readRetryAfterMs } from "../http";
 import { createGoogleClient, readGoogleAnswer } from "./google-client";
 
-const UPLOAD_API = "https://www.googleapis.com/upload/youtube/v3";
 const SCOPES = ["https://www.googleapis.com/auth/youtube.upload", "https://www.googleapis.com/auth/youtube.readonly"];
 /** A refresh token of an app in Testing lasts 7 days: https://developers.google.com/identity/protocols/oauth2 */
 const TESTING_LOGIN_MS = 7 * 86_400_000;
@@ -24,6 +24,9 @@ const QUOTA_SOURCE = "https://developers.google.com/youtube/v3/determine_quota_c
 /** Quota units: thumbnails.set 50, videos.list 1 (same page). */
 const THUMBNAIL_UNITS = 50;
 const CHECK_UNITS = 1;
+const PROCESSING_CHECK_MS = 30_000;
+/** 30 minutes of checks. */
+const MAX_PROCESSING_CHECK_COUNT = 60;
 
 /** YouTube's categories, as shown in YouTube Studio (US ids). */
 const CATEGORIES = {
@@ -80,10 +83,6 @@ function toConnectorError(response: Response, data: JsonObject, what: string): C
   }
   if (response.status === 429 || response.status >= 500 || reason === "rateLimitExceeded") return new ConnectorError(`${what}: ${detail}`, { isRetryable: true, retryAfterMs: readRetryAfterMs(response) });
   return new ConnectorError(`${what}: ${detail}`);
-}
-
-async function readJson(response: Response): Promise<JsonObject> {
-  return (await response.json().catch(() => ({}))) as JsonObject;
 }
 
 /** Runs a call of Google's libraries; a failed answer becomes a ConnectorError, an unreachable Google stays as thrown (retryable). */
@@ -156,22 +155,30 @@ async function insertVideo(ctx: ConnectorContext, video: MediaHandle, descriptio
 }
 
 /**
- * Sets the custom thumbnail; true when YouTube took it. A refusal leaves the video up.
- * shortcut: sets it right after the upload without waiting for processing (Shorts may refuse it then), and the Post gets no note; ticket 05 adds the wait and the note.
+ * Waits for YouTube to process the video (Shorts take a thumbnail only then), checking every 30
+ * seconds for up to 30 minutes, then sets the custom thumbnail. A refusal or a timeout leaves the
+ * video up, with a note.
  */
-async function setThumbnail(ctx: ConnectorContext, videoId: string, thumbnail: MediaHandle): Promise<boolean> {
+async function setThumbnailWhenProcessed(ctx: ConnectorContext, videoId: string, thumbnail: MediaHandle): Promise<Finished> {
+  const api = openYouTube(ctx.fetch, ctx.app, ctx.channel.tokens.accessToken);
+  let checkCount = 0;
+  const giveUp = (reason: string): Finished => ({ spent: { quota_unit: checkCount * CHECK_UNITS }, note: `The thumbnail wasn't set: ${reason}` });
   try {
-    const response = await ctx.fetch(`${UPLOAD_API}/thumbnails/set?videoId=${encodeURIComponent(videoId)}`, {
-      method: "POST",
-      headers: { authorization: `Bearer ${ctx.channel.tokens.accessToken}`, "content-type": thumbnail.type },
-      body: await new Response(await thumbnail.open()).arrayBuffer(),
-    });
-    if (response.ok) return true;
-    console.warn(`YouTube video ${videoId} kept its own thumbnail: ${toConnectorError(response, await readJson(response), "YouTube thumbnail").message}`);
+    for (;;) {
+      await new Promise((resolve) => setTimeout(resolve, PROCESSING_CHECK_MS));
+      checkCount++;
+      const { data } = await callLibrary("YouTube processing check", () => api.videos.list({ part: ["processingDetails"], id: [videoId] }));
+      const status = data.items?.[0]?.processingDetails?.processingStatus;
+      if (status === "succeeded") break;
+      if (status === "failed" || status === "terminated") return giveUp("YouTube couldn't process the video.");
+      if (checkCount >= MAX_PROCESSING_CHECK_COUNT) return giveUp("YouTube was still processing the video after 30 minutes.");
+    }
+    const body = Readable.fromWeb((await thumbnail.open()) as unknown as NodeReadableStream<Uint8Array>);
+    await callLibrary("YouTube thumbnail", () => api.thumbnails.set({ videoId, media: { mimeType: thumbnail.type, body } }));
+    return { spent: { quota_unit: checkCount * CHECK_UNITS + THUMBNAIL_UNITS }, note: null };
   } catch (error) {
-    console.warn(`YouTube video ${videoId} kept its own thumbnail:`, error);
+    return giveUp(error instanceof Error ? error.message : String(error));
   }
-  return false;
 }
 
 export const youtubeConnector = defineConnector({
@@ -302,7 +309,11 @@ export const youtubeConnector = defineConnector({
     if (!video) throw new ConnectorError("YouTube needs a video.");
     const videoId = await insertVideo(ctx, video, input.text, input.options);
     const thumbnail = input.optionMedia?.thumbnailMediaId;
-    const hasThumbnail = thumbnail ? await setThumbnail(ctx, videoId, thumbnail) : false;
-    return { platformPostId: videoId, url: `https://www.youtube.com/watch?v=${videoId}`, spent: { upload: 1, ...(hasThumbnail ? { quota_unit: THUMBNAIL_UNITS } : {}) } };
+    return {
+      platformPostId: videoId,
+      url: `https://www.youtube.com/watch?v=${videoId}`,
+      spent: { upload: 1 },
+      ...(thumbnail ? { finish: () => setThumbnailWhenProcessed(ctx, videoId, thumbnail) } : {}),
+    };
   },
 });

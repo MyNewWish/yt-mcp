@@ -6,7 +6,7 @@ import type { ChannelId, ChannelRecord, ConnectionId, JsonObject } from "../../.
 import { DEFAULT_FIELD_SETTINGS } from "../../../shared/domain";
 import type { ConnectorContext, MediaHandle, Published } from "../../connector";
 import { createFakeNetwork } from "../../testing/fake-network";
-import { createFakeYouTube, YOUTUBE_INSERT, YOUTUBE_SET_THUMBNAIL } from "../../testing/fake-youtube";
+import { createFakeYouTube, YOUTUBE_INSERT } from "../../testing/fake-youtube";
 import { describeConnectorContract } from "../../testing/connector-contract";
 import { createTestMedia } from "../../testing/test-media";
 import { youtubeConnector } from "./youtube";
@@ -141,27 +141,6 @@ describe("YouTube specifics", () => {
 
     expect(error).toBeInstanceOf(Error);
     expect(network.requests.filter((r) => `${r.method} ${r.url.origin}${r.url.pathname}` === YOUTUBE_INSERT)).toHaveLength(1);
-  });
-
-  it("sets the custom thumbnail after the upload", async () => {
-    const { ctx } = createContext();
-    const thumbnail = createTestMedia({ type: "image/jpeg", sizeBytes: 300_000 }, "media_thumb");
-
-    const result = await publish(ctx, { text: "", media: [createTestMedia({ type: "video/mp4" })], options: { ...options, thumbnailMediaId: "media_thumb" }, optionMedia: { thumbnailMediaId: thumbnail } });
-
-    const videoId = fakeYouTube.videos[0]?.id;
-    expect(result).toMatchObject({ platformPostId: videoId, spent: { upload: 1, quota_unit: 50 } });
-    expect(fakeYouTube.thumbnails).toEqual([{ videoId, sizeBytes: 300_000 }]);
-  });
-
-  it("keeps the video published when YouTube refuses the thumbnail", async () => {
-    const { ctx, network } = createContext();
-    network.on(YOUTUBE_SET_THUMBNAIL, () => Response.json({ error: { code: 403, message: "The authenticated user doesn't have permissions to upload and set custom video thumbnails.", errors: [{ reason: "forbidden" }] } }, { status: 403 }));
-    const thumbnail = createTestMedia({ type: "image/png" }, "media_thumb");
-
-    const result = await publish(ctx, { text: "", media: [createTestMedia({ type: "video/mp4" })], options: { ...options, thumbnailMediaId: "media_thumb" }, optionMedia: { thumbnailMediaId: thumbnail } });
-
-    expect(result).toMatchObject({ platformPostId: fakeYouTube.videos[0]?.id, spent: { upload: 1 } });
   });
 
   it("says when the quota resets when it's used up", async () => {

@@ -21,8 +21,8 @@ import { raiseNotification } from "../notifications/notification-store";
 import { addPostEvent, findPostRow, type PostRow } from "../posts/post-store";
 import { readSetting } from "../settings";
 
-/** What one upload came to. */
-type Result = ({ kind: "done" } & Published) | ({ kind: "error"; message: string } & ErrorTraits);
+/** What one upload came to; a done one may carry a note (the thumbnail wasn't set). */
+type Result = ({ kind: "done"; note?: string | null } & Published) | ({ kind: "error"; message: string } & ErrorTraits);
 
 /** An upload's outcome, ready to record. */
 interface Outcome {
@@ -41,6 +41,8 @@ const RECORD_DELAYS_MS = [0, 1_000, 10_000, 60_000];
 
 /** Shown on a Post that was waiting or uploading when yt-mcp stopped. */
 export const INTERRUPTED_MESSAGE = "Interrupted by a restart. Press Try again.";
+/** Noted on a Post whose video was up but whose thumbnail was still waiting when yt-mcp stopped. */
+const INTERRUPTED_FINISH_NOTE = "The thumbnail wasn't set: yt-mcp restarted while YouTube processed the video.";
 
 /** An error result: final unless the traits say otherwise. */
 function createErrorResult(message: string, traits: Partial<ErrorTraits> = {}): Result {
@@ -78,15 +80,42 @@ export async function runUpload(env: Env, postId: PostId): Promise<void> {
     return;
   }
   if (!post || !outcome) return;
+  const { result } = outcome;
+  if (result.kind !== "done" || !result.finish) {
+    await recordWithRetries(postId, () => recordOutcome(env, post!, outcome!));
+    return;
+  }
+  // The video is up: save its link now, and finish (the thumbnail) without holding an upload place.
+  const { finish, ...published } = result;
+  const uploaded = post;
+  if (!(await recordWithRetries(postId, () => recordVideoLink(env, uploaded, published, outcome!.at)))) return;
+  env.UPLOADS.follow(async () => {
+    const finished = await finish().catch((error: unknown) => ({ spent: {}, note: `Finishing the upload failed: ${error instanceof Error ? error.message : String(error)}` }));
+    await recordWithRetries(postId, () => recordOutcome(env, uploaded, { ...outcome!, result: { ...published, spent: finished.spent, note: finished.note }, at: Date.now() }));
+  });
+}
+
+/** Writes to the database, retrying: YouTube already has the video, so it must not be lost. True when written. */
+async function recordWithRetries(postId: PostId, write: () => Promise<void>): Promise<boolean> {
   for (const [index, delayMs] of RECORD_DELAYS_MS.entries()) {
     if (delayMs) await new Promise((resolve) => setTimeout(resolve, delayMs));
     try {
-      await recordOutcome(env, post, outcome);
-      return;
+      await write();
+      return true;
     } catch (error) {
       console.error(`Post ${postId}: couldn't record the upload (${index + 1}/${RECORD_DELAYS_MS.length}):`, error);
     }
   }
+  return false;
+}
+
+/** Saves the link of a video that is up while its Post still finishes, with what the upload spent. Safe to repeat. */
+async function recordVideoLink(env: Env, post: PostRow, published: Published, at: number): Promise<void> {
+  const db = env.DB;
+  await db.batch([
+    db.prepare("UPDATE posts SET video_id = ?, url = ?, published_at = ?, updated_at = ? WHERE id = ? AND status = 'running'").bind(published.platformPostId, published.url, at, at, post.id),
+    ...recordSpending(db, post.connector_id as ConnectorId, post.channel_id as ChannelId, post.id, published.spent, at),
+  ]);
 }
 
 /** "YouTube · Rye & Co.". */
@@ -150,9 +179,9 @@ async function recordOutcome(env: Env, post: PostRow, { result, at, target, isKe
     case "done":
       await db.batch([
         db
-          .prepare(`UPDATE posts SET status = 'done', video_id = ?, url = ?, error = NULL, retry_block = NULL, published_at = ?, updated_at = ? WHERE id = ? AND ${isActive}`)
+          .prepare(`UPDATE posts SET status = 'done', video_id = ?, url = ?, error = NULL, retry_block = NULL, published_at = COALESCE(published_at, ?), updated_at = ? WHERE id = ? AND ${isActive}`)
           .bind(result.platformPostId, result.url, at, at, postId),
-        addPostEvent(db, { postId, type: "done", message: `Uploaded to ${target}`, at }),
+        addPostEvent(db, { postId, type: "done", message: `Uploaded to ${target}${result.note ? `. ${result.note}` : ""}`, at }),
         ...recordSpending(db, post.connector_id as ConnectorId, post.channel_id as ChannelId, postId, result.spent, at),
       ]);
       await deleteMediaIfDone(env, postId, at);
@@ -217,8 +246,21 @@ async function abandonPost(env: Env, postId: PostId | null, message: string): Pr
   );
 }
 
-/** At start: the queue is empty, so every Post still waiting or uploading was cut off by the restart. */
+/**
+ * At start: the queue is empty, so every Post still waiting or uploading was cut off by the restart.
+ * One whose video was already up is done, with a note that its thumbnail wasn't set.
+ */
 export async function failInterruptedPosts(env: Env): Promise<void> {
+  const now = Date.now();
+  const { results: finished } = await env.DB.prepare(
+    "UPDATE posts SET status = 'done', error = NULL, retry_block = NULL, updated_at = ? WHERE status = 'running' AND video_id IS NOT NULL RETURNING *",
+  )
+    .bind(now)
+    .all<PostRow>();
+  for (const post of finished) {
+    await addPostEvent(env.DB, { postId: post.id as PostId, type: "done", message: `Uploaded to ${await describeTarget(env, post)}. ${INTERRUPTED_FINISH_NOTE}`, at: now }).run();
+    await deleteMediaIfDone(env, post.id as PostId, now);
+  }
   await abandonPost(env, null, INTERRUPTED_MESSAGE);
 }
 
@@ -262,7 +304,7 @@ export async function stopChannelPosts(env: Env, channelId: ChannelId, message: 
   const error: PostError = { message, isRetryable: false, needsReconnect: true, retryAfterMs: null };
   const { results } = await env.DB.prepare(
     `UPDATE posts SET status = 'failed', error = ?, retry_block = 'needs_reconnect', updated_at = ?
-     WHERE channel_id = ? AND status IN ('pending', 'running') RETURNING id`,
+     WHERE channel_id = ? AND status IN ('pending', 'running') AND video_id IS NULL RETURNING id`,
   )
     .bind(JSON.stringify(error), now, channelId)
     .all<{ id: string }>();
