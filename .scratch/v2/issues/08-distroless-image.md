@@ -4,7 +4,7 @@
 
 **Blocked by:** 07
 
-**Status:** ready-for-agent
+**Status:** ready-for-human
 
 - [x] The image builds for amd64 and arm64 in the publish workflow (a manual run, publishing only the `main` tag)
 - [x] The runtime image has no `node_modules`, npm or build tools, and runs as non-root

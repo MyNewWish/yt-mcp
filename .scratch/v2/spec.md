@@ -1,6 +1,6 @@
 # v2: Node only, no wrangler; a small image
 
-**Status:** ready-for-agent
+**Status:** done
 
 ## Problem Statement
 

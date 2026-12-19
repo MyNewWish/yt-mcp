@@ -4,7 +4,7 @@
 
 **Blocked by:** None (can start immediately).
 
-**Status:** ready-for-agent
+**Status:** done
 
 - [x] The database binding runs on `node:sqlite` in a file under a given data folder: prepared statements with bound values, first, all, run, and a batch in one transaction; an empty batch is an error, as in D1
 - [x] The OAuth KV runs on an SQLite table: get, put with expiry, delete, prefix listing with cursor; expired keys read as missing

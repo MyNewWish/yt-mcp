@@ -4,7 +4,7 @@
 
 **Blocked by:** 07
 
-**Status:** ready-for-agent
+**Status:** done
 
 - [x] No doc mentions wrangler, Durable Objects, D1, R2, KV or resumable uploads as current behaviour (history in `.scratch/v1*` stays)
 - [x] The README has the upgrading note and the restart behaviour

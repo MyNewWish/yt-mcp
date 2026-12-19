@@ -4,7 +4,7 @@
 
 **Blocked by:** 03, 04
 
-**Status:** ready-for-agent
+**Status:** done
 
 - [x] A due login is renewed; two runs at once never refresh the same Connection twice
 - [x] A Testing-mode login near expiry produces one Notification, as in v1

@@ -4,7 +4,7 @@
 
 **Blocked by:** 01
 
-**Status:** ready-for-agent
+**Status:** done
 
 - [x] `npm run dev` serves the dashboard and API at http://localhost:8787 with data in a local folder, and prints the setup code
 - [x] Migrations run at start on a fresh data folder and are skipped when current

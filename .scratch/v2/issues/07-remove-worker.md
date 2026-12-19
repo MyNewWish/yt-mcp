@@ -4,7 +4,7 @@
 
 **Blocked by:** 04, 05, 06
 
-**Status:** ready-for-agent
+**Status:** done
 
 - [x] No dependency, import, config file or script mentions wrangler, workerd, miniflare or Cloudflare Workers types; `@cloudflare/workers-oauth-provider` is the only Cloudflare package
 - [x] The bundled server starts with `node` alone, with no `node_modules` beside it, and serves setup, the dashboard and `/mcp`

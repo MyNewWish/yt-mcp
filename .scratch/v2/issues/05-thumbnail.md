@@ -4,7 +4,7 @@
 
 **Blocked by:** 04
 
-**Status:** ready-for-agent
+**Status:** done
 
 - [x] A Post with a thumbnail sets it after the fake YouTube reports processing succeeded
 - [x] While one Post waits for processing, two other uploads run

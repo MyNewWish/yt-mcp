@@ -4,7 +4,7 @@
 
 **Blocked by:** 02, 03
 
-**Status:** ready-for-agent
+**Status:** done
 
 - [x] An MCP `post_media` and a dashboard post each upload to the fake YouTube with the right title, description, tags, category, privacy and made-for-kids
 - [x] Three Posts queued at once: two upload, the third waits and then uploads

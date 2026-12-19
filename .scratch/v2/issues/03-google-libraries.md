@@ -4,7 +4,7 @@
 
 **Blocked by:** 01
 
-**Status:** ready-for-agent
+**Status:** done
 
 - [x] Connecting a Google account lists its Channels, deduplicated across Connections as in v1
 - [x] A Connection whose access token is due is refreshed through the library; a refused refresh marks it needs-reconnect as in v1
