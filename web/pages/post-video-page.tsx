@@ -152,9 +152,10 @@ export function PostVideoPage() {
           </fieldset>
         </Card>
 
-        {chosen.length > 0 ? (
+        {bootstrap.connectors.length > 0 ? (
           <>
             <h2 className="font-display m-0 text-lg font-bold">3. Fields</h2>
+            {chosen.length === 0 ? <p className="text-muted m-0 text-sm">Choose channels above to see which fields they require and their defaults.</p> : null}
             {FIELD_KEYS.includes("description") ? (
               <Card>
                 <label className="flex flex-col gap-1.5 text-sm font-semibold">
@@ -174,7 +175,8 @@ export function PostVideoPage() {
               </Card>
             ) : null}
             {bootstrap.connectors
-              .filter((connector) => chosen.some((c) => c.connectorId === connector.id))
+              // Before any channel is chosen, every Connector's fields show, so the page isn't empty.
+              .filter((connector) => chosen.length === 0 || chosen.some((c) => c.connectorId === connector.id))
               .map((connector) => {
                 // Every field, none pre-filled (CODING_STANDARDS 5): required when a chosen Channel makes it mandatory,
                 // otherwise empty means each Channel's default, which the line under it names.
@@ -196,6 +198,7 @@ export function PostVideoPage() {
                   />
                 );
               })}
+            {chosen.length > 0 ? (
             <p className="text-muted m-0 text-sm">
               Change a channel's defaults and mandatory fields in its settings:{" "}
               {chosen.map((c, index) => (
@@ -206,6 +209,7 @@ export function PostVideoPage() {
               ))}
               .
             </p>
+            ) : null}
           </>
         ) : null}
 
