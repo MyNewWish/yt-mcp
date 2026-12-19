@@ -11,6 +11,7 @@ import { encryptJson } from "../crypto";
 import { decryptSaved } from "../config/key-check";
 import type { Env } from "../env";
 import type { AnyConnector } from "../connector";
+import type { SqliteDatabase } from "../storage/sqlite-database";
 
 /** The saved values of a Connector's app, or null when none is saved. */
 export async function readConnectorApp(env: Env, connectorId: ConnectorId): Promise<FieldValues | null> {
@@ -63,7 +64,7 @@ export async function deleteConnectorApp(env: Env, connectorId: ConnectorId): Pr
 }
 
 /** Connectors whose app has been saved. */
-export async function listSavedAppConnectorIds(db: D1Database): Promise<Set<string>> {
+export async function listSavedAppConnectorIds(db: SqliteDatabase): Promise<Set<string>> {
   const { results } = await db.prepare("SELECT connector_id FROM connector_apps").all<{ connector_id: string }>();
   return new Set(results.map((r) => r.connector_id));
 }

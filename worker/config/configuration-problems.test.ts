@@ -3,10 +3,14 @@
 
 // Configuration problems through the Worker (seam 1): each bad value is named on the setup page or in
 // the bootstrap, by variable and severity, and never repeats the value.
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { mkdtempSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import { afterEach, beforeEach, describe, expect, inject, it, vi } from "vitest";
 import type { Bootstrap, ConfigurationProblem, SetupState } from "../../shared/api";
 import { encryptJson } from "../crypto";
 import type { Env } from "../env";
+import { openEnv } from "../node/node-app";
 import { createDashboardCaller, ORIGIN } from "../testing/api-client";
 import { fetchApp, createFakeEnv, type FakeEnv } from "../testing/fake-env";
 import { createFakeNetwork } from "../testing/fake-network";
@@ -22,7 +26,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-/** A working instance: every binding and a strong ENCRYPTION_KEY. */
+/** A working instance: a fresh data folder and a strong ENCRYPTION_KEY. */
 function createWorkingEnv(): FakeEnv {
   return createFakeEnv();
 }
@@ -56,15 +60,6 @@ interface BadValueRow {
 
 const BAD_VALUES: BadValueRow[] = [
   { name: "a short key on a fresh instance", change: (env) => (env.ENCRYPTION_KEY = "password"), variable: "ENCRYPTION_KEY", severity: "blocking", value: "password" },
-  ...(["DB", "MEDIA", "ASSETS", "OAUTH_KV"] as const).map(
-    (binding): BadValueRow => ({
-      name: `a missing ${binding} binding`,
-      change: (env) => delete (env as Partial<Env>)[binding],
-      variable: binding,
-      severity: "blocking",
-      value: null,
-    }),
-  ),
 ];
 
 describe("each bad value", () => {
@@ -149,17 +144,64 @@ describe("while a blocking problem remains", () => {
     expect(setup.isReady).toBe(false);
   });
 
-  it("answers the setup page without OAUTH_KV, and refuses /mcp", async () => {
-    const env = createWorkingEnv();
-    delete (env as Partial<Env>).OAUTH_KV;
+  it("answers the setup page when the data folder can't be used, and refuses /mcp", async () => {
+    const env = await openEnv(join(createFile("not-a-folder"), "data"), {});
 
     const setup = await readSetup(env);
     const mcp = await postMcp(env, null, { jsonrpc: "2.0", id: 1, method: "tools/list" });
 
-    expect(setup.configurationProblems).toEqual([expect.objectContaining({ variable: "OAUTH_KV", severity: "blocking" })]);
+    expect(setup.isReady).toBe(false);
     expect(mcp.status).toBe(503);
   });
 });
+
+describe("a data folder yt-mcp can't use", () => {
+  it("names a data folder it can't write to, with what to do", async () => {
+    const dataDir = join(createFile("not-a-folder"), "data");
+
+    const setup = await readSetup(await openEnv(dataDir, {}));
+
+    expect(setup.configurationProblems).toEqual([
+      expect.objectContaining({ code: "data_folder_unwritable", variable: dataDir, severity: "blocking", fix: expect.stringMatching(/writ/) }),
+    ]);
+  });
+
+  it("names a database that won't open, with what to do", async () => {
+    const dataDir = mkdtempSync(join(inject("testRoot"), "data-"));
+    writeFileSync(join(dataDir, "yt-mcp.db"), "this is not a database, just text that fills the file's header and more");
+
+    const setup = await readSetup(await openEnv(dataDir, {}));
+
+    expect(setup.configurationProblems).toEqual([
+      expect.objectContaining({ code: "database_unusable", variable: join(dataDir, "yt-mcp.db"), severity: "blocking", fix: expect.stringMatching(/backup|move/i) }),
+    ]);
+  });
+
+  it("names a database whose migrations fail, with what to do", async () => {
+    const dataDir = mkdtempSync(join(inject("testRoot"), "data-"));
+    const db = new DatabaseSync(join(dataDir, "yt-mcp.db"));
+    // A table the first migration creates, already there with another shape: its CREATE TABLE fails.
+    db.exec("CREATE TABLE settings (other TEXT)");
+    db.close();
+
+    const setup = await readSetup(await openEnv(dataDir, {}));
+
+    expect(setup.configurationProblems).toEqual([expect.objectContaining({ code: "database_unusable", severity: "blocking" })]);
+  });
+
+  it("opens a working data folder with no problem", async () => {
+    const env = await openEnv(mkdtempSync(join(inject("testRoot"), "data-")), {});
+
+    expect(await readSetup(env)).toMatchObject({ isReady: true, configurationProblems: [] });
+  });
+});
+
+/** A plain file in the test folder, so a folder can't be made under it. */
+function createFile(name: string): string {
+  const path = join(mkdtempSync(join(inject("testRoot"), "file-")), name);
+  writeFileSync(path, "");
+  return path;
+}
 
 describe("privacy", () => {
   it("shows warnings in the bootstrap only, never on the setup response", async () => {

@@ -3,18 +3,19 @@
 
 import type { Migration, MigrationRunner } from "../migrations";
 import { MIGRATIONS } from "./migration-list";
+import type { SqliteDatabase } from "../storage/sqlite-database";
 
-/** wrangler's own ledger table, so `wrangler d1 migrations apply` and the Worker agree on what ran. */
+/** The ledger of applied migrations, one row per file (named as v1's D1 ledger was). */
 const CREATE_LEDGER_SQL =
   "CREATE TABLE IF NOT EXISTS d1_migrations (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT UNIQUE, applied_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP NOT NULL)";
 
-/** The file name wrangler records, e.g. `0001_initial.sql`. */
+/** The file name the ledger records, e.g. `0001_initial.sql`. */
 function toFileName(migration: Migration): string {
   return `${String(migration.version).padStart(4, "0")}_${migration.name}.sql`;
 }
 
 /**
- * Splits a migration file into statements for one D1 batch. The format is stricter than wrangler's (see
+ * Splits a migration file into statements for one batch. The format is strict (see
  * CLAUDE.md): a statement ends with `;` at the end of a line, `--` comments take whole lines, and no
  * statement holds a `;` inside it, so migrations contain no triggers.
  */
@@ -28,8 +29,8 @@ function splitStatements(sql: string): string[] {
     .filter(Boolean);
 }
 
-/** A MigrationRunner over D1. */
-export function createMigrationRunner(db: D1Database, migrations: readonly Migration[]): MigrationRunner {
+/** A MigrationRunner over the database. */
+export function createMigrationRunner(db: SqliteDatabase, migrations: readonly Migration[]): MigrationRunner {
   async function readAppliedNames(): Promise<Set<string>> {
     await db.prepare(CREATE_LEDGER_SQL).run();
     const { results } = await db.prepare("SELECT name FROM d1_migrations").all<{ name: string }>();
@@ -50,7 +51,7 @@ export function createMigrationRunner(db: D1Database, migrations: readonly Migra
         await db.batch([...splitStatements(migration.sql).map((statement) => db.prepare(statement)), record]);
         applied.push(migration);
       } catch (error) {
-        // Another isolate applied it first: our batch failed and rolled back. Anything else is real.
+        // Applied by a concurrent run first: our batch failed and rolled back. Anything else is real.
         if (!(await readAppliedNames()).has(toFileName(migration))) throw error;
       }
     }
@@ -62,14 +63,14 @@ export function createMigrationRunner(db: D1Database, migrations: readonly Migra
   return { pending, apply };
 }
 
-/** Each database's migration run in this isolate, in flight or finished; absent after a failure. */
-const migrationRuns = new WeakMap<D1Database, Promise<void>>();
+/** Each database's migration run in this process, in flight or finished; absent after a failure. */
+const migrationRuns = new WeakMap<SqliteDatabase, Promise<void>>();
 
 /**
- * Brings the database up to date once per isolate: concurrent requests share one run, and a failed
- * run is forgotten so the next request tries again.
+ * Brings the database up to date once per process: concurrent callers share one run, and a failed
+ * run is forgotten so the next call tries again.
  */
-export function ensureMigrated(db: D1Database): Promise<void> {
+export function ensureMigrated(db: SqliteDatabase): Promise<void> {
   let run = migrationRuns.get(db);
   if (!run) {
     const started = createMigrationRunner(db, MIGRATIONS)

@@ -2,11 +2,11 @@
 // Copyright (c) 2026 MyNewWish LLC <https://mynewwish.com>
 
 /**
- * The Worker: the API under /api, networks' sign-ins under /oauth, media, MCP at /mcp behind OAuth, (housekeeping runs from
+ * The app: the API under /api, networks' sign-ins under /oauth, media, MCP at /mcp behind OAuth, (housekeeping runs from
  * the Node server's timer). It answers only requests
  * addressed to this machine; the dashboard's API and approving MCP clients need a signed-in allowed
- * email (/auth), unless no sign-in was chosen at setup: then both are open, with no OAuth. Static assets are served by Cloudflare before the Worker runs, with the same security
- * headers (see web's `_headers`).
+ * email (/auth), unless no sign-in was chosen at setup: then both are open, with no OAuth. The Node app
+ * (node/node-app.ts) sends these paths here and serves the dashboard's files itself.
  */
 import { Hono } from "hono";
 import { attachActor } from "./activity/activity-log";
@@ -23,8 +23,8 @@ import { settingsRoutes } from "./api/settings-routes";
 import { publicRoutes } from "./api/public-routes";
 import { KeyMismatchError } from "./config/key-check";
 import { refuseUntilConfigured } from "./config/configuration-checks";
-import { ensureMigrated } from "./db/migrate";
 import type { Env } from "./env";
+import type { ExecutionContext } from "./node/cloudflare-workers";
 import type { AppEnv } from "./http/app-env";
 import { createErrorResponse } from "./http/errors";
 import { requireSameOrigin } from "./http/same-origin";
@@ -33,8 +33,7 @@ import { authorizeRoutes, mcpClientRoutes } from "./mcp/authorize-routes";
 import { handleOpenMcp, mcpApiHandler } from "./mcp/mcp-handler";
 import { MCP_PATH, serveWithOAuth } from "./mcp/oauth-server";
 import { isLocalRequest } from "./http/local-host";
-import { ensureEncryptionKey } from "./config/encryption-key";
-import { readAccessMode, reopenSetupIfAsked } from "./auth/setup-store";
+import { readAccessMode } from "./auth/setup-store";
 import { requireSession } from "./auth/sessions";
 import { authRoutes } from "./auth/sign-in-routes";
 
@@ -42,17 +41,6 @@ const app = new Hono<AppEnv>();
 
 app.use(addSecurityHeaders());
 app.use(async (c, next) => {
-  // Without D1 there's nothing to migrate; the setup page names the missing binding.
-  if (c.env.DB) {
-    try {
-      await ensureMigrated(c.env.DB);
-      await ensureEncryptionKey(c.env);
-      await reopenSetupIfAsked(c.env);
-    } catch (error) {
-      console.error("migrations failed", error);
-      return createErrorResponse("internal", "The database isn't ready. Try again in a moment.");
-    }
-  }
   if (!c.req.path.startsWith("/api/setup")) {
     const refusal = await refuseUntilConfigured(c.env);
     if (refusal) return refusal;
@@ -105,7 +93,6 @@ const OAUTH_SERVER_PATHS = /^\/(mcp(\/|$)|\.well-known\/|authorize$|oauth\/(toke
 async function isOpenAccess(env: Env): Promise<boolean> {
   if (!env.DB) return false;
   try {
-    await ensureMigrated(env.DB);
     return (await readAccessMode(env.DB)) === "open";
   } catch {
     return true;
@@ -113,9 +100,9 @@ async function isOpenAccess(env: Env): Promise<boolean> {
 }
 
 /**
- * The Worker's entry: Cloudflare requires it as the default export. Requests pass through the MCP OAuth
- * server, which serves discovery, tokens and /mcp, and hands everything else to the app. Without
- * OAUTH_KV the app alone answers, refusing everything but the setup page, which names the binding.
+ * The app's entry. Requests pass through the MCP OAuth server, which serves discovery, tokens and /mcp,
+ * and hands everything else to the app. Without a data folder the app alone answers, refusing
+ * everything but the setup page, which names the problem.
  * With no sign-in there is no OAuth to offer, so clients don't start one: /mcp goes to the app without a
  * token and the OAuth paths answer 404.
  */
@@ -129,4 +116,4 @@ export default {
     }
     return serveWithOAuth(request, env, ctx, app, mcpApiHandler);
   },
-} satisfies ExportedHandler<Env>;
+};

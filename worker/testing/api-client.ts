@@ -44,7 +44,7 @@ export function createCookieCaller(env: Env, readCookie: () => Promise<string>):
       ...extraHeaders,
     };
     const requestBody = body === undefined ? undefined : isRaw ? body : JSON.stringify(body);
-    const request = new Request(`${ORIGIN}${path}`, { method, headers, body: requestBody as BodyInit | undefined });
+    const request = new Request(`${ORIGIN}${path}`, { method, headers, body: requestBody as RequestInit["body"] });
     const response = await fetchApp(request, env);
     const text = await response.text();
     let parsed: unknown = text;

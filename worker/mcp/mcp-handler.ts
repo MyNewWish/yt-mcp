@@ -12,15 +12,14 @@ import { createMcpHandler, McpServer } from "@modelcontextprotocol/server";
 import type { NeedsBrowser } from "../../shared/api";
 import { buildActor, recordActivity, type Actor } from "../activity/activity-log";
 import { refuseUntilConfigured } from "../config/configuration-checks";
-import { ensureMigrated } from "../db/migrate";
 import type { Env } from "../env";
+import type { ExecutionContext } from "../node/cloudflare-workers";
 import { createErrorResponse } from "../http/errors";
 import { readAllowedEmails } from "../auth/setup-store";
 import { MCP_PATH, type McpGrantMetadata, type McpProps } from "./oauth-server";
 import { TOOL_ACTIVITY, type ToolActivityInput } from "./tool-activity";
 import { TOOL_HANDLERS, ToolError, type ToolContext } from "./tool-handlers";
 import { buildMcpTools, MCP_TOOL_NAMES, type McpToolName } from "./tools";
-import { ensureEncryptionKey } from "../config/encryption-key";
 
 const SERVER_INFO = { name: "yt-mcp", title: "yt-mcp", version: "1.0.0" };
 const INSTRUCTIONS =
@@ -101,8 +100,6 @@ type McpContext = ExecutionContext & { props?: McpProps; auth?: { clientId?: str
 /** The handler workers-oauth-provider calls for /mcp with a valid token. */
 export const mcpApiHandler = {
   async fetch(request: Request, env: Env, ctx: McpContext): Promise<Response> {
-    await ensureMigrated(env.DB);
-    await ensureEncryptionKey(env);
     const refusal = await refuseUntilConfigured(env);
     if (refusal) return refusal;
     const email = ctx.props?.email;

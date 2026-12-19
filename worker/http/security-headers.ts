@@ -4,8 +4,7 @@
 import type { MiddlewareHandler } from "hono";
 
 /**
- * Headers on every response. The Worker adds them to its own responses; the build writes the same
- * list to the static assets' `_headers` file, so pages and API share one policy.
+ * Headers on every response, the app's and the dashboard's files alike, so pages and API share one policy.
  */
 export const SECURITY_HEADERS = {
   "Content-Security-Policy": [
@@ -35,10 +34,4 @@ export function addSecurityHeaders(): MiddlewareHandler {
     await next();
     for (const [name, value] of Object.entries(SECURITY_HEADERS)) c.res.headers.set(name, value);
   };
-}
-
-/** SECURITY_HEADERS in the static assets' `_headers` format, applied to every path. */
-export function toHeadersFile(): string {
-  const lines = Object.entries(SECURITY_HEADERS).map(([name, value]) => `  ${name}: ${value}`);
-  return ["/*", ...lines, ""].join("\n");
 }

@@ -130,9 +130,7 @@ function PostView({ detail, onChange }: { detail: PostDetail; onChange: () => vo
       ? `Posted ${formatWhen(post.publishedAt, timezone)}`
       : post.status === "uploading"
         ? "Uploading to YouTube now"
-        : post.autoRetryCount > 0
-          ? `Failed after ${post.autoRetryCount} automatic ${post.autoRetryCount === 1 ? "try" : "tries"}`
-          : "Failed";
+        : "Failed";
 
   return (
     <Page>

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 MyNewWish LLC <https://mynewwish.com>
 
-/** The OAuth KV binding on an SQLite table: text values, metadata, expiry and prefix listing. */
+/** workers-oauth-provider's key-value store on an SQLite table: text values, metadata, expiry and prefix listing. */
 import type { DatabaseSync } from "node:sqlite";
 
 type GetType = "text" | "json" | "arrayBuffer" | "stream";
@@ -32,7 +32,7 @@ function nowSeconds(): number {
 
 export class SqliteKV {
   constructor(private readonly sqlite: DatabaseSync) {
-    // Not a migration: this table belongs to the binding, which the Worker gets from Cloudflare instead.
+    // Not a migration: the table belongs to this store, whose shape is the library's, not the app's.
     sqlite.exec("CREATE TABLE IF NOT EXISTS oauth_kv (key TEXT PRIMARY KEY, value TEXT NOT NULL, metadata TEXT, expiration INTEGER)");
   }
 
@@ -52,7 +52,7 @@ export class SqliteKV {
   }
 
   async put(key: string, value: string | ArrayBuffer | ArrayBufferView, options: { expiration?: number; expirationTtl?: number; metadata?: unknown } = {}): Promise<void> {
-    const text = typeof value === "string" ? value : new TextDecoder().decode(value);
+    const text = typeof value === "string" ? value : new TextDecoder().decode(value as Uint8Array);
     const expiration = options.expiration ?? (options.expirationTtl !== undefined ? nowSeconds() + options.expirationTtl : null);
     const metadata = options.metadata === undefined ? null : JSON.stringify(options.metadata);
     this.sqlite.prepare("INSERT OR REPLACE INTO oauth_kv (key, value, metadata, expiration) VALUES (?, ?, ?, ?)").run(key, text, metadata, expiration);

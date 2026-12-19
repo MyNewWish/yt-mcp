@@ -12,15 +12,12 @@ import { inject } from "vitest";
 import type { Env } from "../env";
 import { runUpload } from "../scheduler/run-post";
 import { UploadQueue } from "../scheduler/upload-queue";
-import { createNodeApp } from "../node/node-app";
+import { createNodeApp, prepareDataFolder } from "../node/node-app";
 import { MediaFolder } from "../storage/media-folder";
 import { SqliteDatabase, type Statement } from "../storage/sqlite-database";
 import { SqliteKV } from "../storage/sqlite-kv";
 
-/** D1 rejects statements with more bound parameters than this; checked while the Worker still runs on D1. */
-const D1_PARAM_LIMIT = 100;
-
-/** The real database, plus D1's parameter cap and a simulated outage. */
+/** The real database, plus a simulated outage. */
 export class TestDatabase extends SqliteDatabase {
   /** Throw from the next statement whose SQL matches, as a database outage would. */
   failNext: RegExp | null = null;
@@ -30,13 +27,12 @@ export class TestDatabase extends SqliteDatabase {
       this.failNext = null;
       throw new Error("D1_ERROR: simulated outage");
     }
-    if (statement.params.length > D1_PARAM_LIMIT) throw new Error("D1_ERROR: too many SQL variables");
     return super.execute(statement);
   }
 }
 
 /** The Env tests get. */
-export type FakeEnv = Env & { DB: TestDatabase; MEDIA: MediaFolder };
+export type FakeEnv = Env & { DB: TestDatabase };
 
 /** An Env for tests, on a fresh empty data folder, or on `dataDir` as a restarted server would open it. */
 export function createFakeEnv(dataDir = mkdtempSync(join(inject("testRoot"), "data-"))): FakeEnv {
@@ -45,10 +41,9 @@ export function createFakeEnv(dataDir = mkdtempSync(join(inject("testRoot"), "da
     DB: db,
     MEDIA: new MediaFolder(join(dataDir, "media")),
     UPLOADS: new UploadQueue((postId) => runUpload(env, postId), false),
-    ASSETS: {} as Fetcher,
-    OAUTH_KV: new SqliteKV(db.sqlite) as unknown as KVNamespace,
+    OAUTH_KV: new SqliteKV(db.sqlite),
     ENCRYPTION_KEY: "test-encryption-key-of-32-characters",
-  } as unknown as FakeEnv;
+  };
   return env;
 }
 
@@ -66,14 +61,14 @@ export function writeTestDashboard(): string {
   return dir;
 }
 
-const apps = new WeakMap<Env, ReturnType<typeof createNodeApp>>();
+const apps = new WeakMap<Env, Promise<ReturnType<typeof createNodeApp>>>();
 
-/** Sends a request to the app built the way the Node server builds it, one app per Env. */
+/** Sends a request to the app built and started the way the Node server does it, one app per Env. */
 export async function fetchApp(request: Request, env: Env): Promise<Response> {
   let app = apps.get(env);
   if (!app) {
-    app = createNodeApp(env, writeTestDashboard());
+    app = prepareDataFolder(env, new URL(request.url).origin).then(() => createNodeApp(env, writeTestDashboard()));
     apps.set(env, app);
   }
-  return app.fetch(request);
+  return (await app).fetch(request);
 }

@@ -7,22 +7,18 @@ import { deleteOldActivity } from "../activity/activity-log";
 import { deleteExpiredSessions } from "../auth/sessions";
 import { checkConfiguration, logConfigurationProblems } from "../config/configuration-checks";
 import { isKeyMismatch } from "../config/key-check";
-import { ensureMigrated } from "../db/migrate";
 import type { Env } from "../env";
 import { sweepMedia } from "../media/media-cleanup";
-import { ensureEncryptionKey } from "../config/encryption-key";
 
 /** How often housekeeping runs. */
 export const HOUSEKEEPING_INTERVAL_MS = 60 * 60_000;
 
 /** Runs every upkeep task once. */
 export async function runHousekeeping(env: Env, now: number): Promise<void> {
-  // The key check reads the settings table, so migrate first when there is a database at all.
-  if (env.DB) await ensureMigrated(env.DB);
-  await ensureEncryptionKey(env);
   const problems = await checkConfiguration(env);
   logConfigurationProblems(problems, { isEveryRun: true });
-  if (problems.some((problem) => problem.variable === "DB")) return;
+  // With no data folder there's nothing to keep; the setup page and the log above say why.
+  if (!env.DB) return;
   // With a key that can't read saved logins, only the steps that decrypt are skipped.
   const canDecrypt = !problems.some(isKeyMismatch);
   await deleteOldActivity(env.DB, now);

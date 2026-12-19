@@ -6,6 +6,7 @@ import type { Page, PostDetail, PostSummary } from "../../shared/api";
 import type { ChannelId, JsonObject, MediaId, Post, PostError, PostEvent, PostEventType, PostId, PostStatus } from "../../shared/domain";
 import type { Env } from "../env";
 import { listMediaRows, toMedia } from "../media/media-store";
+import type { SqliteDatabase, Statement } from "../storage/sqlite-database";
 
 /** The longest page of posts. */
 export const MAX_PAGE_SIZE = 100;
@@ -24,10 +25,8 @@ export interface PostRow {
   fields: string;
   status: PostRowStatus;
   attempt_count: number;
-  auto_retry_count: number;
   /** 1 while a manual Retry's single attempt runs or after it failed. */
   is_manual_attempt: number;
-  run_at: number;
   video_id: string | null;
   url: string | null;
   error: string | null;
@@ -59,7 +58,6 @@ function toPostSummary(row: LabelledRow): PostSummary {
     fields,
     status: toStatus(row.status),
     attemptCount: row.attempt_count,
-    autoRetryCount: row.auto_retry_count,
     videoId: row.video_id,
     url: row.url,
     error: row.error ? (JSON.parse(row.error) as PostError) : null,
@@ -74,7 +72,7 @@ function toPostSummary(row: LabelledRow): PostSummary {
 }
 
 /** Reads one Post row. */
-export async function findPostRow(db: D1Database, id: PostId): Promise<PostRow | null> {
+export async function findPostRow(db: SqliteDatabase, id: PostId): Promise<PostRow | null> {
   return db.prepare("SELECT * FROM posts WHERE id = ?").bind(id).first<PostRow>();
 }
 
@@ -108,7 +106,7 @@ export interface PostListInput {
 }
 
 /** Posts newest first, a page at a time. The cursor is opaque to callers. */
-export async function listPostSummaries(db: D1Database, query: PostListInput): Promise<Page<PostSummary>> {
+export async function listPostSummaries(db: SqliteDatabase, query: PostListInput): Promise<Page<PostSummary>> {
   const limit = Math.min(Math.max(1, Math.floor(query.limit ?? DEFAULT_PAGE_SIZE)), MAX_PAGE_SIZE);
   const where: string[] = [];
   const params: (string | number)[] = [];
@@ -125,7 +123,7 @@ export async function listPostSummaries(db: D1Database, query: PostListInput): P
 }
 
 /** Adds a timeline entry, once: a repeat with the same type and time is ignored. */
-export function addPostEvent(db: D1Database, event: { postId: PostId; type: PostEventType; message: string | null; at: number }): D1PreparedStatement {
+export function addPostEvent(db: SqliteDatabase, event: { postId: PostId; type: PostEventType; message: string | null; at: number }): Statement {
   return db
     .prepare(
       `INSERT INTO post_events (post_id, type, message, created_at)
@@ -136,6 +134,6 @@ export function addPostEvent(db: D1Database, event: { postId: PostId; type: Post
 }
 
 /** Removes a Post and its timeline. */
-export async function deletePostRows(db: D1Database, postId: PostId): Promise<void> {
+export async function deletePostRows(db: SqliteDatabase, postId: PostId): Promise<void> {
   await db.batch([db.prepare("DELETE FROM post_events WHERE post_id = ?").bind(postId), db.prepare("DELETE FROM posts WHERE id = ?").bind(postId)]);
 }

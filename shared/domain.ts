@@ -180,8 +180,6 @@ export interface Post {
   status: PostStatus;
   /** Attempts made, including the first. */
   attemptCount: number;
-  /** Automatic retries used, at most three; manual retries don't count. */
-  autoRetryCount: number;
   /** YouTube's id of the video, once uploaded. */
   videoId: string | null;
   url: string | null;

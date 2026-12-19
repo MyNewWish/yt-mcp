@@ -2,7 +2,7 @@
 // Copyright (c) 2026 MyNewWish LLC <https://mynewwish.com>
 
 /**
- * Configuration checks: the one place every Worker variable, secret and binding is checked. Each
+ * Configuration checks: the one place every environment variable and the data folder are checked. Each
  * check turns the Env into configuration problems; a message names the variable and never its value.
  */
 import {
@@ -15,11 +15,8 @@ import type { Env } from "../env";
 import { checkKeyMatch } from "./key-check";
 import { createErrorResponse } from "../http/errors";
 
-/** Bindings the Worker can't run without, as named in wrangler.jsonc. */
-const REQUIRED_BINDINGS = ["DB", "MEDIA", "ASSETS", "OAUTH_KV"] as const;
-
 /** Where secrets are set, as the start of a fix. */
-const SECRETS_PAGE = "Open `.dev.vars` (or the container's environment)";
+const SECRETS_PAGE = "Open the container's environment (or your shell's, for `npm run dev`)";
 
 /** One check: the problems it finds, if any. */
 type ConfigurationCheck = (env: Env) => ConfigurationProblem[] | Promise<ConfigurationProblem[]>;
@@ -49,23 +46,38 @@ const checkEncryptionKey: ConfigurationCheck = async (env) => {
   ];
 };
 
-const checkBindings: ConfigurationCheck = (env) =>
-  REQUIRED_BINDINGS.filter((name) => !env[name]).map((name) =>
-    buildBlockingProblem("binding_missing", name, `The ${name} binding is missing, so yt-mcp can't run.`, `Restore the ${name} binding in wrangler.jsonc as in the repository's copy, and start yt-mcp again.`),
+/** The problem that stopped the data folder opening at start (see openEnv), named by its path. */
+export function describeDataFolderProblem(code: "data_folder_unwritable" | "database_unusable", path: string): ConfigurationProblem {
+  if (code === "data_folder_unwritable") {
+    return buildBlockingProblem(
+      code,
+      path,
+      "yt-mcp can't write to its data folder, so it can't run.",
+      "Give the container's user (uid 65532) write access to the folder: a named Docker volume has it already; for a folder from the host, run `sudo chown -R 65532:65532` on it. Then start yt-mcp again.",
+    );
+  }
+  return buildBlockingProblem(
+    code,
+    path,
+    "yt-mcp's database won't open or update, so it can't run. Its error is in the log.",
+    "Stop yt-mcp, then restore the database file from a backup, or move it (with its -wal and -shm files) out of the data folder to start fresh. Then start yt-mcp again.",
   );
+}
 
-/** Every check, in the order problems are listed. Add a check here for each new variable or binding. */
-const CONFIGURATION_CHECKS: ConfigurationCheck[] = [checkBindings, checkEncryptionKey, checkKeyMatch];
+const checkDataFolder: ConfigurationCheck = (env) => (env.DATA_FOLDER_PROBLEM ? [env.DATA_FOLDER_PROBLEM] : []);
+
+/** Every check, in the order problems are listed. Add a check here for each new variable. */
+const CONFIGURATION_CHECKS: ConfigurationCheck[] = [checkDataFolder, checkEncryptionKey, checkKeyMatch];
 
 /** Every configuration problem with this Env. */
 export async function checkConfiguration(env: Env): Promise<ConfigurationProblem[]> {
   return (await Promise.all(CONFIGURATION_CHECKS.map((check) => check(env)))).flat();
 }
 
-/** Problems already logged by this isolate, so each one is logged once. */
+/** Problems already logged by this process, so each one is logged once. */
 const loggedProblems = new Set<string>();
 
-/** Logs each problem with the `yt-mcp config:` prefix. Without `isEveryRun`, only problems this isolate hasn't logged yet. */
+/** Logs each problem with the `yt-mcp config:` prefix. Without `isEveryRun`, only problems this process hasn't logged yet. */
 export function logConfigurationProblems(problems: ConfigurationProblem[], { isEveryRun = false } = {}): void {
   for (const problem of problems) {
     const key = `${problem.code}\n${problem.variable}\n${problem.message}`;
@@ -76,7 +88,7 @@ export function logConfigurationProblems(problems: ConfigurationProblem[], { isE
   }
 }
 
-/** Checks the configuration and logs what this isolate hasn't logged yet. */
+/** Checks the configuration and logs what this process hasn't logged yet. */
 export async function readConfigurationProblems(env: Env): Promise<ConfigurationProblem[]> {
   const problems = await checkConfiguration(env);
   logConfigurationProblems(problems);

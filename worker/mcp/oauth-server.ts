@@ -3,8 +3,8 @@
 
 /**
  * The MCP server's OAuth 2.1 side, by workers-oauth-provider: discovery metadata, the token and
- * registration endpoints, and bearer checks on /mcp. Clients register with a Client ID Metadata
- * Document or, for older clients, dynamic registration. yt-mcp's own /authorize (authorize-routes.ts)
+ * registration endpoints, and bearer checks on /mcp. Clients register with dynamic registration: Client ID
+ * Metadata Documents need Cloudflare's public-internet-only fetch, which Node doesn't have. yt-mcp's own /authorize (authorize-routes.ts)
  * signs the user in with the dashboard sign-in and asks for consent.
  *
  * The issuer and resource are the origin the request arrived at, so one server is made per origin. The
@@ -14,6 +14,7 @@
 import { OAuthProvider } from "@cloudflare/workers-oauth-provider";
 import { hashSha256 } from "../crypto";
 import type { Env } from "../env";
+import type { ExecutionContext } from "../node/cloudflare-workers";
 
 export const MCP_PATH = "/mcp";
 export const AUTHORIZE_PATH = "/authorize";
@@ -65,7 +66,6 @@ export function findOAuthServer(origin: string, app: Handler, mcp: Handler): OAu
       authorizeEndpoint: AUTHORIZE_PATH,
       tokenEndpoint: TOKEN_PATH,
       clientRegistrationEndpoint: REGISTER_PATH,
-      clientIdMetadataDocumentEnabled: true,
       resourceMetadata: { resource: `${origin}${MCP_PATH}`, authorization_servers: [origin], resource_name: "yt-mcp" },
       accessTokenTTL: ACCESS_TOKEN_TTL_SECONDS,
       refreshTokenIdleTTL: REFRESH_IDLE_TTL_SECONDS,

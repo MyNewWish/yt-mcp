@@ -5,6 +5,7 @@
 // the Google client (as the YouTube Connector App), the allowed emails and an optional GitHub client.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ApiError, ConnectorDetail, SetupState } from "../../shared/api";
+import { prepareDataFolder } from "../node/node-app";
 import { createDashboardCaller, ORIGIN, type ApiCaller } from "../testing/api-client";
 import { createFakeEnv, type FakeEnv } from "../testing/fake-env";
 
@@ -143,6 +144,7 @@ describe("YT_MCP_SETUP=1", () => {
     await saveSetup({ code: first });
 
     env.YT_MCP_SETUP = "1";
+    await prepareDataFolder(env, ORIGIN); // a restart
     const reopened = await readSetup();
 
     expect(reopened.setup.isOpen).toBe(true);

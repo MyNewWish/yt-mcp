@@ -71,7 +71,7 @@ async function createUpload(client: Client, sizeBytes: number, contentType = "vi
 }
 
 /** PUTs these bytes to an upload URL. */
-async function putUpload(upload: Upload, body: BodyInit, url = upload.uploadUrl, headers: Record<string, string> = {}): Promise<Response> {
+async function putUpload(upload: Upload, body: RequestInit["body"], url = upload.uploadUrl, headers: Record<string, string> = {}): Promise<Response> {
   // Node needs duplex for a streamed body.
   const init = { method: "PUT", headers: { ...upload.headers, ...headers }, body, duplex: "half" } as RequestInit;
   return fetchApp(new Request(url, init), world.env);

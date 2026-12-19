@@ -53,7 +53,7 @@ describe("starting on a data folder", () => {
     reopened.failNext = /INSERT INTO d1_migrations/;
     await prepareDataFolder({ ...env, DB: reopened } as FakeEnv, ORIGIN);
 
-    expect(readAppliedMigrations(reopened)).toEqual(["0001_initial.sql"]);
+    expect(readAppliedMigrations(reopened)).toEqual(["0001_initial.sql", "0002_drop_step_columns.sql"]);
     expect(reopened.failNext).not.toBeNull();
   });
 

@@ -4,6 +4,7 @@
 // Dashboard sign-in with Google or GitHub, sessions, the allowlist and closing setup, through the Worker (seam 1).
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ActivityEntry, ApiError, ApiRoute, Bootstrap, Page, SetupState, Settings } from "../../shared/api";
+import { prepareDataFolder } from "../node/node-app";
 import { ORIGIN } from "../testing/api-client";
 import { fetchApp, createFakeEnv, type FakeEnv } from "../testing/fake-env";
 import { createFakeNetwork, type FakeNetwork } from "../testing/fake-network";
@@ -364,6 +365,7 @@ describe("closing setup", () => {
     await signIn(env, network, { provider: "google", email: "owner@example.com" });
 
     env.YT_MCP_SETUP = "1";
+    await prepareDataFolder(env, ORIGIN); // a restart
     const reopened = await readSetup();
     const code = readStoredCode();
     const check = await send("/api/setup/check", { method: "POST", headers: { origin: ORIGIN, "content-type": "application/json" }, body: JSON.stringify({ code }) });

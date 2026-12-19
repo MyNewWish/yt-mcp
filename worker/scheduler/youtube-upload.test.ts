@@ -10,7 +10,7 @@ import type { Media, Notification } from "../../shared/domain";
 import { prepareDataFolder } from "../node/node-app";
 import { createDashboardCaller } from "../testing/api-client";
 import { createFakeEnv, listMediaFiles } from "../testing/fake-env";
-import { createFakeYouTube, YOUTUBE_PROCESSING_CHECK, YOUTUBE_SET_THUMBNAIL } from "../testing/fake-youtube";
+import { createFakeYouTube, YOUTUBE_INSERT, YOUTUBE_PROCESSING_CHECK, YOUTUBE_SET_THUMBNAIL } from "../testing/fake-youtube";
 import { createPostingHarness, type PostingHarness } from "../testing/posting-harness";
 import { runUpkeep } from "../testing/run-upkeep";
 
@@ -161,6 +161,28 @@ describe("the custom thumbnail", () => {
 
     expect(thumbnailsMeanwhile).toBe(0);
     expect(fakeYouTube.thumbnails).toHaveLength(3);
+  });
+
+  it("renews a login that comes due during the wait before setting the thumbnail", async () => {
+    // The login lasts an hour: it isn't due at the upload, and is past due 10 minutes of checks later.
+    vi.setSystemTime(Date.now() + 50 * 60_000);
+    fakeYouTube.processingCheckCount = 20;
+
+    const postId = await postWithThumbnail();
+    const run = world.env.UPLOADS.run();
+    await waitForVideoLink(postId);
+    // One check at a time: the renewal's real async work would otherwise outrun the fake clock.
+    for (let check = 1; check <= 21; check++) {
+      await vi.advanceTimersByTimeAsync(CHECK_MS);
+      await vi.waitFor(() => expect(countRequests(YOUTUBE_PROCESSING_CHECK)).toBe(check));
+    }
+    await run;
+    const authorizationOf = (route: string) => world.network.requests.filter((r) => `${r.method} ${r.url.origin}${r.url.pathname}` === route).map((r) => r.headers.get("authorization"));
+
+    expect(authorizationOf(YOUTUBE_INSERT)).toEqual([expect.stringContaining("ya29.first")]);
+    expect(authorizationOf(YOUTUBE_SET_THUMBNAIL)).toEqual([expect.stringContaining("ya29.renewed")]);
+    expect(fakeYouTube.thumbnails).toHaveLength(1);
+    expect((await doneEvent(postId))?.message).not.toMatch(/thumbnail/);
   });
 
   it("leaves the Post done with a note when YouTube refuses it", async () => {

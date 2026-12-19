@@ -4,7 +4,7 @@
 import { fileURLToPath } from "node:url";
 import { defineConfig, type Plugin } from "vitest/config";
 
-/** Loads `.sql` files as text, as wrangler's Text rule does in the real bundle. */
+/** Loads `.sql` files as text, as the bundle does. */
 function loadSqlAsText(): Plugin {
   return {
     name: "sql-as-text",
@@ -18,7 +18,7 @@ function loadSqlAsText(): Plugin {
 export default defineConfig({
   plugins: [loadSqlAsText()],
   resolve: {
-    // The Workers runtime module, replaced by the stand-in the Node server uses.
+    // The module workers-oauth-provider imports, replaced by the stand-in the server and its bundle use.
     alias: { "cloudflare:workers": fileURLToPath(new URL("./worker/node/cloudflare-workers.ts", import.meta.url)) },
   },
   test: {

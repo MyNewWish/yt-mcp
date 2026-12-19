@@ -1,6 +1,6 @@
 {
-  // The Worker side (worker/ + shared/). Also what editors use for these folders.
+  // The server side (worker/ + shared/). Also what editors use for these folders.
   "extends": "./tsconfig.base.json",
-  "compilerOptions": { "types": ["@cloudflare/workers-types", "node"] },
+  "compilerOptions": { "types": ["node"] },
   "include": ["worker", "shared"]
 }

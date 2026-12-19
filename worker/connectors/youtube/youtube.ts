@@ -160,21 +160,22 @@ async function insertVideo(ctx: ConnectorContext, video: MediaHandle, descriptio
  * video up, with a note.
  */
 async function setThumbnailWhenProcessed(ctx: ConnectorContext, videoId: string, thumbnail: MediaHandle): Promise<Finished> {
-  const api = openYouTube(ctx.fetch, ctx.app, ctx.channel.tokens.accessToken);
+  // A fresh token for each call: the wait can outlast the login the upload used.
+  const openApi = async () => openYouTube(ctx.fetch, ctx.app, (await ctx.readAccessToken?.()) ?? ctx.channel.tokens.accessToken);
   let checkCount = 0;
   const giveUp = (reason: string): Finished => ({ spent: { quota_unit: checkCount * CHECK_UNITS }, note: `The thumbnail wasn't set: ${reason}` });
   try {
     for (;;) {
       await new Promise((resolve) => setTimeout(resolve, PROCESSING_CHECK_MS));
       checkCount++;
-      const { data } = await callLibrary("YouTube processing check", () => api.videos.list({ part: ["processingDetails"], id: [videoId] }));
+      const { data } = await callLibrary("YouTube processing check", async () => (await openApi()).videos.list({ part: ["processingDetails"], id: [videoId] }));
       const status = data.items?.[0]?.processingDetails?.processingStatus;
       if (status === "succeeded") break;
       if (status === "failed" || status === "terminated") return giveUp("YouTube couldn't process the video.");
       if (checkCount >= MAX_PROCESSING_CHECK_COUNT) return giveUp("YouTube was still processing the video after 30 minutes.");
     }
     const body = Readable.fromWeb((await thumbnail.open()) as unknown as NodeReadableStream<Uint8Array>);
-    await callLibrary("YouTube thumbnail", () => api.thumbnails.set({ videoId, media: { mimeType: thumbnail.type, body } }));
+    await callLibrary("YouTube thumbnail", async () => (await openApi()).thumbnails.set({ videoId, media: { mimeType: thumbnail.type, body } }));
     return { spent: { quota_unit: checkCount * CHECK_UNITS + THUMBNAIL_UNITS }, note: null };
   } catch (error) {
     return giveUp(error instanceof Error ? error.message : String(error));

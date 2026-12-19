@@ -328,17 +328,18 @@ export type ConfigurationProblemSeverity = (typeof CONFIGURATION_PROBLEM_SEVERIT
 
 /** What kind of configuration problem it is: stable, unlike the message. */
 export const CONFIGURATION_PROBLEM_CODES = [
-  "binding_missing",
+  "data_folder_unwritable",
+  "database_unusable",
   "encryption_key_weak",
   "key_mismatch",
 ] as const;
 /** One of CONFIGURATION_PROBLEM_CODES. */
 export type ConfigurationProblemCode = (typeof CONFIGURATION_PROBLEM_CODES)[number];
 
-/** A Worker variable, secret or binding that is missing or wrong. Never includes the value. */
+/** An environment variable or the data folder, missing or wrong. Never includes a secret's value. */
 export interface ConfigurationProblem {
   code: ConfigurationProblemCode;
-  /** The variable's or binding's name. */
+  /** The variable's name, or the data folder's or database's path. */
   variable: string;
   severity: ConfigurationProblemSeverity;
   /** What's wrong, in plain words. */

@@ -3,41 +3,22 @@
 
 /**
  * The Node server: yt-mcp's app and the built dashboard on PORT (8787), with its data in DATA_DIR
- * (`/data` in Docker): the database `yt-mcp.db` and the `media` folder. Start it with
- * `--import ./worker/node/module-hooks.ts` (see `npm run dev`).
+ * (`/data` in Docker). The dashboard is the `dist` folder beside this file's folder: `../dist` from
+ * `worker/server.ts` in development, and from the bundle's `server/` folder (see scripts/bundle.mjs).
+ * In development start it with `--import ./worker/node/module-hooks.ts` (see `npm run dev`).
  */
-import { mkdirSync } from "node:fs";
-import { join } from "node:path";
+import "./node/quiet-warnings";
 import { fileURLToPath } from "node:url";
 import { serve } from "@hono/node-server";
-import type { Env } from "./env";
 import { startHousekeeping } from "./maintenance/housekeeping";
-import { createNodeApp, prepareDataFolder } from "./node/node-app";
-import { runUpload } from "./scheduler/run-post";
-import { UploadQueue } from "./scheduler/upload-queue";
-import { MediaFolder } from "./storage/media-folder";
-import { SqliteDatabase } from "./storage/sqlite-database";
-import { SqliteKV } from "./storage/sqlite-kv";
+import { createNodeApp, openEnv, prepareDataFolder } from "./node/node-app";
 
 const port = Number(process.env.PORT || 8787);
 // Every interface, as Docker's published port needs; `npm run dev` sets HOST=localhost.
 const hostname = process.env.HOST || "0.0.0.0";
-const dataDir = process.env.DATA_DIR || "/data";
 const staticDir = fileURLToPath(new URL("../dist", import.meta.url).href);
 
-mkdirSync(dataDir, { recursive: true });
-const db = new SqliteDatabase(join(dataDir, "yt-mcp.db"));
-const env = {
-  DB: db,
-  MEDIA: new MediaFolder(join(dataDir, "media")),
-  OAUTH_KV: new SqliteKV(db.sqlite),
-  UPLOADS: new UploadQueue((postId) => runUpload(env, postId)),
-  // The dashboard is served by the Node app, not a binding; set so the binding check passes until ticket 07.
-  ASSETS: {},
-  ENCRYPTION_KEY: process.env.ENCRYPTION_KEY ?? "",
-  YT_MCP_SETUP: process.env.YT_MCP_SETUP,
-} as unknown as Env;
-
+const env = await openEnv(process.env.DATA_DIR || "/data", process.env);
 await prepareDataFolder(env, `http://localhost:${port}`);
 const housekeeping = startHousekeeping(env);
 const server = serve({ fetch: createNodeApp(env, staticDir).fetch, port, hostname }, () => console.log(`yt-mcp listening on http://localhost:${port}`));
@@ -46,7 +27,7 @@ const server = serve({ fetch: createNodeApp(env, staticDir).fetch, port, hostnam
 function stop(): void {
   clearInterval(housekeeping);
   server.close(() => {
-    db.close();
+    env.DB?.close();
     process.exit(0);
   });
 }

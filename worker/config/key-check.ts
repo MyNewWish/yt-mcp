@@ -11,6 +11,7 @@ import { findEncryptedSample } from "../channels/encrypted-sample";
 import { decryptJson, signText } from "../crypto";
 import type { Env } from "../env";
 import { raiseNotification } from "../notifications/notification-store";
+import type { SqliteDatabase } from "../storage/sqlite-database";
 
 const KEY_CHECK_PURPOSE = "key-check";
 const KEY_CHECK_TEXT = "yt-mcp encryption key check";
@@ -20,8 +21,8 @@ const NOTIFIED_SETTING = "encryption_key_mismatch_notified";
 
 const KEY_MISMATCH_MESSAGE = "ENCRYPTION_KEY doesn't match the key your saved logins and Connector App secrets were encrypted with, so yt-mcp can't read them.";
 const KEY_MISMATCH_FIX =
-  "If it was changed by mistake, put the previous ENCRYPTION_KEY back in `.dev.vars` (or the container's environment) and everything works again. " +
-  "To start over with the new key instead, stop yt-mcp, delete its local state (`.wrangler/state`, or the Docker volume), start it again, then save each Connector App and connect each Channel again.";
+  "If it was changed by mistake, put the previous ENCRYPTION_KEY back in the container's environment and everything works again. " +
+  "To start over with the new key instead, stop yt-mcp, delete its data (the Docker volume, or `.data` for `npm run dev`), start it again, then save each Connector App and connect each Channel again.";
 
 /** Saved data can't be decrypted with the current ENCRYPTION_KEY. */
 export class KeyMismatchError extends Error {
@@ -60,7 +61,7 @@ async function notifyKeyMismatch(env: Env): Promise<void> {
   }).run();
 }
 
-async function storeKeyCheck(db: D1Database, check: string): Promise<void> {
+async function storeKeyCheck(db: SqliteDatabase, check: string): Promise<void> {
   await db.batch([
     db
       .prepare("INSERT INTO settings (key, value, updated_at) VALUES (?, ?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at")

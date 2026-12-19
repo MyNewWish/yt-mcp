@@ -10,6 +10,7 @@ import type { ChannelId, BudgetAction, BudgetCost, BudgetStatus, ConnectorId } f
 import type { RateLimit } from "../../shared/connector-data";
 import { findStartOfDay } from "../../shared/wall-time";
 import type { AnyConnector } from "../connector";
+import type { SqliteDatabase, Statement } from "../storage/sqlite-database";
 
 const DAY_MS = 86_400_000;
 /** Where "pacific_midnight" limits reset (YouTube's quota). */
@@ -44,7 +45,7 @@ function findNextReset(limit: RateLimit, at: number): number {
   return findLastReset(limit, last + DAY_MS + 3 * 3_600_000);
 }
 
-async function listUsage(db: D1Database, connectorId: ConnectorId, channelId: ChannelId, limit: RateLimit, at: number): Promise<UsageRow[]> {
+async function listUsage(db: SqliteDatabase, connectorId: ConnectorId, channelId: ChannelId, limit: RateLimit, at: number): Promise<UsageRow[]> {
   const scope = limit.scope === "channel" ? "AND channel_id = ?" : "";
   const { results } = await db
     .prepare(`SELECT amount, used_at FROM budget_usage WHERE connector_id = ? ${scope} AND action = ? AND used_at > ? AND used_at <= ? ORDER BY used_at`)
@@ -75,13 +76,13 @@ function findFitAt(limit: RateLimit, rows: UsageRow[], cost: number, at: number)
   return at + limit.windowMs;
 }
 
-async function listAllowances(db: D1Database, connectorId: ConnectorId, channelId: ChannelId): Promise<AllowanceRow[]> {
+async function listAllowances(db: SqliteDatabase, connectorId: ConnectorId, channelId: ChannelId): Promise<AllowanceRow[]> {
   const { results } = await db.prepare("SELECT * FROM network_allowances WHERE connector_id = ? AND channel_id = ?").bind(connectorId, channelId).all<AllowanceRow>();
   return results;
 }
 
 /** Every limit's standing for one Channel at `at`: declared limits first, then any the network reported. */
-export async function readBudgetStatuses(db: D1Database, connector: AnyConnector, channelId: ChannelId, at: number): Promise<BudgetStatus[]> {
+export async function readBudgetStatuses(db: SqliteDatabase, connector: AnyConnector, channelId: ChannelId, at: number): Promise<BudgetStatus[]> {
   const declared = await Promise.all(
     connector.rateLimits.map(async (limit): Promise<BudgetStatus> => {
       const rows = await listUsage(db, connector.id, channelId, limit, at);
@@ -123,7 +124,7 @@ export interface BudgetFit {
 }
 
 /** The earliest time at or after `at` that `cost` fits every limit of this Channel. */
-export async function findEarliestFit(db: D1Database, connector: AnyConnector, channelId: ChannelId, cost: BudgetCost, at: number): Promise<BudgetFit> {
+export async function findEarliestFit(db: SqliteDatabase, connector: AnyConnector, channelId: ChannelId, cost: BudgetCost, at: number): Promise<BudgetFit> {
   const allowances = await listAllowances(db, connector.id, channelId);
   let candidateAt = at;
   let blockingLimit: RateLimit | null = null;
@@ -146,7 +147,7 @@ export async function findEarliestFit(db: D1Database, connector: AnyConnector, c
 }
 
 /** Reserves one post when an attempt starts; a statement for the claim's batch. */
-export function reservePost(db: D1Database, connectorId: ConnectorId, channelId: ChannelId, postId: string, at: number): D1PreparedStatement {
+export function reservePost(db: SqliteDatabase, connectorId: ConnectorId, channelId: ChannelId, postId: string, at: number): Statement {
   return db
     .prepare(
       `INSERT INTO budget_usage (connector_id, channel_id, post_id, action, amount, used_at)
@@ -156,12 +157,12 @@ export function reservePost(db: D1Database, connectorId: ConnectorId, channelId:
 }
 
 /** Gives back a failed attempt's post; a statement for the outcome's batch. */
-export function releasePost(db: D1Database, postId: string): D1PreparedStatement {
+export function releasePost(db: SqliteDatabase, postId: string): Statement {
   return db.prepare("DELETE FROM budget_usage WHERE post_id = ? AND action = 'post'").bind(postId);
 }
 
 /** Records what an upload spent beyond the post itself (uploads, quota units); statements for the outcome's batch. */
-export function recordSpending(db: D1Database, connectorId: ConnectorId, channelId: ChannelId, postId: string, spent: BudgetCost, at: number): D1PreparedStatement[] {
+export function recordSpending(db: SqliteDatabase, connectorId: ConnectorId, channelId: ChannelId, postId: string, spent: BudgetCost, at: number): Statement[] {
   return Object.entries(spent)
     .filter(([action, amount]) => action !== "post" && amount && amount > 0)
     .map(([action, amount]) =>

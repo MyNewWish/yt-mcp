@@ -1,9 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 MyNewWish LLC <https://mynewwish.com>
 
-// Configuration problems in Workers Logs, through the Worker (seam 1): once per isolate, and again
-// on every cron run. Its own file, because each test file is a fresh isolate.
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+// Configuration problems in the log, through the app (seam 1): once per process, and again on every
+// housekeeping run. Its own file, because each test file is a fresh process.
+import { mkdtempSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, inject, it, vi } from "vitest";
+import { openEnv, prepareDataFolder } from "../node/node-app";
 import { ORIGIN } from "../testing/api-client";
 import { fetchApp, createFakeEnv, type FakeEnv } from "../testing/fake-env";
 import { createFakeNetwork } from "../testing/fake-network";
@@ -28,7 +31,7 @@ function runCron(env: FakeEnv) {
 }
 
 describe("logging configuration problems", () => {
-  it("logs a problem once across requests in one isolate, and again on each maintenance run", async () => {
+  it("logs a problem once across requests in one process, and again on each maintenance run", async () => {
     const env = createFakeEnv();
     env.ENCRYPTION_KEY = "short-key";
 
@@ -43,11 +46,15 @@ describe("logging configuration problems", () => {
     expect(afterCrons.join("\n")).not.toContain("short-key");
   });
 
-  it("stops the maintenance run early when the database binding is missing", async () => {
-    const env = createFakeEnv() as Partial<ReturnType<typeof createFakeEnv>>;
-    delete env.DB;
+  it("logs an unusable data folder on each maintenance run, which then stops", async () => {
+    const dataDir = mkdtempSync(join(inject("testRoot"), "data-"));
+    writeFileSync(join(dataDir, "yt-mcp.db"), "this is not a database, just text that fills the file's header and more");
+    const env = await openEnv(dataDir, {});
 
+    await prepareDataFolder(env, ORIGIN);
     await expect(runCron(env as FakeEnv)).resolves.toBeUndefined();
-    expect(logs.some((line) => line.startsWith("yt-mcp config: blocking DB:"))).toBe(true);
+    await runCron(env as FakeEnv);
+
+    expect(logs.filter((line) => line.startsWith(`yt-mcp config: blocking ${join(dataDir, "yt-mcp.db")}:`))).toHaveLength(2);
   });
 });

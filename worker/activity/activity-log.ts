@@ -9,6 +9,7 @@ import type { MiddlewareHandler } from "hono";
 import type { ActivityAction, ActivityEntry, ActivityOutcome, ActivitySource, ActivityTarget, ActivityTargetKind, ActivityVia, Page } from "../../shared/api";
 import type { Channel, ActivityEntryId, JsonObject, ConnectorId } from "../../shared/domain";
 import type { AppEnv } from "../http/app-env";
+import type { SqliteDatabase } from "../storage/sqlite-database";
 
 /** How long entries are kept before housekeeping deletes them. */
 export const ACTIVITY_RETENTION_MS = 90 * 86_400_000;
@@ -83,7 +84,7 @@ export function attachActor(): MiddlewareHandler<AppEnv> {
  * Writes one Activity entry. Best-effort: a failed insert is logged and never fails the action that
  * called it, so call it after the action's own change has succeeded.
  */
-export async function recordActivity(db: D1Database, actor: Actor, input: ActivityInput, now = Date.now()): Promise<void> {
+export async function recordActivity(db: SqliteDatabase, actor: Actor, input: ActivityInput, now = Date.now()): Promise<void> {
   try {
     await db
       .prepare(
@@ -114,7 +115,7 @@ export async function recordActivity(db: D1Database, actor: Actor, input: Activi
 }
 
 /** Records one channel_connect entry per Channel a connection saved, as both ways of connecting do. */
-export async function recordChannelsConnected(db: D1Database, actor: Actor, connectorId: ConnectorId, channels: Channel[]): Promise<void> {
+export async function recordChannelsConnected(db: SqliteDatabase, actor: Actor, connectorId: ConnectorId, channels: Channel[]): Promise<void> {
   for (const channel of channels) {
     await recordActivity(db, actor, { action: "channel_connect", target: { kind: "channel", id: channel.id, label: channel.label }, detail: { connectorId } });
   }
@@ -141,7 +142,7 @@ function toActivityEntry(row: ActivityRow): ActivityEntry {
 }
 
 /** Every entry, newest first, a page at a time; the cursor is opaque to callers. */
-export async function listActivity(db: D1Database, cursor: string | undefined): Promise<Page<ActivityEntry>> {
+export async function listActivity(db: SqliteDatabase, cursor: string | undefined): Promise<Page<ActivityEntry>> {
   const beforeId = cursor ? Number(cursor) : Number.MAX_SAFE_INTEGER;
   const { results } = await db
     .prepare(
@@ -160,6 +161,6 @@ export async function listActivity(db: D1Database, cursor: string | undefined): 
 }
 
 /** Deletes entries past the retention period; run from housekeeping, as one statement. */
-export async function deleteOldActivity(db: D1Database, now: number): Promise<void> {
+export async function deleteOldActivity(db: SqliteDatabase, now: number): Promise<void> {
   await db.prepare("DELETE FROM activity WHERE at < ?").bind(now - ACTIVITY_RETENTION_MS).run();
 }

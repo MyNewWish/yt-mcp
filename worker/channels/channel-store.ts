@@ -12,6 +12,7 @@ import { readBudgetStatuses } from "../budgets/budget-store";
 import { createId } from "../ids";
 import type { AnyConnector, ConnectedChannel } from "../connector";
 import { findConnector } from "../connectors/registry";
+import type { SqliteDatabase, Statement } from "../storage/sqlite-database";
 
 const DAY_MS = 86_400_000;
 
@@ -59,24 +60,24 @@ function toChannel(row: ChannelRow): Channel {
 }
 
 /** A Channel as the dashboard sees it, with its remaining Budgets. */
-export async function toChannelSummary(db: D1Database, channel: Channel, now: Millis): Promise<ChannelSummary> {
+export async function toChannelSummary(db: SqliteDatabase, channel: Channel, now: Millis): Promise<ChannelSummary> {
   const reconnectInDays = channel.reconnectAt === null ? null : Math.max(0, Math.ceil((channel.reconnectAt - now) / DAY_MS));
   const connector = findConnector(channel.connectorId);
   return { ...channel, reconnectInDays, budgets: connector ? await readBudgetStatuses(db, connector, channel.id, now) : [] };
 }
 
 /** Every Channel, oldest first. */
-export async function listChannels(db: D1Database): Promise<Channel[]> {
+export async function listChannels(db: SqliteDatabase): Promise<Channel[]> {
   const { results } = await db.prepare(`${CHANNELS_WITH_CONNECTION} ORDER BY ch.created_at, ch.id`).all<ChannelRow>();
   return results.map(toChannel);
 }
 
-function findChannelRow(db: D1Database, id: ChannelId): Promise<ChannelRow | null> {
+function findChannelRow(db: SqliteDatabase, id: ChannelId): Promise<ChannelRow | null> {
   return db.prepare(`${CHANNELS_WITH_CONNECTION} WHERE ch.id = ?`).bind(id).first<ChannelRow>();
 }
 
 /** One Channel, or null. */
-export async function findChannel(db: D1Database, id: ChannelId): Promise<Channel | null> {
+export async function findChannel(db: SqliteDatabase, id: ChannelId): Promise<Channel | null> {
   const row = await findChannelRow(db, id);
   return row ? toChannel(row) : null;
 }
@@ -114,7 +115,7 @@ function toConnection(row: ConnectionRow, channelIds: ChannelId[]): Connection {
 }
 
 /** Every Connection, newest first, with the Channels it reaches. */
-export async function listConnections(db: D1Database): Promise<Connection[]> {
+export async function listConnections(db: SqliteDatabase): Promise<Connection[]> {
   const [{ results: rows }, { results: links }] = await Promise.all([
     db.prepare("SELECT * FROM connections ORDER BY connected_at DESC, id DESC").all<ConnectionRow>(),
     db.prepare("SELECT cc.connection_id, cc.channel_id FROM connection_channels cc JOIN channels ch ON ch.id = cc.channel_id ORDER BY ch.created_at, ch.id").all<{ connection_id: string; channel_id: string }>(),
@@ -188,7 +189,7 @@ export interface ChannelChanges {
 }
 
 /** Changes a Channel; returns it, or null when it doesn't exist. */
-export async function updateChannel(db: D1Database, id: ChannelId, changes: ChannelChanges): Promise<Channel | null> {
+export async function updateChannel(db: SqliteDatabase, id: ChannelId, changes: ChannelChanges): Promise<Channel | null> {
   const result = await db
     .prepare("UPDATE channels SET label = COALESCE(?, label), is_paused = COALESCE(?, is_paused), field_settings = COALESCE(?, field_settings) WHERE id = ?")
     .bind(changes.label ?? null, changes.isPaused === undefined ? null : Number(changes.isPaused), changes.fieldSettings ? JSON.stringify(changes.fieldSettings) : null, id)
@@ -197,12 +198,12 @@ export async function updateChannel(db: D1Database, id: ChannelId, changes: Chan
 }
 
 /** Marks a Connection as needing a reconnect, as one statement of a batch. Its Channels move to their next Connection. */
-export function markConnectionNeedsReconnect(db: D1Database, id: ConnectionId): D1PreparedStatement {
+export function markConnectionNeedsReconnect(db: SqliteDatabase, id: ConnectionId): Statement {
   return db.prepare("UPDATE connections SET status = 'needs_reconnect' WHERE id = ?").bind(id);
 }
 
 /** Removes a Connection and its login; returns the Channels no other Connection reaches, which go too. Null when it didn't exist. */
-export async function deleteConnection(db: D1Database, id: ConnectionId): Promise<Channel[] | null> {
+export async function deleteConnection(db: SqliteDatabase, id: ConnectionId): Promise<Channel[] | null> {
   const orphans = await db
     .prepare(
       `${CHANNELS_WITH_CONNECTION} WHERE ch.id IN (SELECT channel_id FROM connection_channels WHERE connection_id = ?1)
@@ -219,7 +220,7 @@ export async function deleteConnection(db: D1Database, id: ConnectionId): Promis
 }
 
 /** How many Channels each Connector has. */
-export async function countChannelsByConnector(db: D1Database): Promise<Map<ConnectorId, number>> {
+export async function countChannelsByConnector(db: SqliteDatabase): Promise<Map<ConnectorId, number>> {
   const { results } = await db.prepare("SELECT connector_id, COUNT(*) AS n FROM channels GROUP BY connector_id").all<{ connector_id: string; n: number }>();
   return new Map(results.map((r) => [r.connector_id, r.n]));
 }

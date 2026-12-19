@@ -2,8 +2,8 @@
 // Copyright (c) 2026 MyNewWish LLC <https://mynewwish.com>
 
 /**
- * Versioned schema migrations, bundled into the Worker and applied on the first request after a deploy.
- * Files use wrangler's naming (NNNN_name.sql) so `wrangler d1 migrations apply` also works by hand.
+ * Versioned schema migrations, bundled into the server and applied at start.
+ * Files are named NNNN_name.sql.
  */
 /** A versioned schema change. */
 export interface Migration {

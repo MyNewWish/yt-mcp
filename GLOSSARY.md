@@ -13,4 +13,4 @@
 | **Media** | An uploaded video or image file, stored in the data folder until every Post using it has uploaded. | asset, attachment |
 | **Activity** | The record of what the dashboard and each MCP client did. Kept 90 days. | audit log, history (as identifiers) |
 | **Activity entry** | One action in the Activity: who (the dashboard or a named MCP client), what and to which target, and whether it worked. | audit record, event |
-| **Configuration problem** | An environment variable or binding that is missing or wrong, named with what to do about it. **Blocking** ones stop the app; **warnings** show in a dashboard banner. | config error, misconfiguration (as identifiers) |
+| **Configuration problem** | An environment variable or the data folder, missing or wrong, named with what to do about it. **Blocking** ones stop the app; **warnings** show in a dashboard banner. | config error, misconfiguration (as identifiers) |

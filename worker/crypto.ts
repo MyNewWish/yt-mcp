@@ -5,6 +5,8 @@
  * Encryption, signing and random tokens, all from Web Crypto. Keys are derived from ENCRYPTION_KEY per
  * purpose, so one secret never serves two uses.
  */
+import type { webcrypto } from "node:crypto";
+
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 
@@ -34,10 +36,10 @@ export async function hashSha256(text: string): Promise<string> {
   return encodeBase64Url(await crypto.subtle.digest("SHA-256", encoder.encode(text)));
 }
 
-const keyCache = new Map<string, Promise<CryptoKey>>();
+const keyCache = new Map<string, Promise<webcrypto.CryptoKey>>();
 
 /** A key for one purpose, derived from the secret. */
-function deriveKey(secret: string, purpose: string, usage: "aes" | "hmac"): Promise<CryptoKey> {
+function deriveKey(secret: string, purpose: string, usage: "aes" | "hmac"): Promise<webcrypto.CryptoKey> {
   const cacheKey = `${purpose}:${usage}:${secret}`;
   let key = keyCache.get(cacheKey);
   if (!key) {

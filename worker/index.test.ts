@@ -1,34 +1,20 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 MyNewWish LLC <https://mynewwish.com>
 
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import { createDashboardCaller, ORIGIN } from "./testing/api-client";
-import type { Env } from "./env";
-import { createFakeEnv, writeTestDashboard, type TestDatabase } from "./testing/fake-env";
-import { runUpkeep } from "./testing/run-upkeep";
+import { createFakeEnv, fetchApp } from "./testing/fake-env";
 
-/** A fresh copy of the app's modules, as a new process would load them, built as the Node server builds it. */
+/** The app, as the Node server builds and starts it. */
 async function loadWorker() {
-  vi.resetModules();
-  const { createNodeApp } = await import("./node/node-app");
-  return { fetch: (request: Request, env: Env) => createNodeApp(env, writeTestDashboard()).fetch(request) };
+  return { fetch: fetchApp };
 }
 
 function buildRequest(path: string): Request {
   return new Request(`${ORIGIN}${path}`);
 }
 
-function readAppliedMigrations(db: TestDatabase): string[] {
-  return db.rows<{ name: string }>("SELECT name FROM d1_migrations ORDER BY id").map((r) => r.name);
-}
-
-function readTableNames(db: TestDatabase): string[] {
-  return db
-    .rows<{ name: string }>("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name")
-    .map((r) => r.name);
-}
-
-describe("the Worker", () => {
+describe("the app", () => {
   it("answers an unknown route with a not_found error and the security headers", async () => {
     const worker = await loadWorker();
     const response = await worker.fetch(buildRequest("/auth/nothing-here"), createFakeEnv());
@@ -41,69 +27,9 @@ describe("the Worker", () => {
     expect(response.headers.get("x-content-type-options")).toBe("nosniff");
     expect(response.headers.get("referrer-policy")).toBe("strict-origin-when-cross-origin");
   });
-
-  it("applies the bundled migrations on the first request and records each one", async () => {
-    const worker = await loadWorker();
-    const env = createFakeEnv();
-
-    await worker.fetch(buildRequest("/api/setup"), env);
-
-    expect(readAppliedMigrations(env.DB)).toEqual(["0001_initial.sql"]);
-    expect(readTableNames(env.DB)).toContain("settings");
-  });
-
-  it("does not touch the schema again on later requests", async () => {
-    const worker = await loadWorker();
-    const env = createFakeEnv();
-    await worker.fetch(buildRequest("/api/setup"), env);
-    env.DB.failNext = /d1_migrations/;
-
-    const response = await worker.fetch(buildRequest("/api/setup"), env);
-
-    expect(response.status).toBe(200);
-    expect(env.DB.failNext).not.toBeNull();
-  });
-
-  it("runs each migration once when several isolates get their first request at the same time", async () => {
-    const env = createFakeEnv();
-    const isolates = [await loadWorker(), await loadWorker(), await loadWorker()];
-    const requests = isolates.flatMap((worker) => [
-      worker.fetch(buildRequest("/api/setup"), env),
-      worker.fetch(buildRequest("/api/setup"), env),
-    ]);
-
-    const responses = await Promise.all(requests);
-
-    expect(responses.map((r) => r.status)).toEqual([200, 200, 200, 200, 200, 200]);
-    expect(readAppliedMigrations(env.DB)).toEqual(["0001_initial.sql"]);
-  });
-
-  it("answers 500 while the database is unreachable and migrates on the next request", async () => {
-    const worker = await loadWorker();
-    const env = createFakeEnv();
-    env.DB.failNext = /d1_migrations/;
-
-    const failed = await worker.fetch(buildRequest("/api/setup"), env);
-    const next = await worker.fetch(buildRequest("/api/setup"), env);
-
-    expect(failed.status).toBe(500);
-    expect(await failed.json()).toEqual({
-      error: { code: "internal", message: "The database isn't ready. Try again in a moment.", field: null },
-    });
-    expect(next.status).toBe(200);
-    expect(readAppliedMigrations(env.DB)).toEqual(["0001_initial.sql"]);
-  });
-
-  it("applies migrations from a housekeeping run too", async () => {
-    const env = createFakeEnv();
-
-    await runUpkeep(env);
-
-    expect(readAppliedMigrations(env.DB)).toEqual(["0001_initial.sql"]);
-  });
 });
 
-describe("who the Worker answers", () => {
+describe("who the app answers", () => {
   it.each(["http://localhost:8787", "http://127.0.0.1:8787", "http://host.docker.internal:8787"])("answers a request addressed to %s", async (origin) => {
     const worker = await loadWorker();
 

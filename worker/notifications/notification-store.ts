@@ -5,6 +5,7 @@
 import type { Page } from "../../shared/api";
 import type { ChannelId, Notification, NotificationId, NotificationKind, PostId } from "../../shared/domain";
 import { createId } from "../ids";
+import type { SqliteDatabase, Statement } from "../storage/sqlite-database";
 
 /** A notifications row as stored. */
 export interface NotificationRow {
@@ -35,7 +36,7 @@ const PAGE_SIZE = 50;
  * A statement that raises a Notification, for a batch. Raising the same one twice (a replayed outcome)
  * adds nothing: same kind, Post, Channel and time.
  */
-export function raiseNotification(db: D1Database, input: NotificationInput): D1PreparedStatement {
+export function raiseNotification(db: SqliteDatabase, input: NotificationInput): Statement {
   return db
     .prepare(
       `INSERT INTO notifications (id, kind, message, suggestion, post_id, channel_id, created_at)
@@ -59,7 +60,7 @@ function toNotification(row: NotificationRow): Notification {
 }
 
 /** Newest first, a page at a time; the cursor is opaque to callers. */
-export async function listNotifications(db: D1Database, cursor: string | undefined): Promise<Page<Notification>> {
+export async function listNotifications(db: SqliteDatabase, cursor: string | undefined): Promise<Page<Notification>> {
   const beforeSeq = cursor ? Number(cursor) : Number.MAX_SAFE_INTEGER;
   const { results } = await db
     .prepare("SELECT * FROM notifications WHERE seq < ? ORDER BY seq DESC LIMIT ?")
@@ -70,12 +71,12 @@ export async function listNotifications(db: D1Database, cursor: string | undefin
 }
 
 /** How many the user hasn't read. */
-export async function countUnreadNotifications(db: D1Database): Promise<number> {
+export async function countUnreadNotifications(db: SqliteDatabase): Promise<number> {
   return (await db.prepare("SELECT COUNT(*) AS count FROM notifications WHERE read_at IS NULL").first<{ count: number }>())?.count ?? 0;
 }
 
 /** Marks some, or all, as read. */
-export async function markNotificationsRead(db: D1Database, ids: readonly string[] | "all", now: number): Promise<void> {
+export async function markNotificationsRead(db: SqliteDatabase, ids: readonly string[] | "all", now: number): Promise<void> {
   if (ids === "all") {
     await db.prepare("UPDATE notifications SET read_at = ? WHERE read_at IS NULL").bind(now).run();
     return;

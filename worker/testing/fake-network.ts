@@ -42,7 +42,7 @@ export function matchesRoute(pattern: string, route: string): boolean {
 export function createFakeNetwork(routes: Record<string, FakeHandler> = {}): FakeNetwork {
   const table = new Map(Object.entries(routes));
   const requests: RecordedRequest[] = [];
-  const fakeFetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+  const fakeFetch = (async (input: string | URL | Request, init?: RequestInit) => {
     const request = new Request(input, init);
     const url = new URL(request.url);
     const body = request.method === "GET" || request.method === "HEAD" ? "" : await request.clone().text();

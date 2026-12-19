@@ -2,7 +2,7 @@
 // Copyright (c) 2026 MyNewWish LLC <https://mynewwish.com>
 
 /**
- * The media bucket binding as a folder: the slice of R2's API the app uses. A streamed put writes to
+ * Media files in a folder, named by key. A streamed put writes to
  * a `.part` file and renames it when every byte has arrived, so a cut-short upload leaves no file.
  */
 import { randomUUID } from "node:crypto";
@@ -13,11 +13,24 @@ import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { MediaRejectedError } from "../media/media-store";
 
+/** A stored file. */
+export interface MediaObject {
+  key: string;
+  size: number;
+}
+
+/** A stored file being read: its bytes, or the requested range of them. */
+export interface MediaObjectBody extends MediaObject {
+  range: { offset: number; length: number };
+  httpEtag: string;
+  body: ReadableStream<Uint8Array>;
+}
+
 /** The length each FixedLengthStream's readable side was made with, so put can check the disk first. */
 const declaredLengths = new WeakMap<object, number>();
 
-/** Workers' FixedLengthStream: a pass-through that errors unless exactly `length` bytes go through. */
-class NodeFixedLengthStream extends TransformStream<Uint8Array, Uint8Array> {
+/** A pass-through that errors unless exactly `length` bytes go through; put needs a stream body to come through one. */
+export class FixedLengthStream extends TransformStream<Uint8Array, Uint8Array> {
   constructor(length: number) {
     let seen = 0;
     super({
@@ -33,23 +46,15 @@ class NodeFixedLengthStream extends TransformStream<Uint8Array, Uint8Array> {
     declaredLengths.set(this.readable, length);
   }
 }
-const runtime = globalThis as { FixedLengthStream?: unknown };
-runtime.FixedLengthStream ??= NodeFixedLengthStream;
 
-/** Reads "bytes=a-b", "bytes=a-" and "bytes=-n" into an offset and length. */
-function parseRange(range: R2Range | Headers | undefined, size: number): { offset: number; length: number } | null {
-  if (!range) return null;
-  if (range instanceof Headers) {
-    const match = /^bytes=(\d*)-(\d*)$/.exec(range.get("range") ?? "");
-    if (!match) return null;
-    const [, start, end] = match;
-    if (!start) return { offset: size - Number(end), length: Number(end) };
-    const offset = Number(start);
-    return { offset, length: Math.min(end ? Number(end) + 1 : size, size) - offset };
-  }
-  if ("suffix" in range) return { offset: size - range.suffix, length: range.suffix };
-  const offset = range.offset ?? 0;
-  return { offset, length: range.length ?? size - offset };
+/** Reads a Range header's "bytes=a-b", "bytes=a-" and "bytes=-n" into an offset and length. */
+function parseRange(headers: Headers | undefined, size: number): { offset: number; length: number } | null {
+  const match = /^bytes=(\d*)-(\d*)$/.exec(headers?.get("range") ?? "");
+  if (!match) return null;
+  const [, start, end] = match;
+  if (!start) return { offset: size - Number(end), length: Number(end) };
+  const offset = Number(start);
+  return { offset, length: Math.min(end ? Number(end) + 1 : size, size) - offset };
 }
 
 function formatGigabytes(bytes: number): string {
@@ -73,7 +78,7 @@ export class MediaFolder {
     return join(this.dir, key);
   }
 
-  async put(key: string, body: ReadableStream | ArrayBuffer | Uint8Array | string, _options?: R2PutOptions): Promise<R2Object> {
+  async put(key: string, body: ReadableStream | ArrayBuffer | Uint8Array | string): Promise<MediaObject> {
     const path = this.pathOf(key);
     const size = body instanceof ReadableStream ? declaredLengths.get(body) : typeof body === "string" ? Buffer.byteLength(body) : body.byteLength;
     if (size === undefined) throw new Error("Stream a body through a FixedLengthStream, so its size is known before writing.");
@@ -88,20 +93,20 @@ export class MediaFolder {
       await rm(part, { force: true });
       throw error;
     }
-    return { key, size } as R2Object;
+    return { key, size };
   }
 
-  async head(key: string): Promise<R2Object | null> {
+  async head(key: string): Promise<MediaObject | null> {
     const size = await this.readSize(key);
-    return size === null ? null : ({ key, size } as R2Object);
+    return size === null ? null : { key, size };
   }
 
-  async get(key: string, options?: { range?: R2Range | Headers }): Promise<R2ObjectBody | null> {
+  async get(key: string, options?: { range?: Headers }): Promise<MediaObjectBody | null> {
     const size = await this.readSize(key);
     if (size === null) return null;
     const range = parseRange(options?.range, size) ?? { offset: 0, length: size };
     const file = createReadStream(this.pathOf(key), { start: range.offset, end: range.offset + range.length - 1 });
-    return { key, size, range, httpEtag: `"${key}-${size}"`, body: Readable.toWeb(file) } as unknown as R2ObjectBody;
+    return { key, size, range, httpEtag: `"${key}-${size}"`, body: Readable.toWeb(file) as ReadableStream<Uint8Array> };
   }
 
   async delete(keys: string | string[]): Promise<void> {

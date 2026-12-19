@@ -1,12 +1,14 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 MyNewWish LLC <https://mynewwish.com>
 
-/** Media in D1 and R2: storing uploads and thumbnails, describing them, and opening them for uploads. */
+/** Media in the database and the media folder: storing uploads and thumbnails, describing them, and opening them for uploads. */
 import { MAX_THUMBNAIL_BYTES, MAX_UPLOAD_BYTES, MEDIA_TYPES, type Media, type MediaId, type MediaKind, type MediaType } from "../../shared/domain";
 import type { Env } from "../env";
 import { createId } from "../ids";
 import type { MediaHandle } from "../connector";
 import { createMediaLink } from "./media-links";
+import { FixedLengthStream } from "../storage/media-folder";
+import type { SqliteDatabase } from "../storage/sqlite-database";
 
 /** A media row as stored. */
 export interface MediaRow {
@@ -59,12 +61,12 @@ export function checkUpload(input: Pick<UploadInput, "type" | "sizeBytes">): Med
   return input.type as MediaType;
 }
 
-/** Streams a body into R2 without holding it in memory. */
-async function putStream(env: Env, key: string, body: ReadableStream, sizeBytes: number, type: string): Promise<void> {
+/** Streams a body into the media folder without holding it in memory. */
+async function putStream(env: Env, key: string, body: ReadableStream, sizeBytes: number): Promise<void> {
   const fixed = new FixedLengthStream(sizeBytes);
   const piped = body.pipeTo(fixed.writable);
   // Both awaited together: a failed put must not leave the pipe's rejection unhandled.
-  await Promise.all([env.MEDIA.put(key, fixed.readable, { httpMetadata: { contentType: type } }), piped]);
+  await Promise.all([env.MEDIA.put(key, fixed.readable), piped]);
 }
 
 /** Stores an upload and returns its row. */
@@ -73,7 +75,7 @@ export async function storeUpload(env: Env, body: ReadableStream, input: UploadI
   const id = input.id ?? createId<MediaId>("med");
   // Named by id alone: the data folder holds one file per Media.
   const key: string = id;
-  await putStream(env, key, body, input.sizeBytes, type);
+  await putStream(env, key, body, input.sizeBytes);
   const row: MediaRow = {
     id,
     r2_key: key,
@@ -103,18 +105,18 @@ export async function storeThumbnail(env: Env, mediaId: MediaId, type: string, b
   if (!row) return null;
   if (row.deleted_at !== null) throw new MediaRejectedError("This file was already deleted, so its thumbnail can't be made.", "media_deleted");
   const key = `${mediaId}.webp`;
-  await env.MEDIA.put(key, bytes, { httpMetadata: { contentType: "image/webp" } });
+  await env.MEDIA.put(key, bytes);
   await env.DB.prepare("UPDATE media SET thumbnail_key = ? WHERE id = ?").bind(key, mediaId).run();
   return { ...row, thumbnail_key: key };
 }
 
 /** One media row, or null. */
-export async function findMediaRow(db: D1Database, id: MediaId): Promise<MediaRow | null> {
+export async function findMediaRow(db: SqliteDatabase, id: MediaId): Promise<MediaRow | null> {
   return db.prepare("SELECT * FROM media WHERE id = ?").bind(id).first<MediaRow>();
 }
 
 /** Media rows in the order of `ids`; missing ones are left out. */
-export async function listMediaRows(db: D1Database, ids: readonly string[]): Promise<MediaRow[]> {
+export async function listMediaRows(db: SqliteDatabase, ids: readonly string[]): Promise<MediaRow[]> {
   if (ids.length === 0) return [];
   // One JSON parameter, however many ids: D1 binds at most 100.
   const { results } = await db.prepare("SELECT * FROM media WHERE id IN (SELECT value FROM json_each(?))").bind(JSON.stringify(ids)).all<MediaRow>();
@@ -181,9 +183,7 @@ export async function serveMediaObject(env: Env, request: Request, key: string, 
     "cache-control": "private, max-age=3600",
     "content-disposition": "inline",
   });
-  const range = object.range && "offset" in object.range ? object.range : null;
-  const offset = range?.offset ?? 0;
-  const length = range?.length ?? object.size - offset;
+  const { offset, length } = object.range;
   if (isRanged && (offset > 0 || length < object.size)) {
     headers.set("content-range", `bytes ${offset}-${offset + length - 1}/${object.size}`);
     headers.set("content-length", String(length));

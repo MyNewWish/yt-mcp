@@ -118,9 +118,9 @@ export async function createPost(env: Env, { channel, connectorId, mediaId, fiel
   const now = Date.now();
   await env.DB.batch([
     env.DB.prepare(
-      `INSERT INTO posts (id, channel_id, connector_id, media_id, fields, status, attempt_count, auto_retry_count, run_at, state, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, 'pending', 0, 0, ?, '{}', ?, ?)`,
-    ).bind(postId, channel.id, connectorId, mediaId, JSON.stringify(fields), now, now, now),
+      `INSERT INTO posts (id, channel_id, connector_id, media_id, fields, status, attempt_count, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, 'pending', 0, ?, ?)`,
+    ).bind(postId, channel.id, connectorId, mediaId, JSON.stringify(fields), now, now),
     addPostEvent(env.DB, { postId, type: "created", message: `Uploading to ${channel.label}`, at: now }),
   ]);
   env.UPLOADS.add(postId);

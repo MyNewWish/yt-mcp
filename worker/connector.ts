@@ -25,6 +25,8 @@ export interface ConnectorContext {
   app: AppCredentials;
   channel: ChannelRecord;
   fetch: Fetch;
+  /** The Channel's access token now, its login renewed first when due: for calls long after `channel` was read. Absent outside a Post's upload. */
+  readAccessToken?(): Promise<string>;
 }
 
 // ---------- connecting Channels ----------

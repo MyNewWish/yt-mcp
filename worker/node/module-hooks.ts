@@ -2,7 +2,7 @@
 // Copyright (c) 2026 MyNewWish LLC <https://mynewwish.com>
 
 /**
- * Loaded with `--import` before the server: what wrangler's bundler did for the Worker. The
+ * Loaded with `--import` before the server in development: what scripts/bundle.mjs does for the bundle. The
  * "cloudflare:workers" module (imported by workers-oauth-provider) resolves to a local stand-in, and
  * migration files load as text.
  */

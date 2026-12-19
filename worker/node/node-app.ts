@@ -5,31 +5,77 @@
  * yt-mcp as the Node server runs it: the app answers its own paths, and every other path is a file of
  * the built dashboard, or the dashboard's index.html so its client-side routes load.
  */
+import { randomUUID } from "node:crypto";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { serveStatic } from "@hono/node-server/serve-static";
 import { Hono } from "hono";
 import { isSetupOpen, logSetupCode, reopenSetupIfAsked } from "../auth/setup-store";
+import { describeDataFolderProblem } from "../config/configuration-checks";
 import { ensureEncryptionKey } from "../config/encryption-key";
 import { ensureMigrated } from "../db/migrate";
 import type { Env } from "../env";
 import { isLocalRequest } from "../http/local-host";
 import { addSecurityHeaders } from "../http/security-headers";
-import { failInterruptedPosts } from "../scheduler/run-post";
-import type { MediaFolder } from "../storage/media-folder";
+import { failInterruptedPosts, runUpload } from "../scheduler/run-post";
+import { UploadQueue } from "../scheduler/upload-queue";
+import { MediaFolder } from "../storage/media-folder";
+import { SqliteDatabase } from "../storage/sqlite-database";
+import { SqliteKV } from "../storage/sqlite-kv";
+import type { ExecutionContext } from "./cloudflare-workers";
 import worker from "../index";
 
-/** The paths the app answers before any static file: the same list wrangler's `run_worker_first` had. */
+/** The paths the app answers before any static file. */
 const APP_PATHS = /^\/((api|auth|media|oauth|mcp|\.well-known)(\/|$)|authorize$)/;
+
+/**
+ * The Env the server runs on, with its data in `dataDir`: the database `yt-mcp.db` (migrated) and the
+ * `media` folder. When the folder can't be written or the database won't open or migrate, the Env has
+ * no storage and DATA_FOLDER_PROBLEM says why, so the setup page can name it.
+ */
+export async function openEnv(dataDir: string, vars: { ENCRYPTION_KEY?: string; YT_MCP_SETUP?: string }): Promise<Env> {
+  const env = { ENCRYPTION_KEY: vars.ENCRYPTION_KEY ?? "", YT_MCP_SETUP: vars.YT_MCP_SETUP } as Env;
+  env.UPLOADS = new UploadQueue((postId) => runUpload(env, postId));
+  try {
+    mkdirSync(dataDir, { recursive: true });
+    // Written and removed: an existing read-only folder passes mkdir.
+    const probe = join(dataDir, `.write-check-${randomUUID()}`);
+    writeFileSync(probe, "");
+    rmSync(probe);
+    env.MEDIA = new MediaFolder(join(dataDir, "media"));
+  } catch (error) {
+    console.error(error);
+    env.DATA_FOLDER_PROBLEM = describeDataFolderProblem("data_folder_unwritable", dataDir);
+    return env;
+  }
+  const path = join(dataDir, "yt-mcp.db");
+  let db: SqliteDatabase | undefined;
+  try {
+    db = new SqliteDatabase(path);
+    await ensureMigrated(db);
+  } catch (error) {
+    console.error(error);
+    db?.close();
+    env.DATA_FOLDER_PROBLEM = describeDataFolderProblem("database_unusable", path);
+    return env;
+  }
+  env.DB = db;
+  env.OAUTH_KV = new SqliteKV(db.sqlite);
+  return env;
+}
 
 /**
  * Gets a data folder ready before the first request: migrations, the key, Posts a restart cut off
  * marked failed, their half-written files removed, and the setup code in the log while setup is open.
+ * With no usable data folder there's nothing to prepare; housekeeping's first run logs why.
  */
 export async function prepareDataFolder(env: Env, origin: string): Promise<void> {
+  if (env.DATA_FOLDER_PROBLEM) return;
   await ensureMigrated(env.DB);
   await ensureEncryptionKey(env);
   await reopenSetupIfAsked(env);
   await failInterruptedPosts(env);
-  await (env.MEDIA as unknown as MediaFolder).removePartFiles();
+  await env.MEDIA.removePartFiles();
   if (await isSetupOpen(env.DB)) await logSetupCode(env, origin);
 }
 
@@ -38,7 +84,7 @@ export function createNodeApp(env: Env, staticDir: string): Hono {
   const app = new Hono();
   app.use(async (c, next) => {
     // A fresh context per request: the MCP OAuth server puts the caller's grant in ctx.props.
-    const ctx = { waitUntil: () => {}, passThroughOnException: () => {}, props: {} } as unknown as ExecutionContext;
+    const ctx = { waitUntil: () => {}, passThroughOnException: () => {}, props: {} } satisfies ExecutionContext;
     // The app also refuses other hosts, so the dashboard is refused there too.
     if (APP_PATHS.test(c.req.path) || !isLocalRequest(c.req.raw)) return worker.fetch(c.req.raw, env, ctx);
     await next();

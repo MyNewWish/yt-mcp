@@ -11,7 +11,7 @@ import { pathToFileURL } from "node:url";
 /** File types that must carry the header. */
 const SOURCE_EXTENSIONS = [".ts", ".tsx", ".js", ".mjs", ".css", ".sql"];
 /** Folders whose files are not ours or are generated. */
-const SKIPPED_FOLDERS = ["node_modules/", "dist/", ".out/", ".wrangler/"];
+const SKIPPED_FOLDERS = ["node_modules/", "dist/", "build/", ".out/"];
 const SPDX_LINE = /SPDX-License-Identifier: AGPL-3\.0-only/;
 const COPYRIGHT_LINE = /Copyright \(c\) \d{4} MyNewWish LLC <https:\/\/mynewwish\.com>/;
 

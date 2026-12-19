@@ -2,20 +2,22 @@
   "name": "yt-mcp",
   "version": "2.0.0",
   "private": true,
-  "description": "yt-mcp: a local YouTube uploader for several channels, driven from a dashboard or an AI assistant over MCP. Runs in Docker under wrangler dev.",
+  "description": "yt-mcp: a local YouTube uploader for several channels, driven from a dashboard or an AI assistant over MCP. Runs in Docker as a Node server.",
   "license": "AGPL-3.0-only",
   "type": "module",
   "engines": {
-    "node": ">=22.22"
+    "node": ">=24"
   },
   "scripts": {
     "dev": "npm run build && DATA_DIR=.data HOST=localhost tsx watch --import ./worker/node/module-hooks.ts worker/server.ts",
     "dev:web": "vite",
     "build": "vite build",
+    "bundle": "node scripts/bundle.mjs",
+    "start": "node build/server.mjs",
     "generate-key": "node scripts/generate-key.mjs",
     "typecheck": "tsc -p tsconfig.shared.json && tsc -p tsconfig.json && tsc -p web/tsconfig.json && tsc -p tsconfig.node.json",
     "test": "vitest run --typecheck",
-    "check": "npm run lint && npm run typecheck && npm test && npm run build && wrangler deploy --dry-run --outdir .out",
+    "check": "npm run lint && npm run typecheck && npm test && npm run build && npm run bundle",
     "lint": "node scripts/license-header.mjs",
     "docs": "UPDATE_DOCS=1 vitest run worker/docs"
   },
@@ -34,18 +36,17 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
-    "@cloudflare/workers-types": "^5.20261216.1",
     "@modelcontextprotocol/client": "^2.4.0",
     "@tailwindcss/vite": "^4.3.5",
     "@types/node": "^24.19.5",
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.3.1",
+    "esbuild": "^0.28.2",
     "tailwindcss": "^4.3.5",
     "tsx": "^4.23.16",
     "typescript": "^5.9.3",
     "vite": "^8.4.4",
-    "vitest": "^4.1.12",
-    "wrangler": "^4.175.0"
+    "vitest": "^4.1.12"
   }
 }

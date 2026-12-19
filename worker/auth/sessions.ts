@@ -8,6 +8,7 @@ import { createRandomToken, hashSha256 } from "../crypto";
 import { createErrorResponse } from "../http/errors";
 import type { AppEnv } from "../http/app-env";
 import { readAccessMode, readAllowedEmails } from "./setup-store";
+import type { SqliteDatabase } from "../storage/sqlite-database";
 
 /** The cookie's name; over HTTPS Hono adds the __Host- prefix, which pins it to this origin. */
 export const SESSION_COOKIE = "yt_mcp_session";
@@ -25,7 +26,7 @@ function readToken(c: Context<AppEnv>): string | undefined {
 }
 
 /** Stores a new session for an email and returns the cookie's token. */
-export async function createSession(db: D1Database, email: string): Promise<string> {
+export async function createSession(db: SqliteDatabase, email: string): Promise<string> {
   const token = createRandomToken();
   const now = Date.now();
   await db.prepare("INSERT INTO sessions (id, email, created_at, expires_at) VALUES (?, ?, ?, ?)")
@@ -78,6 +79,6 @@ export function requireSession(): MiddlewareHandler<AppEnv> {
 }
 
 /** Removes expired sessions; run from upkeep. */
-export async function deleteExpiredSessions(db: D1Database, now: number): Promise<void> {
+export async function deleteExpiredSessions(db: SqliteDatabase, now: number): Promise<void> {
   await db.prepare("DELETE FROM sessions WHERE expires_at <= ?").bind(now).run();
 }

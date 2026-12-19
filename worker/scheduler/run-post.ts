@@ -5,14 +5,14 @@
  * Uploads one Post from the queue: checks its Budget, claims it, calls the Connector once and records
  * the outcome. Nothing is retried by itself; Try again queues the Post anew.
  */
-import type { BudgetCost, ChannelId, ConnectionId, ConnectorId, ErrorTraits, JsonObject, PostError, PostId } from "../../shared/domain";
+import type { BudgetCost, ChannelId, ChannelRecord, ConnectionId, ConnectorId, ErrorTraits, JsonObject, PostError, PostId } from "../../shared/domain";
 import { toWallTime } from "../../shared/wall-time";
 import { describeLimitWindow, findEarliestFit, recordSpending, releasePost, reservePost } from "../budgets/budget-store";
 import { findReconnectAt, markConnectionNeedsReconnect, readChannelRecord, saveConnectionTokens } from "../channels/channel-store";
 import { readAppCredentials } from "../channels/connector-app-store";
 import { isRenewalDue, requestRenewal } from "../channels/token-refresh";
 import { KeyMismatchError } from "../config/key-check";
-import { ConnectorError, type MediaHandle, type Published } from "../connector";
+import { ConnectorError, type AnyConnector, type MediaHandle, type Published } from "../connector";
 import { findConnector } from "../connectors/registry";
 import type { Env } from "../env";
 import { deleteMediaIfDone } from "../media/media-cleanup";
@@ -20,6 +20,7 @@ import { createMediaHandles, listMediaRows, toMediaFacts } from "../media/media-
 import { raiseNotification } from "../notifications/notification-store";
 import { addPostEvent, findPostRow, type PostRow } from "../posts/post-store";
 import { readSetting } from "../settings";
+import type { SqliteDatabase } from "../storage/sqlite-database";
 
 /** What one upload came to; a done one may carry a note (the thumbnail wasn't set). */
 type Result = ({ kind: "done"; note?: string | null } & Published) | ({ kind: "error"; message: string } & ErrorTraits);
@@ -132,14 +133,7 @@ async function attemptUpload(env: Env, post: PostRow): Promise<Outcome> {
   const fail = (message: string): Outcome => ({ result: createErrorResult(message), at: Date.now(), target });
   if (!connector) return fail(`yt-mcp no longer supports ${post.connector_id}.`);
   if (!channel) return fail("This channel was disconnected.");
-  // Renew a login that is about to expire first, through the Connection's object so it happens once. A
-  // refused renewal marks that Connection, and the Channel moves on to its next one.
-  while (channel.status === "active" && isRenewalDue(connector, channel.tokens, Date.now())) {
-    const renewal = await requestRenewal(env, channel.connectionId);
-    if (renewal !== "renewed" && renewal !== "needs_reconnect") break;
-    channel = (await readChannelRecord(env, channel.id)) ?? channel;
-    if (renewal === "renewed") break;
-  }
+  channel = await renewIfDue(env, connector, channel);
   if (channel.status === "needs_reconnect") {
     return { result: createErrorResult(`${connector.name} needs you to reconnect this channel.`, { needsReconnect: true }), at: Date.now(), target };
   }
@@ -155,7 +149,17 @@ async function attemptUpload(env: Env, post: PostRow): Promise<Outcome> {
   const [media] = await createMediaHandles(env, [video], origin);
   const optionMedia: Record<string, MediaHandle> = thumbnail ? { thumbnailMediaId: (await createMediaHandles(env, [thumbnail], origin))[0]! } : {};
   const options = connector.options.parse({ ...rest, ...(typeof thumbnailMediaId === "string" ? { thumbnailMediaId } : {}) });
-  const ctx = { app: await readAppCredentials(env, connector), channel, fetch: (input: string | URL | Request, init?: RequestInit) => fetch(input, init) };
+  let current = channel;
+  const ctx = {
+    app: await readAppCredentials(env, connector),
+    channel,
+    fetch: (input: string | URL | Request, init?: RequestInit) => fetch(input, init),
+    readAccessToken: async () => {
+      // Read again only when due: another renewal may have saved new tokens meanwhile.
+      if (isRenewalDue(connector, current.tokens, Date.now())) current = await renewIfDue(env, connector, (await readChannelRecord(env, current.id)) ?? current);
+      return current.tokens.accessToken;
+    },
+  };
   let result: Result;
   try {
     result = { kind: "done", ...(await connector.publish(ctx, { text: typeof description === "string" ? description : "", media: [media!], optionMedia, options })) };
@@ -167,6 +171,20 @@ async function attemptUpload(env: Env, post: PostRow): Promise<Outcome> {
         : createErrorResult(`${connector.name} failed: ${error instanceof Error ? error.message : String(error)}`, { isRetryable: true });
   }
   return { result, at: Date.now(), target, connectionId: channel.connectionId };
+}
+
+/**
+ * The Channel with its login renewed first when it's about to expire; renewals of one Connection happen
+ * once. A refused renewal marks that Connection, and the Channel moves on to its next one.
+ */
+async function renewIfDue(env: Env, connector: AnyConnector, channel: ChannelRecord): Promise<ChannelRecord> {
+  while (channel.status === "active" && isRenewalDue(connector, channel.tokens, Date.now())) {
+    const renewal = await requestRenewal(env, channel.connectionId);
+    if (renewal !== "renewed" && renewal !== "needs_reconnect") break;
+    channel = (await readChannelRecord(env, channel.id)) ?? channel;
+    if (renewal === "renewed") break;
+  }
+  return channel;
 }
 
 /** Writes an outcome to the database. Safe to repeat with the same outcome. */
@@ -290,7 +308,7 @@ async function estimateCost(env: Env, post: PostRow): Promise<BudgetCost> {
 }
 
 /** Whether a Connection other than this one still reaches the Channel and works. */
-async function hasOtherWorkingConnection(db: D1Database, channelId: ChannelId, connectionId: ConnectionId): Promise<boolean> {
+async function hasOtherWorkingConnection(db: SqliteDatabase, channelId: ChannelId, connectionId: ConnectionId): Promise<boolean> {
   const row = await db
     .prepare("SELECT 1 FROM connection_channels cc JOIN connections co ON co.id = cc.connection_id WHERE cc.channel_id = ? AND co.id != ? AND co.status = 'active' LIMIT 1")
     .bind(channelId, connectionId)

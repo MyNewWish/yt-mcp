@@ -16,6 +16,7 @@ import { ensureEncryptionKey } from "../config/encryption-key";
 import { EXPIRY_WARNING_MS } from "../scheduler";
 import { readAppCredentials } from "./connector-app-store";
 import { findReconnectAt, markConnectionNeedsReconnect, readChannelRecord, readConnectionLogin, saveConnectionTokens } from "./channel-store";
+import type { Statement } from "../storage/sqlite-database";
 
 const DAY_MS = 86_400_000;
 /** Renewals started per housekeeping run, to stay well inside a Worker invocation's subrequest limit. */
@@ -33,7 +34,7 @@ export function isRenewalDue(connector: AnyConnector, tokens: Tokens, now: numbe
 }
 
 /** Statements that mark a Connection as needing a reconnect and tell the user, once. */
-function buildNeedsReconnect(env: Env, connectionId: ConnectionId, message: string, now: number): D1PreparedStatement[] {
+function buildNeedsReconnect(env: Env, connectionId: ConnectionId, message: string, now: number): Statement[] {
   return [
     // Before the update: notify only on the change from active.
     env.DB.prepare(

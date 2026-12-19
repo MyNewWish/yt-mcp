@@ -3,7 +3,7 @@
 
 /**
  * The setup page: shown until the configuration works, and then for first-run setup, which needs the
- * code from yt-mcp's log. Keys never go in here: they belong in `.dev.vars` or the container's environment.
+ * code from yt-mcp's log. Keys never go in here: they belong in the container's environment.
  */
 import { useState, type FormEvent } from "react";
 import { MIN_ENCRYPTION_KEY_LENGTH, type AccessMode, type ConfigurationProblemCode, type SetupState } from "../../shared/api";
@@ -208,7 +208,7 @@ export function SetupPage({ setup }: { setup: SetupState }) {
         <div className="flex flex-col gap-2">
           <h1 className="font-display text-4xl leading-tight font-bold">Almost there: add your keys</h1>
           <p className="text-muted text-base leading-relaxed">
-            Put each key below in <Code>.dev.vars</Code> (or pass it to the container as an environment variable), start yt-mcp again, then
+            Pass each key below to the container as an environment variable, start yt-mcp again, then
             reload this page.
           </p>
         </div>
