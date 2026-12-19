@@ -4,12 +4,12 @@ Upload videos to your YouTube channels from an AI assistant (Claude Code or any 
 
 - **Several channels, one list,** across as many Google accounts as you like.
 - **You choose what the AI fills in:** per channel, the mandatory fields and the defaults for the rest. Pause a channel to hide it from the AI.
-- **Resumable uploads** straight to YouTube, so a slow connection or a restart picks up where it stopped.
+- **Uploads run inside yt-mcp,** two at a time, so the AI doesn't wait. An upload cut short by a restart or a dropped connection fails; **Try again** uploads it from the start.
 - **Only you get in:** sign in with Google or GitHub, or choose no sign-in.
 
 ## 1. Run it
 
-You need only Docker. Pick one way and keep using it, with its own update command. (Way 1 keeps its data in a different volume from Ways 2 and 3.)
+You need only Docker; the image is under 180 MB. Pick one way and keep using it, with its own update command. (Way 1 keeps its data in a different volume from Ways 2 and 3.)
 
 ### Way 1: docker run
 
@@ -83,6 +83,10 @@ To post without an AI, use **Post a video** in the dashboard.
 
 ## Advanced
 
+### Upgrading from v1
+
+v2 doesn't read v1's data. On a v1 volume it starts fresh: run setup again with the new setup code from the log, then reconnect your Google channels. Your v1 Posts are gone.
+
 ### Reset the setup
 
 If you can still sign in, change emails, GitHub and the sign-in choice in **Settings**. If you can't, reopen setup with `YT_MCP_SETUP=1`; your channels and posts stay. Save the setup page with the new code, then start normally again so a restart doesn't reopen setup.
@@ -147,14 +151,19 @@ On Linux without Docker Desktop, start the AI's container with `--add-host=host.
 
 An approved AI client can post, and nothing more, as long as its container has **no Docker socket** and the **volume isn't mounted** into it. With either, it could read the key, the logs (and the setup code) or the volume.
 
-Nothing contacts Cloudflare: no `wrangler login`, telemetry off. The container talks only to Google.
+The container talks only to Google: no telemetry, no update checks.
+
+### Look inside
+
+All data is in the volume: the database `/data/yt-mcp.db` and the uploaded files in `/data/media/`. A file is deleted once every Post using it has uploaded, or after 7 days if none did. For a shell: `docker exec -it yt-mcp sh`.
 
 ### Develop
 
 ```sh
 npm ci
-npm run dev      # http://localhost:8787; the setup code is in this output
-npm run check    # typecheck, tests, build, dry-run bundle
+npm run dev      # the server on http://localhost:8787, data in .data/; the setup code is in this output
+npm run check    # license headers, typecheck, tests, dashboard build, server bundle
+npm run start    # run the bundle from npm run check, as the image does
 ```
 
 Read [CLAUDE.md](CLAUDE.md), [CODING_STANDARDS.md](CODING_STANDARDS.md) and [GLOSSARY.md](GLOSSARY.md) first. It's a stripped copy of [Fanout](https://github.com/MyNewWish/fanout); specs are in [.scratch/](.scratch/).

@@ -2,7 +2,7 @@
 
 | Term | Meaning | Avoid |
 |---|---|---|
-| **Connector** | The module that talks to an outside service: a module implementing the `Connector` interface. v1 has one, YouTube. | provider, platform, integration |
+| **Connector** | The module that talks to an outside service: a module implementing the `Connector` interface. yt-mcp has one, YouTube. | provider, platform, integration |
 | **Connector App** | The user's own developer app for a Connector (for YouTube, the Google Cloud client ID and secret). | app keys, credentials (alone) |
 | **Connection** | One Google sign-in, holding encrypted tokens. It reaches one or more Channels. | account, login, connector |
 | **Channel** | One YouTube channel, keyed by its YouTube channel id: what the AI posts to. Listed once however many Connections reach it. May be paused, which hides it from the MCP. | account, profile |
