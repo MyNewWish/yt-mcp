@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ChannelSummary, ApiError, Page, PostSummary } from "../../shared/api";
 import type { Media } from "../../shared/domain";
 import worker from "../index";
-import { createFakeContext } from "../testing/fake-env";
+import { createFakeContext, listMediaFiles } from "../testing/fake-env";
 import { createPostingHarness, type PostingHarness } from "../testing/posting-harness";
 import { ORIGIN } from "../testing/api-client";
 
@@ -61,7 +61,7 @@ describe("uploading", () => {
       thumbnailUrl: null,
     });
     expect(media.url).toMatch(new RegExp(`^${ORIGIN}/media/${media.id}\\?`));
-    expect(world.env.MEDIA.objects.size).toBe(1);
+    expect(listMediaFiles(world.env)).toHaveLength(1);
   });
 
   it("refuses types that could carry active content, and stores nothing", async () => {
@@ -71,7 +71,7 @@ describe("uploading", () => {
       expect(status).toBe(400);
       expect((body as ApiError).error).toMatchObject({ code: "validation", message: expect.stringContaining("JPEG, PNG, GIF, WebP, MP4, MOV or WebM") });
     }
-    expect(world.env.MEDIA.objects.size).toBe(0);
+    expect(listMediaFiles(world.env)).toHaveLength(0);
   });
 
   it("accepts a video over Cloudflare's 100 MB request cap, since yt-mcp runs locally", async () => {
@@ -80,7 +80,7 @@ describe("uploading", () => {
     const media = await uploadMedia("video/mp4", size);
 
     expect(media).toMatchObject({ kind: "video", sizeBytes: size });
-    expect(world.env.MEDIA.objects.size).toBe(1);
+    expect(listMediaFiles(world.env)).toHaveLength(1);
   });
 
   it("refuses files larger than YouTube takes before reading them", async () => {
@@ -88,7 +88,7 @@ describe("uploading", () => {
 
     expect(status).toBe(400);
     expect((body as ApiError).error.message).toContain("256 GB");
-    expect(world.env.MEDIA.objects.size).toBe(0);
+    expect(listMediaFiles(world.env)).toHaveLength(0);
   });
 });
 

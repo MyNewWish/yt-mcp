@@ -11,7 +11,7 @@ import type { Media } from "../../shared/domain";
 import { writeAllowedEmails } from "../auth/setup-store";
 import worker from "../index";
 import { ORIGIN, OWNER_EMAIL } from "../testing/api-client";
-import { createFakeContext } from "../testing/fake-env";
+import { createFakeContext, listMediaFiles } from "../testing/fake-env";
 import { YOUTUBE_START_UPLOAD } from "../testing/fake-youtube";
 import { authorizeMcpClient, callMcpTool, decideConsent, MCP_REDIRECT_URI, postMcp, startMcpAuthorization } from "../testing/mcp-client";
 import { createPostingHarness, type PostingHarness } from "../testing/posting-harness";
@@ -72,7 +72,9 @@ async function createUpload(client: Client, sizeBytes: number, contentType = "vi
 
 /** PUTs these bytes to an upload URL. */
 async function putUpload(upload: Upload, body: BodyInit, url = upload.uploadUrl, headers: Record<string, string> = {}): Promise<Response> {
-  return worker.fetch(new Request(url, { method: "PUT", headers: { ...upload.headers, ...headers }, body }), world.env, createFakeContext());
+  // Node needs duplex for a streamed body.
+  const init = { method: "PUT", headers: { ...upload.headers, ...headers }, body, duplex: "half" } as RequestInit;
+  return worker.fetch(new Request(url, init), world.env, createFakeContext());
 }
 
 /** Changes a Channel in the dashboard. */
@@ -296,6 +298,47 @@ describe("create_media_upload", () => {
 
     expect(response.status).toBe(400);
     expect(await world.env.DB.prepare("SELECT id FROM media WHERE id = ?").bind(upload.mediaId).first()).toBeNull();
+  });
+
+  it("keeps no Media and no file from a PUT cut short", async () => {
+    const client = await connectMcp();
+    const cutShort = () => new ReadableStream({ start: (controller) => (controller.enqueue(new Uint8Array(1024)), controller.close()) });
+    const broken = () => new ReadableStream({ start: (controller) => (controller.enqueue(new Uint8Array(1024)), controller.error(new Error("connection reset"))) });
+
+    for (const body of [cutShort(), broken()]) {
+      const upload = await createUpload(client, 4096);
+      await putUpload(upload, body).catch(() => null);
+
+      expect(await world.env.DB.prepare("SELECT id FROM media WHERE id = ?").bind(upload.mediaId).first()).toBeNull();
+    }
+    expect(listMediaFiles(world.env).filter((name) => !name.endsWith(".part"))).toEqual([]);
+  });
+
+  it("refuses a file larger than the free disk space before writing any of it", async () => {
+    const client = await connectMcp();
+    world.env.MEDIA.readFreeBytes = async () => 3 * 1024 ** 3;
+    const upload = await createUpload(client, 4 * 1024 ** 3);
+    let bytesRead = 0;
+    const body = new ReadableStream({ pull: (controller) => ((bytesRead += 1024), controller.enqueue(new Uint8Array(1024))) });
+
+    const response = await putUpload(upload, body);
+
+    expect(response.status).toBe(400);
+    expect(((await response.json()) as { error: { message: string } }).error.message).toBe("There isn't enough free disk space for this file: it needs 4.0 GB and 3.0 GB is free.");
+    expect(listMediaFiles(world.env)).toEqual([]);
+  });
+});
+
+describe("an idle client", () => {
+  it("is gone from Settings once its approval expires, 30 days after last use", async () => {
+    await authorizeMcpClient(world.env, { name: "Claude" });
+    const listClients = async () => (await world.call<McpClient[]>("GET", "/api/mcp-clients")).body;
+    expect(await listClients()).toHaveLength(1);
+
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(Date.now() + 30 * 86_400_000 + 60_000);
+
+    expect(await listClients()).toEqual([]);
   });
 });
 

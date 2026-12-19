@@ -6,6 +6,7 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { ChannelSummary, ConnectorSummary } from "../../shared/api";
 import type { Media, Notification } from "../../shared/domain";
+import { listMediaFiles } from "../testing/fake-env";
 import { createFakeYouTube, YOUTUBE_SET_THUMBNAIL, YOUTUBE_UPLOAD } from "../testing/fake-youtube";
 import { createPostingHarness, type PostingHarness } from "../testing/posting-harness";
 import { runUpkeep } from "../testing/run-upkeep";
@@ -126,7 +127,7 @@ it("uploads with the custom thumbnail, then deletes the files", async () => {
   expect(fakeYouTube.thumbnails).toEqual([{ videoId: detail.post.videoId, sizeBytes: 2048 }]);
   expect(detail.media.map((m) => m.id).sort()).toEqual([video.id, thumbnail.id].sort());
   expect(detail.media.every((m) => m.deletedAt !== null)).toBe(true);
-  expect(await world.env.MEDIA.get(`media/${thumbnail.id}`)).toBeNull();
+  expect(listMediaFiles(world.env)).toEqual([]);
 });
 
 it("leaves the Post done when YouTube refuses the thumbnail", async () => {

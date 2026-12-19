@@ -3,7 +3,7 @@
 
 import { describe, expect, it, vi } from "vitest";
 import { createDashboardCaller, ORIGIN } from "./testing/api-client";
-import { createFakeContext, createFakeEnv, type FakeD1 } from "./testing/fake-env";
+import { createFakeContext, createFakeEnv, type TestDatabase } from "./testing/fake-env";
 import { runUpkeep } from "./testing/run-upkeep";
 
 /** A fresh copy of the Worker module, as a new isolate would load it after a deploy. */
@@ -16,11 +16,11 @@ function buildRequest(path: string): Request {
   return new Request(`${ORIGIN}${path}`);
 }
 
-function readAppliedMigrations(db: FakeD1): string[] {
+function readAppliedMigrations(db: TestDatabase): string[] {
   return db.rows<{ name: string }>("SELECT name FROM d1_migrations ORDER BY id").map((r) => r.name);
 }
 
-function readTableNames(db: FakeD1): string[] {
+function readTableNames(db: TestDatabase): string[] {
   return db
     .rows<{ name: string }>("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name")
     .map((r) => r.name);

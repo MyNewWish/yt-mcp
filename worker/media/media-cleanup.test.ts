@@ -5,6 +5,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ChannelSummary, PostDetail } from "../../shared/api";
 import type { Media } from "../../shared/domain";
+import { listMediaFiles } from "../testing/fake-env";
 import { YOUTUBE_START_UPLOAD } from "../testing/fake-youtube";
 import { createPostingHarness, type PostingHarness } from "../testing/posting-harness";
 import { runUpkeep } from "../testing/run-upkeep";
@@ -54,7 +55,7 @@ function refuseUploads(...numbers: number[]) {
 }
 
 function storedKeys(): string[] {
-  return [...world.env.MEDIA.objects.keys()];
+  return listMediaFiles(world.env);
 }
 
 describe("a done Post", () => {

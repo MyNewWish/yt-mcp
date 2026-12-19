@@ -63,16 +63,16 @@ export function checkUpload(input: Pick<UploadInput, "type" | "sizeBytes">): Med
 async function putStream(env: Env, key: string, body: ReadableStream, sizeBytes: number, type: string): Promise<void> {
   const fixed = new FixedLengthStream(sizeBytes);
   const piped = body.pipeTo(fixed.writable);
-  await env.MEDIA.put(key, fixed.readable, { httpMetadata: { contentType: type } });
-  await piped;
+  // Both awaited together: a failed put must not leave the pipe's rejection unhandled.
+  await Promise.all([env.MEDIA.put(key, fixed.readable, { httpMetadata: { contentType: type } }), piped]);
 }
 
 /** Stores an upload and returns its row. */
 export async function storeUpload(env: Env, body: ReadableStream, input: UploadInput): Promise<MediaRow> {
   const type = checkUpload(input);
   const id = input.id ?? createId<MediaId>("med");
-  const safeName = input.filename.replace(/[^\w.-]+/g, "_").slice(-80) || "file";
-  const key = `media/${id}/${safeName}`;
+  // Named by id alone: the data folder holds one file per Media.
+  const key: string = id;
   await putStream(env, key, body, input.sizeBytes, type);
   const row: MediaRow = {
     id,
@@ -102,7 +102,7 @@ export async function storeThumbnail(env: Env, mediaId: MediaId, type: string, b
   const row = await findMediaRow(env.DB, mediaId);
   if (!row) return null;
   if (row.deleted_at !== null) throw new MediaRejectedError("This file was already deleted, so its thumbnail can't be made.", "media_deleted");
-  const key = `thumbnails/${mediaId}.webp`;
+  const key = `${mediaId}.webp`;
   await env.MEDIA.put(key, bytes, { httpMetadata: { contentType: "image/webp" } });
   await env.DB.prepare("UPDATE media SET thumbnail_key = ? WHERE id = ?").bind(key, mediaId).run();
   return { ...row, thumbnail_key: key };

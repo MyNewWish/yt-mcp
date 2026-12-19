@@ -25,6 +25,7 @@ export default defineConfig({
     include: ["{worker,shared,web,scripts}/**/*.test.ts"],
     typecheck: { include: ["{worker,shared,web}/**/*.test-d.ts"], tsconfig: "./tsconfig.json" },
     environment: "node",
+    globalSetup: ["./worker/testing/global-setup.ts"],
     // Libraries that import "cloudflare:workers" are bundled so the alias above applies to them.
     server: { deps: { inline: ["@cloudflare/workers-oauth-provider"] } },
   },
