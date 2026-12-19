@@ -61,17 +61,13 @@ authRoutes.get("/:signInProvider/start", async (c) => {
     .bind(state, JSON.stringify(data), Date.now() + SIGN_IN_STATE_LIFETIME_MS)
     .run();
 
-  const url = new URL(config.authorizeUrl);
-  url.search = new URLSearchParams({
-    client_id: client.clientId,
-    redirect_uri: buildRedirectUri(new URL(c.req.url).origin, provider),
-    response_type: "code",
-    scope: config.scope,
+  const url = config.buildAuthorizeUrl({
+    clientId: client.clientId,
+    redirectUri: buildRedirectUri(new URL(c.req.url).origin, provider),
     state,
-    code_challenge: await createPkceChallenge(codeVerifier),
-    code_challenge_method: "S256",
-  }).toString();
-  return c.redirect(url.toString(), 302);
+    codeChallenge: await createPkceChallenge(codeVerifier),
+  });
+  return c.redirect(url, 302);
 });
 
 authRoutes.get("/:signInProvider/callback", async (c) => {

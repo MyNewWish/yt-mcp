@@ -2,8 +2,10 @@
 // Copyright (c) 2026 MyNewWish LLC <https://mynewwish.com>
 
 /** How the Worker talks to GitHub and Google to learn who is signing in. */
+import { CodeChallengeMethod, OAuth2Client } from "google-auth-library";
 import type { SignInProviderId } from "../../shared/api";
 import { readConnectorApp } from "../channels/connector-app-store";
+import { createGoogleClient, readGoogleAnswer } from "../connectors/youtube/google-client";
 import type { Env } from "../env";
 import { readGitHubClient, type OAuthClient } from "./setup-store";
 
@@ -15,8 +17,8 @@ export interface SignInEmail {
 
 /** What one sign-in app needs. */
 interface SignInAppConfig {
-  authorizeUrl: string;
-  scope: string;
+  /** The link that sends the browser to GitHub or Google to consent. */
+  buildAuthorizeUrl(input: { clientId: string; redirectUri: string; state: string; codeChallenge: string }): string;
   /** The saved OAuth client, or null when there is none. */
   readClient(env: Env): Promise<OAuthClient | null>;
   /** Exchanges the code and returns the account's emails. */
@@ -77,8 +79,19 @@ async function fetchAccessToken(endpointName: string, url: string, body: URLSear
 }
 
 const GITHUB: SignInAppConfig = {
-  authorizeUrl: "https://github.com/login/oauth/authorize",
-  scope: "read:user user:email",
+  buildAuthorizeUrl({ clientId, redirectUri, state, codeChallenge }) {
+    const url = new URL("https://github.com/login/oauth/authorize");
+    url.search = new URLSearchParams({
+      client_id: clientId,
+      redirect_uri: redirectUri,
+      response_type: "code",
+      scope: "read:user user:email",
+      state,
+      code_challenge: codeChallenge,
+      code_challenge_method: "S256",
+    }).toString();
+    return url.toString();
+  },
   readClient: readGitHubClient,
   async fetchEmails({ code, codeVerifier, redirectUri, clientId, clientSecret }) {
     const accessToken = await fetchAccessToken(
@@ -95,31 +108,26 @@ const GITHUB: SignInAppConfig = {
 };
 
 const GOOGLE: SignInAppConfig = {
-  authorizeUrl: "https://accounts.google.com/o/oauth2/v2/auth",
-  scope: "openid email",
+  buildAuthorizeUrl({ clientId, redirectUri, state, codeChallenge }) {
+    // Only builds a link: this client never sends anything.
+    return new OAuth2Client({ clientId, redirectUri }).generateAuthUrl({ scope: "openid email", state, code_challenge: codeChallenge, code_challenge_method: CodeChallengeMethod.S256 });
+  },
   // The YouTube Connector App's Google client serves sign-in too.
   async readClient(env) {
     const app = await readConnectorApp(env, "youtube");
     return typeof app?.clientId === "string" && typeof app.clientSecret === "string" ? { clientId: app.clientId, clientSecret: app.clientSecret } : null;
   },
   async fetchEmails({ code, codeVerifier, redirectUri, clientId, clientSecret }) {
-    const accessToken = await fetchAccessToken(
-      "Google's token endpoint",
-      "https://oauth2.googleapis.com/token",
-      new URLSearchParams({
-        grant_type: "authorization_code",
-        client_id: clientId,
-        client_secret: clientSecret,
-        code,
-        redirect_uri: redirectUri,
-        code_verifier: codeVerifier,
-      }),
-      {},
-    );
-    const user = await fetchJson<{ email?: string; email_verified?: boolean }>("Google's userinfo endpoint", "https://openidconnect.googleapis.com/v1/userinfo", {
-      headers: { authorization: `Bearer ${accessToken}` },
-    });
-    return user.email ? [{ email: user.email, isVerified: user.email_verified === true }] : [];
+    const client = createGoogleClient({ clientId, clientSecret, redirectUri, fetch: (input, init) => fetch(input, init) });
+    try {
+      client.setCredentials((await client.getToken({ code, codeVerifier })).tokens);
+      const { data: user } = await client.request<{ email?: string; email_verified?: boolean }>({ url: "https://openidconnect.googleapis.com/v1/userinfo" });
+      return user.email ? [{ email: user.email, isVerified: user.email_verified === true }] : [];
+    } catch (error) {
+      const answer = readGoogleAnswer(error);
+      if (typeof answer?.data.error === "string") throw new SignInAppCodeError("Google", answer.data.error);
+      throw new SignInAppError(answer ? `Google answered ${answer.response.status}` : `Google couldn't be reached: ${error instanceof Error ? error.message : String(error)}`);
+    }
   },
 };
 
