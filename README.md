@@ -9,23 +9,59 @@ Upload videos to your YouTube channels from an AI assistant (Claude Code or any 
 
 ## 1. Run it
 
-You need only Docker.
+You need only Docker. Pick one way and keep using it, with its own update command. (Way 1 keeps its data in a different volume from Ways 2 and 3.)
+
+### Way 1: docker run
 
 ```sh
 docker run -d --name yt-mcp --restart unless-stopped -p 127.0.0.1:8787:8787 -v yt-mcp-data:/data ghcr.io/mynewwish/yt-mcp:latest
+docker logs yt-mcp | grep "setup code"
 ```
 
-Or with compose: download [compose.yaml](compose.yaml) and run `docker compose up -d`. To build from a clone instead: `docker compose -f compose.dev.yaml up -d --build`.
+Update:
 
-Open http://localhost:8787. Your data lives in a Docker volume.
+```sh
+docker pull ghcr.io/mynewwish/yt-mcp:latest
+docker rm -f yt-mcp
+docker run -d --name yt-mcp --restart unless-stopped -p 127.0.0.1:8787:8787 -v yt-mcp-data:/data ghcr.io/mynewwish/yt-mcp:latest
+```
 
-To update: `docker pull ghcr.io/mynewwish/yt-mcp:latest`, `docker rm -f yt-mcp`, then the same `docker run`. With compose: `docker compose pull && docker compose up -d`.
+### Way 2: docker compose with the published image
+
+```sh
+mkdir yt-mcp && cd yt-mcp
+curl -O https://raw.githubusercontent.com/MyNewWish/yt-mcp/main/compose.yaml
+docker compose up -d
+docker compose logs yt-mcp | grep "setup code"
+```
+
+Update, from that folder:
+
+```sh
+docker compose pull
+docker compose up -d
+```
+
+### Way 3: build from source
+
+```sh
+git clone https://github.com/MyNewWish/yt-mcp && cd yt-mcp
+docker compose -f compose.dev.yaml up -d --build
+docker compose -f compose.dev.yaml logs yt-mcp | grep "setup code"
+```
+
+Update, from the clone:
+
+```sh
+git pull
+docker compose -f compose.dev.yaml up -d --build
+```
 
 ## 2. Set it up
 
-The first visit opens the setup page:
+Open http://localhost:8787. The first visit opens the setup page:
 
-1. **The setup code**, from the log: `docker logs yt-mcp | grep "setup code"` (or `docker compose logs yt-mcp | grep "setup code"`).
+1. **The setup code**, from the log command of your way above.
 2. **A Google OAuth client** for YouTube uploads and sign-in. It's free and takes about 20 minutes: see [docs/connectors/youtube.md](docs/connectors/youtube.md). Add both redirect URIs the setup page shows.
 3. **How people get in:** Google (and optionally GitHub) with a list of allowed emails, or no sign-in. Sign-in is recommended when an AI in a container can reach the port.
 
@@ -49,21 +85,46 @@ To post without an AI, use **Post a video** in the dashboard.
 
 ### Reset the setup
 
-If you can still sign in, change emails, GitHub and the sign-in choice in **Settings**. If you can't, reopen setup; your channels and posts stay:
+If you can still sign in, change emails, GitHub and the sign-in choice in **Settings**. If you can't, reopen setup with `YT_MCP_SETUP=1`; your channels and posts stay. Save the setup page with the new code, then start normally again so a restart doesn't reopen setup.
+
+Way 1:
 
 ```sh
 docker rm -f yt-mcp
 docker run -d --name yt-mcp --restart unless-stopped -p 127.0.0.1:8787:8787 -v yt-mcp-data:/data -e YT_MCP_SETUP=1 ghcr.io/mynewwish/yt-mcp:latest
 docker logs yt-mcp | grep "setup code"
+# after saving setup:
+docker rm -f yt-mcp
+docker run -d --name yt-mcp --restart unless-stopped -p 127.0.0.1:8787:8787 -v yt-mcp-data:/data ghcr.io/mynewwish/yt-mcp:latest
 ```
 
-Save the setup page with the new code, then run it again without `-e YT_MCP_SETUP=1` so a restart doesn't reopen setup. With compose: `YT_MCP_SETUP=1 docker compose up -d`, then `docker compose up -d`.
+Way 2:
 
-To start over from nothing (deletes every channel, post and login): `docker rm -f yt-mcp && docker volume rm yt-mcp-data` (with compose: `docker compose down -v`).
+```sh
+YT_MCP_SETUP=1 docker compose up -d
+docker compose logs yt-mcp | grep "setup code"
+# after saving setup:
+docker compose up -d
+```
+
+Way 3:
+
+```sh
+YT_MCP_SETUP=1 docker compose -f compose.dev.yaml up -d
+docker compose -f compose.dev.yaml logs yt-mcp | grep "setup code"
+# after saving setup:
+docker compose -f compose.dev.yaml up -d
+```
+
+To start over from nothing (deletes every channel, post and login):
+
+- Way 1: `docker rm -f yt-mcp && docker volume rm yt-mcp-data`
+- Way 2: `docker compose down -v`
+- Way 3: `docker compose -f compose.dev.yaml down -v`
 
 ### Encryption key
 
-yt-mcp makes its own key on first start and keeps it in the volume. To keep it outside instead, pass `-e ENCRYPTION_KEY=<32+ random characters>` before saving anything, and keep it: a different key later means connecting everything again.
+yt-mcp makes its own key on first start and keeps it in the volume. To keep it outside instead, set `ENCRYPTION_KEY` (32+ random characters) before saving anything: `-e ENCRYPTION_KEY=...` in Way 1, `ENCRYPTION_KEY=... docker compose ...` in Ways 2 and 3, and keep it: a different key later means connecting everything again.
 
 ### What Google imposes
 
