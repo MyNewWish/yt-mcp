@@ -3,7 +3,7 @@
 
 /**
  * Keeping logins alive: renewing them inside their Connector's refresh-ahead window (from the cron, even
- * with no post due, and before a Step), warning 7 days before a login that can't renew expires, and
+ * with no post due, and before an upload), warning 7 days before a login that can't renew expires, and
  * asking for a reconnect when one is dead. Logins belong to Connections; renewals run through the
  * Connection's Durable Object, one at a time.
  */
@@ -115,7 +115,7 @@ export async function keepLoginsAlive(env: Env, now: number): Promise<void> {
       continue;
     }
     const refresh = connector.tokenRefresh;
-    // Others (X, YouTube) renew just before a Step: renewing hourly logins for nothing would waste calls.
+    // Others (X, YouTube) renew just before an upload: renewing hourly logins for nothing would waste calls.
     if (refresh?.isRenewedInBackground && row.token_expires_at !== null && row.token_expires_at - refresh.refreshAheadMs <= now && renewalCount < MAX_RENEWALS_PER_RUN) {
       renewalCount++;
       const outcome = await requestRenewal(env, connectionId);

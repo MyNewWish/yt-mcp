@@ -8,7 +8,7 @@ import type { Media } from "../../shared/domain";
 import { createDashboardCaller, type ApiCaller } from "./api-client";
 import { createFakeEnv, type FakeEnv } from "./fake-env";
 import { createFakeNetwork, type FakeNetwork } from "./fake-network";
-import { createFakeYouTube, YOUTUBE_START_UPLOAD, type FakeYouTube } from "./fake-youtube";
+import { createFakeYouTube, YOUTUBE_INSERT, type FakeYouTube } from "./fake-youtube";
 import { readAccessMode } from "../auth/setup-store";
 import { ensureMigrated } from "../db/migrate";
 import { authorizeMcpClient, callMcpTool, type ToolAnswer } from "./mcp-client";
@@ -36,7 +36,7 @@ export interface PostingHarness {
   postVideo(channel: ChannelSummary, input?: VideoPostInput): Promise<PostDetail>;
   readPost(id: string): Promise<PostDetail>;
   /** Upload sessions started at YouTube: one per video sent. */
-  countUploadStarts(): number;
+  countUploads(): number;
 }
 
 /** Builds the world: fetch is stubbed with the fake network until `vi.unstubAllGlobals()`. */
@@ -78,8 +78,8 @@ export async function createPostingHarness(): Promise<PostingHarness> {
     async readPost(id) {
       return (await call<PostDetail>("GET", `/api/posts/${id}`)).body;
     },
-    countUploadStarts() {
-      return network.requests.filter((r) => `${r.method} ${r.url.origin}${r.url.pathname}` === YOUTUBE_START_UPLOAD).length;
+    countUploads() {
+      return network.requests.filter((r) => `${r.method} ${r.url.origin}${r.url.pathname}` === YOUTUBE_INSERT).length;
     },
   };
 }

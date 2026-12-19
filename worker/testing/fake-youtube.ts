@@ -2,33 +2,29 @@
 // Copyright (c) 2026 MyNewWish LLC <https://mynewwish.com>
 
 /**
- * A fake YouTube: Google's token endpoint, the channel list, resumable upload sessions that answer
- * status checks with the bytes they hold, processing details and custom thumbnails.
+ * A fake YouTube: Google's token endpoint, the channel list, `videos.insert` as Google's library sends
+ * it (one multipart request), processing details and custom thumbnails.
  */
 import type { Routes } from "./connector-contract";
 
 export const YOUTUBE_API = "https://www.googleapis.com/youtube/v3";
 /** Where `@googleapis/youtube` sends its calls. */
 export const YOUTUBE_LIBRARY_API = "https://youtube.googleapis.com/youtube/v3";
-export const YOUTUBE_START_UPLOAD = "POST https://www.googleapis.com/upload/youtube/v3/videos";
-export const YOUTUBE_UPLOAD = "PUT https://www.googleapis.com/upload/youtube/v3/videos";
+/** `videos.insert`: the video's details and bytes in one request. */
+export const YOUTUBE_INSERT = "POST https://youtube.googleapis.com/upload/youtube/v3/videos";
 export const YOUTUBE_SET_THUMBNAIL = "POST https://www.googleapis.com/upload/youtube/v3/thumbnails/set";
 export const YOUTUBE_TOKEN = "POST https://oauth2.googleapis.com/token";
 
-/** An upload session the fake holds. */
-interface FakeSession {
-  sizeBytes: number;
-  receivedBytes: number;
-  metadata: { snippet: Record<string, unknown>; status: Record<string, unknown> };
-  videoId: string | null;
-  isExpired: boolean;
+/** What a video was sent with. */
+interface VideoMetadata {
+  snippet: Record<string, unknown>;
+  status: Record<string, unknown>;
 }
 
 export interface FakeYouTube {
   routes: Routes;
-  sessions: Map<string, FakeSession>;
   /** Videos made, in order. */
-  videos: { id: string; metadata: FakeSession["metadata"] }[];
+  videos: { id: string; metadata: VideoMetadata; sizeBytes: number }[];
   /** Thumbnails set: video id and bytes. */
   thumbnails: { videoId: string; sizeBytes: number }[];
   /** Status checks before a video counts as processed. */
@@ -56,14 +52,12 @@ export function createFakeYouTube(): FakeYouTube {
   ];
   const fake: FakeYouTube = {
     routes: {},
-    sessions: new Map(),
     videos: [],
     thumbnails: [],
     processingCheckCount: 1,
     channels: defaultChannels(),
     revokeSignIn: (n) => revokedSignIns.add(n),
     reset: () => {
-      fake.sessions.clear();
       fake.videos.length = 0;
       fake.thumbnails.length = 0;
       fake.processingCheckCount = 1;
@@ -94,30 +88,20 @@ export function createFakeYouTube(): FakeYouTube {
       if (!isAuthorized(request)) return googleError(401, "authError", "Invalid Credentials");
       return Response.json({ items: fake.channels });
     },
-    [YOUTUBE_START_UPLOAD]: async (request) => {
+    [YOUTUBE_INSERT]: async (request) => {
       if (!isAuthorized(request)) return googleError(401, "authError", "Invalid Credentials");
-      const metadata = (await request.json()) as FakeSession["metadata"];
-      const uploadId = `up${nextId++}`;
-      fake.sessions.set(uploadId, { sizeBytes: Number(request.headers.get("x-upload-content-length")), receivedBytes: 0, metadata, videoId: null, isExpired: false });
-      return new Response(null, { headers: { location: `https://www.googleapis.com/upload/youtube/v3/videos?uploadType=resumable&upload_id=${uploadId}` } });
-    },
-    [YOUTUBE_UPLOAD]: async (request) => {
-      const session = fake.sessions.get(new URL(request.url).searchParams.get("upload_id") ?? "");
-      if (!session || session.isExpired) return googleError(404, "notFound", "Upload session not found.");
-      const done = () => Response.json({ id: session.videoId, snippet: session.metadata.snippet, status: session.metadata.status }, { status: 201 });
-      const incomplete = () => new Response(null, { status: 308, headers: session.receivedBytes > 0 ? { range: `bytes=0-${session.receivedBytes - 1}` } : {} });
-      const contentRange = request.headers.get("content-range") ?? "";
-      if (contentRange.startsWith("bytes */")) return session.videoId ? done() : incomplete();
-      const [, start, end, total] = /bytes (\d+)-(\d+)\/(\d+)/.exec(contentRange) ?? [];
-      const bytes = (await request.arrayBuffer()).byteLength;
-      if (Number(total) !== session.sizeBytes || Number(start) > session.receivedBytes || bytes !== Number(end) - Number(start) + 1) return googleError(400, "badContent", "Content-Range doesn't match.");
-      session.receivedBytes = Math.max(session.receivedBytes, Number(end) + 1);
-      if (session.receivedBytes < session.sizeBytes) return incomplete();
-      if (!session.videoId) {
-        session.videoId = `vid${nextId++}`;
-        fake.videos.push({ id: session.videoId, metadata: session.metadata });
-      }
-      return done();
+      // multipart/related: the JSON details, then the video.
+      const boundary = /boundary=([^;]+)/.exec(request.headers.get("content-type") ?? "")?.[1] ?? "";
+      const [details, video] = Buffer.from(await request.arrayBuffer())
+        .toString("latin1")
+        .split(`--${boundary}`)
+        .slice(1, 3)
+        .map((part: string) => part.slice(part.indexOf("\r\n\r\n") + 4, -2));
+      if (details === undefined || video === undefined) return googleError(400, "badContent", "Not a multipart upload.");
+      const metadata = JSON.parse(details) as VideoMetadata;
+      const id = `vid${nextId++}`;
+      fake.videos.push({ id, metadata, sizeBytes: video.length });
+      return Response.json({ id, ...metadata });
     },
     [`GET ${YOUTUBE_API}/videos`]: (request) => {
       const id = new URL(request.url).searchParams.get("id") ?? "";

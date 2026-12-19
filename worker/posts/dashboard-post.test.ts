@@ -30,11 +30,11 @@ const listPosts = async () => (await world.call<Page<PostSummary>>("GET", "/api/
 describe("posting from the dashboard", () => {
   it("posts one video to two channels as two Posts, each uploaded to YouTube", async () => {
     const { answer } = await post([rye, crumb]);
-    await world.env.POST.runAlarms();
+    await world.env.UPLOADS.run();
 
     expect(answer.status).toBe(200);
     expect(answer.body.posts.map((p) => [p.channelId, p.status])).toEqual([[rye.id, "uploading"], [crumb.id, "uploading"]]);
-    expect(world.countUploadStarts()).toBe(2);
+    expect(world.countUploads()).toBe(2);
     expect(world.youtube.videos.map((v) => v.metadata.snippet.title)).toEqual(["Rye day", "Rye day"]);
     expect((await listPosts()).map((p) => p.status)).toEqual(["done", "done"]);
   });
@@ -52,13 +52,16 @@ describe("posting from the dashboard", () => {
   it("takes every field, not only the mandatory ones, over the channel's defaults", async () => {
     await world.call("PATCH", `/api/channels/${rye.id}`, { fieldSettings: { mandatory: ["title"], defaults: { privacy: "unlisted", tags: "bread" } } });
 
-    const { answer } = await post([rye], () => ({ title: "Rye day", description: "How we shape rye", tags: "rye, sourdough", privacy: "private", categoryId: "26" }));
-    await world.env.POST.runAlarms();
-    const [video] = world.youtube.videos;
+    const { answer } = await post([rye], () => ({ title: "Rye day", description: "How we shape rye", tags: "rye, sourdough", privacy: "private", isMadeForKids: true, categoryId: "26" }));
+    await world.env.UPLOADS.run();
 
     expect(answer.status).toBe(200);
-    expect(video?.metadata.snippet).toMatchObject({ title: "Rye day", description: "How we shape rye", tags: ["rye", "sourdough"], categoryId: "26" });
-    expect(video?.metadata.status).toMatchObject({ privacyStatus: "private" });
+    expect(world.youtube.videos.map((v) => v.metadata)).toEqual([
+      {
+        snippet: { title: "Rye day", description: "How we shape rye", tags: ["rye", "sourdough"], categoryId: "26" },
+        status: { privacyStatus: "private", selfDeclaredMadeForKids: true },
+      },
+    ]);
   });
 
   it("keeps the channel's default for a field left empty, and still checks each field's rules", async () => {
@@ -66,7 +69,7 @@ describe("posting from the dashboard", () => {
 
     const tooLong = await post([rye], () => ({ title: "Rye day", description: "x".repeat(5001) }));
     const { answer } = await post([rye], () => ({ title: "Rye day", description: "", privacy: null }));
-    await world.env.POST.runAlarms();
+    await world.env.UPLOADS.run();
 
     expect(tooLong.answer.status).toBe(400);
     expect(tooLong.answer.body.error.field).toBe(`fieldsByChannel.${rye.id}.description`);

@@ -40,7 +40,6 @@ import { requireSession } from "./auth/sessions";
 import { authRoutes } from "./auth/sign-in-routes";
 
 export { ConnectionObject } from "./scheduler/connection-object";
-export { PostObject } from "./scheduler/post-object";
 export { MaintenanceObject } from "./maintenance/maintenance-object";
 
 const app = new Hono<AppEnv>();

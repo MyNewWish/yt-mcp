@@ -56,7 +56,7 @@ interface BadValueRow {
 
 const BAD_VALUES: BadValueRow[] = [
   { name: "a short key on a fresh instance", change: (env) => (env.ENCRYPTION_KEY = "password"), variable: "ENCRYPTION_KEY", severity: "blocking", value: "password" },
-  ...(["DB", "MEDIA", "POST", "CONNECTION", "MAINTENANCE", "ASSETS", "OAUTH_KV"] as const).map(
+  ...(["DB", "MEDIA", "CONNECTION", "MAINTENANCE", "ASSETS", "OAUTH_KV"] as const).map(
     (binding): BadValueRow => ({
       name: `a missing ${binding} binding`,
       change: (env) => delete (env as Partial<Env>)[binding],

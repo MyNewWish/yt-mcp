@@ -28,10 +28,9 @@
   "kv_namespaces": [{ "binding": "OAUTH_KV" }],
   "durable_objects": {
     "bindings": [
-      { "name": "POST", "class_name": "PostObject" },
       { "name": "CONNECTION", "class_name": "ConnectionObject" },
       { "name": "MAINTENANCE", "class_name": "MaintenanceObject" }
     ]
   },
-  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["PostObject", "ConnectionObject", "MaintenanceObject"] }]
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["ConnectionObject", "MaintenanceObject"] }]
 }

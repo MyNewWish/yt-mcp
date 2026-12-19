@@ -5,11 +5,11 @@
  * The one interface a social network integration implements. Adding a network means writing one
  * module that satisfies `Connector` and adding it to the registry; nothing else changes.
  *
- * A Connector only talks to its network. The scheduler owns everything around it: retries, Budgets,
- * when to refresh logins, the never-post-twice journal, media cleanup and Notifications.
+ * A Connector only talks to its network. The upload queue owns everything around it: Budgets, when to
+ * refresh logins, media cleanup and Notifications.
  */
 import { z } from "zod";
-import type { ChannelRecord, BudgetAction, BudgetCost, ErrorTraits, JsonObject, JsonValue, Media, Millis, ConnectorId, Tokens } from "../shared/domain";
+import type { ChannelRecord, BudgetAction, BudgetCost, ErrorTraits, JsonObject, Media, Millis, ConnectorId, Tokens } from "../shared/domain";
 import type { ComposerHints, ContentLimits, Field, FieldValues, RateLimit, SetupGuide } from "../shared/connector-data";
 
 /** The saved Connector App values. */
@@ -25,21 +25,6 @@ export interface ConnectorContext {
   app: AppCredentials;
   channel: ChannelRecord;
   fetch: Fetch;
-}
-
-/**
- * Sends a call at most once per attempt, for networks with no way to tell whether a post already
- * exists: repeated after a crash, it returns the saved answer, or fails as unconfirmed if the crash came
- * mid-call. Throw a ConnectorError from the call only when the network answered and nothing was posted.
- */
-export type RunOnce = <T extends JsonValue>(key: string, call: () => Promise<T>) => Promise<T>;
-
-/** What a publish Step receives on top of `ConnectorContext`. */
-export interface StepContext extends ConnectorContext {
-  /** Persist a login the network rotated during the Step. */
-  saveTokens(tokens: Tokens): Promise<void>;
-  now(): Millis;
-  runOnce: RunOnce;
 }
 
 // ---------- connecting Channels ----------
@@ -88,7 +73,7 @@ export interface TokenRefresh {
   refreshAheadMs: Millis;
   /**
    * True for logins that die unless renewed while still valid (Meta's 60-day logins): the cron renews
-   * them inside `refreshAheadMs` even with no post due. Others renew just before a Step.
+   * them inside `refreshAheadMs` even with no post due. Others renew just before an upload.
    */
   isRenewedInBackground: boolean;
   /** How long before a login that can't renew dies to warn; default 7 days. Shorter for short logins (YouTube's 7-day Testing logins). */
@@ -119,35 +104,31 @@ export interface PostDraft<Options> {
   options: Options;
 }
 
-/** A media file as a publish Step sees it. */
+/** A media file as publish sees it. */
 export interface MediaHandle extends MediaFacts {
-  /** Signed URL for networks that pull media themselves (Instagram, Threads, Facebook). */
+  /** Signed URL for networks that pull media themselves. */
   url: string;
-  /** Read the file, or a byte range of it, for networks that need it pushed in chunks. */
-  open(range?: { offset: number; length: number }): Promise<ReadableStream<Uint8Array>>;
+  /** Reads the whole file. */
+  open(): Promise<ReadableStream<Uint8Array>>;
 }
 
-/** What a publish Step receives. */
-export interface StepInput<Options> extends Omit<PostDraft<Options>, "media"> {
+/** What publish receives. */
+export interface PublishInput<Options> extends Omit<PostDraft<Options>, "media"> {
   media: MediaHandle[];
   /** Files an option points at (YouTube's custom thumbnail), by option key. */
   optionMedia?: Record<string, MediaHandle>;
-  /** What the previous Step of this attempt saved; {} on the first Step. */
-  state: JsonObject;
-  /** 1 on the first Step of this attempt. */
-  stepNumber: number;
 }
 
-/** The outcome of one Step. `spent` reports Budget use beyond the default one post. */
-export type StepResult =
-  | { kind: "done"; platformPostId: string; url: string | null; spent: BudgetCost }
-  /** More work later: chunked upload, waiting for video processing. `state` goes to the next Step. */
-  | { kind: "wait"; afterMs: Millis; state: JsonObject; spent: BudgetCost }
-  | ({ kind: "error"; message: string; spent: BudgetCost } & ErrorTraits);
+/** A published post. `spent` reports Budget use beyond the default one post. */
+export interface Published {
+  platformPostId: string;
+  url: string | null;
+  spent: BudgetCost;
+}
 
 /**
- * Thrown from a Step or a connect flow to report a mapped network error; the scheduler turns it
- * into an error StepResult. Any other thrown error counts as retryable.
+ * Thrown from publish or a connect flow to report a mapped network error; the Post fails with its
+ * message. Any other thrown error counts as a network failure. Nothing is retried by itself.
  */
 export class ConnectorError extends Error implements ErrorTraits {
   readonly isRetryable: boolean;
@@ -194,8 +175,8 @@ export interface Connector<Options extends z.ZodObject = z.ZodObject> {
   estimateCost?(post: PostDraft<z.output<Options>>): BudgetCost;
   /** Checks the options schema can't express (e.g. Bluesky's byte limit). Returns problems in plain words. */
   validatePost?(post: PostDraft<z.output<Options>>): string[];
-  /** Runs one Step. Must be safe to call again with the same state after a crash. */
-  publish(ctx: StepContext, input: StepInput<z.output<Options>>): Promise<StepResult>;
+  /** Publishes the post in one call, or throws a ConnectorError. Never retries by itself. */
+  publish(ctx: ConnectorContext, input: PublishInput<z.output<Options>>): Promise<Published>;
 }
 
 /** Any Connector, for the registry. */

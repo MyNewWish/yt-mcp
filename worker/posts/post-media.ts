@@ -4,7 +4,7 @@
 /**
  * Posting an uploaded video to a Channel: the fields are checked against the Channel's Field settings
  * (exactly its mandatory fields, each by the Connector's own rules), the rest come from its defaults,
- * and the upload to YouTube starts at once on the Post's Durable Object alarm.
+ * and the Post joins the upload queue.
  */
 import type { ApiErrorCode, PostDetail } from "../../shared/api";
 import { findMediaProblems } from "../../shared/check-media";
@@ -16,7 +16,6 @@ import { findConnector } from "../connectors/registry";
 import type { Env } from "../env";
 import { createId } from "../ids";
 import { listMediaRows, toMediaFacts } from "../media/media-store";
-import { armPost } from "../scheduler/post-alarm";
 import { addPostEvent, readPostDetail } from "./post-store";
 
 /** Why a Post was refused, in the API's terms. */
@@ -113,7 +112,7 @@ export async function checkPost(env: Env, input: PostMediaInput): Promise<Checke
   return { channel, connectorId: connector.id, mediaId: input.mediaId, fields };
 }
 
-/** Stores a checked Post and starts its upload. */
+/** Stores a checked Post and queues its upload. */
 export async function createPost(env: Env, { channel, connectorId, mediaId, fields }: CheckedPost, origin: string): Promise<PostDetail> {
   const postId = createId<PostId>("post");
   const now = Date.now();
@@ -124,7 +123,7 @@ export async function createPost(env: Env, { channel, connectorId, mediaId, fiel
     ).bind(postId, channel.id, connectorId, mediaId, JSON.stringify(fields), now, now, now),
     addPostEvent(env.DB, { postId, type: "created", message: `Uploading to ${channel.label}`, at: now }),
   ]);
-  await armPost(env, postId, now);
+  env.UPLOADS.add(postId);
   return (await readPostDetail(env, postId, origin))!;
 }
 

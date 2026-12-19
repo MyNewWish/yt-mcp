@@ -6,7 +6,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ChannelSummary, PostDetail } from "../../shared/api";
 import { youtubeConnector } from "../connectors/youtube/youtube";
-import { YOUTUBE_START_UPLOAD } from "../testing/fake-youtube";
+import { YOUTUBE_INSERT } from "../testing/fake-youtube";
 import { createPostingHarness, type PostingHarness } from "../testing/posting-harness";
 
 const MINUTE_MS = 60_000;
@@ -35,13 +35,13 @@ afterEach(() => {
 
 async function publishNow(title: string, channel = rye): Promise<PostDetail> {
   const { post } = await world.postVideo(channel, { fields: { title } });
-  // YouTube uploads in Steps: start the session, then send the video.
   await advanceTo(Date.now() + 30_000);
   return world.readPost(post.id);
 }
 
+/** Runs every queued upload, then moves the clock to `at`. */
 async function advanceTo(at: number): Promise<void> {
-  await world.env.POST.runAlarms({ until: at, setClock: (time) => vi.setSystemTime(Math.max(time, Date.now())) });
+  await world.env.UPLOADS.run();
   vi.setSystemTime(at);
 }
 
@@ -61,26 +61,26 @@ describe("YouTube's daily upload limit", () => {
     const third = await publishNow("three");
     await advanceTo(NEXT_RESET_AT + MINUTE_MS);
     const stillFailed = await world.readPost(third.post.id);
-    const startsBeforeRetry = world.countUploadStarts();
+    const startsBeforeRetry = world.countUploads();
     const retried = await world.call<PostDetail>("POST", `/api/posts/${third.post.id}/retry`, {});
     await advanceTo(Date.now() + MINUTE_MS);
     const done = await world.readPost(third.post.id);
 
     expect(third.post).toMatchObject({ status: "failed", attemptCount: 0, error: { message: expect.stringMatching(/YouTube.*limit.*used up.*resets at 2026-12-18 08:00 UTC/) } });
     expect(third.events.map((e) => e.type)).toEqual(["created", "failed"]);
-    // Refused before starting: no upload session for the third video, and no automatic retry.
+    // Refused before starting: no upload of the third video, and no automatic retry.
     expect(stillFailed.post.status).toBe("failed");
     expect(startsBeforeRetry).toBe(2);
     expect(retried.status).toBe(200);
     expect(done.post).toMatchObject({ status: "done", attemptCount: 1 });
     expect(listTitles()).toEqual(["one", "two", "three"]);
-    expect(world.countUploadStarts()).toBe(3);
+    expect(world.countUploads()).toBe(3);
   });
 
   it("gives back the allowance of an attempt that failed", async () => {
     let shouldRefuse = true;
-    const startUpload = world.youtube.routes[YOUTUBE_START_UPLOAD]!;
-    world.network.on(YOUTUBE_START_UPLOAD, (request) =>
+    const startUpload = world.youtube.routes[YOUTUBE_INSERT]!;
+    world.network.on(YOUTUBE_INSERT, (request) =>
       shouldRefuse ? Response.json({ error: { code: 400, message: "The video title is invalid.", errors: [{ reason: "invalidTitle" }] } }, { status: 400 }) : startUpload(request),
     );
     await publishNow("refused");
@@ -99,7 +99,7 @@ describe("YouTube's daily upload limit", () => {
     const fromCrumb = await publishNow("hello", crumb);
 
     expect(fromCrumb.post).toMatchObject({ status: "failed", error: { message: expect.stringContaining("resets at 2026-12-18 08:00 UTC") } });
-    expect(world.countUploadStarts()).toBe(2);
+    expect(world.countUploads()).toBe(2);
   });
 
   it("shows the App's remaining allowance on each channel", async () => {

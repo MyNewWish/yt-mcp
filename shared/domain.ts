@@ -36,7 +36,7 @@ export type JsonObject = { [key: string]: JsonValue };
 
 // ---------- shared error traits ----------
 
-/** How a failure should be handled; shared by Post errors, Step results and ConnectorError. */
+/** How a failure should be handled; shared by Post errors, upload results and ConnectorError. */
 export interface ErrorTraits {
   /** False when another automatic attempt can't help (rejected content, expired login). */
   isRetryable: boolean;

@@ -39,7 +39,7 @@ it("makes a key on first start and keeps using it after a restart, uploads inclu
 
   restartWithout();
   const { post } = await world.postVideo(channel);
-  await world.env.POST.runAlarms();
+  await world.env.UPLOADS.run();
 
   expect(storedAfterConnect).toHaveLength(1);
   expect(readStoredKeys()).toEqual(storedAfterConnect);

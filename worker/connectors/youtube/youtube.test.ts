@@ -4,11 +4,9 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import type { ChannelId, ChannelRecord, ConnectionId, JsonObject } from "../../../shared/domain";
 import { DEFAULT_FIELD_SETTINGS } from "../../../shared/domain";
-import type { MediaHandle, StepContext, StepResult } from "../../connector";
-import { createMemoryCallStore, createRunOnce } from "../../scheduler/run-once";
-import { runStep } from "../../scheduler/run-step";
+import type { ConnectorContext, MediaHandle, Published } from "../../connector";
 import { createFakeNetwork } from "../../testing/fake-network";
-import { createFakeYouTube, YOUTUBE_SET_THUMBNAIL, YOUTUBE_START_UPLOAD, YOUTUBE_UPLOAD } from "../../testing/fake-youtube";
+import { createFakeYouTube, YOUTUBE_INSERT, YOUTUBE_SET_THUMBNAIL } from "../../testing/fake-youtube";
 import { describeConnectorContract } from "../../testing/connector-contract";
 import { createTestMedia } from "../../testing/test-media";
 import { youtubeConnector } from "./youtube";
@@ -48,13 +46,12 @@ describeConnectorContract({
   textPost: { text: "Fresh rye loaves this Saturday", media: [createTestMedia({ type: "video/mp4", sizeBytes: 2 * MB })], options, routes: fakeYouTube.routes },
   videoPost: {
     text: "How we shape rye",
-    // Three 8 MB chunks, the last taking the rest.
     media: [createTestMedia({ type: "video/mp4", sizeBytes: 20 * MB })],
     options,
-    interruptedRoute: YOUTUBE_UPLOAD,
+    interruptedRoute: YOUTUBE_INSERT,
     routes: fakeYouTube.routes,
   },
-  createPostRoute: YOUTUBE_START_UPLOAD,
+  createPostRoute: YOUTUBE_INSERT,
   unauthorizedResponse: () => Response.json({ error: { code: 401, message: "Invalid Credentials", errors: [{ reason: "authError" }] } }, { status: 401 }),
   rejectedResponse: () => Response.json({ error: { code: 400, message: "The request metadata specifies an invalid video title.", errors: [{ reason: "invalidTitle" }] } }, { status: 400 }),
 });
@@ -62,18 +59,12 @@ describeConnectorContract({
 describe("YouTube specifics", () => {
   function createContext() {
     const network = createFakeNetwork(fakeYouTube.routes);
-    const ctx: StepContext = { app, channel: structuredClone(channel), fetch: network.fetch, saveTokens: async () => {}, now: Date.now, runOnce: createRunOnce(createMemoryCallStore(), "YouTube") };
+    const ctx: ConnectorContext = { app, channel: structuredClone(channel), fetch: network.fetch };
     return { network, ctx };
   }
 
-  async function publish(ctx: StepContext, input: { text: string; media: MediaHandle[]; options: JsonObject; optionMedia?: Record<string, MediaHandle> }): Promise<StepResult> {
-    let state: JsonObject = {};
-    for (let stepNumber = 1; stepNumber <= 60; stepNumber++) {
-      const result = await runStep(youtubeConnector, ctx, { ...input, state, stepNumber });
-      if (result.kind !== "wait") return result;
-      state = result.state;
-    }
-    throw new Error("Still waiting");
+  function publish(ctx: ConnectorContext, input: { text: string; media: MediaHandle[]; options: JsonObject; optionMedia?: Record<string, MediaHandle> }): Promise<Published> {
+    return youtubeConnector.publish(ctx, { ...input, options: youtubeConnector.options.parse(input.options) });
   }
 
   it("makes a Channel of every channel the Google account manages", async () => {
@@ -117,7 +108,7 @@ describe("YouTube specifics", () => {
       options: { title: "Rye day", tags: "bread, rye ,, baking", privacy: "unlisted", isMadeForKids: true, categoryId: "26" },
     });
 
-    expect(result).toMatchObject({ kind: "done", url: `https://www.youtube.com/watch?v=${fakeYouTube.videos[0]?.id}` });
+    expect(result).toMatchObject({ platformPostId: fakeYouTube.videos[0]?.id, url: `https://www.youtube.com/watch?v=${fakeYouTube.videos[0]?.id}`, spent: { upload: 1 } });
     expect(fakeYouTube.videos[0]?.metadata).toEqual({
       snippet: { title: "Rye day", description: "Our weekend bake", tags: ["bread", "rye", "baking"], categoryId: "26" },
       status: { privacyStatus: "unlisted", selfDeclaredMadeForKids: true },
@@ -131,56 +122,35 @@ describe("YouTube specifics", () => {
     expect(youtubeConnector.options.parse({ title: "Rye" })).toMatchObject({ privacy: "public", isMadeForKids: false });
   });
 
-  it("resumes from the byte YouTube says it has after a dropped chunk, sending nothing twice", async () => {
+  it("streams the whole video in one upload", async () => {
     const { ctx, network } = createContext();
-    let isDropped = false;
-    network.on(YOUTUBE_UPLOAD, async (request) => {
-      const answer = await fakeYouTube.routes[YOUTUBE_UPLOAD]!(request);
-      // The second chunk arrives, but the answer is lost.
-      if (!isDropped && request.headers.get("content-range")?.startsWith(`bytes ${8 * MB}-`)) {
-        isDropped = true;
-        throw new TypeError("Network connection lost.");
-      }
-      return answer;
+
+    await publish(ctx, { text: "", media: [createTestMedia({ type: "video/mp4", sizeBytes: 20 * MB })], options });
+
+    expect(fakeYouTube.videos.map((v) => v.sizeBytes)).toEqual([20 * MB]);
+    expect(network.requests.filter((r) => `${r.method} ${r.url.origin}${r.url.pathname}` === YOUTUBE_INSERT)).toHaveLength(1);
+  });
+
+  it("fails a dropped upload as a network error, without sending it again", async () => {
+    const { ctx, network } = createContext();
+    network.on(YOUTUBE_INSERT, () => {
+      throw new TypeError("Network connection lost.");
     });
 
-    const results: StepResult[] = [];
-    let state: JsonObject = {};
-    for (let stepNumber = 1; stepNumber <= 20 && results.at(-1)?.kind !== "done"; stepNumber++) {
-      const result = await runStep(youtubeConnector, ctx, { text: "", media: [createTestMedia({ type: "video/mp4", sizeBytes: 20 * MB })], options, state, stepNumber });
-      results.push(result);
-      if (result.kind === "wait") state = result.state;
-    }
+    const error = await publish(ctx, { text: "", media: [createTestMedia({ type: "video/mp4" })], options }).catch((e: unknown) => e);
 
-    const chunkStarts = network.requests.filter((r) => r.method === "PUT" && !r.headers.get("content-range")?.startsWith("bytes */")).map((r) => r.headers.get("content-range")?.split("-")[0]);
-    expect(results.at(-1)?.kind).toBe("done");
-    expect(chunkStarts).toEqual(["bytes 0", `bytes ${8 * MB}`, `bytes ${16 * MB}`]);
-    expect(fakeYouTube.sessions.size).toBe(1);
+    expect(error).toBeInstanceOf(Error);
+    expect(network.requests.filter((r) => `${r.method} ${r.url.origin}${r.url.pathname}` === YOUTUBE_INSERT)).toHaveLength(1);
   });
 
-  it("starts a new upload when YouTube's session expired", async () => {
+  it("sets the custom thumbnail after the upload", async () => {
     const { ctx } = createContext();
-    const video = createTestMedia({ type: "video/mp4", sizeBytes: 40 * MB });
-
-    const first = await runStep(youtubeConnector, ctx, { text: "", media: [video], options, state: {}, stepNumber: 1 });
-    for (const session of fakeYouTube.sessions.values()) session.isExpired = true;
-    const result = await publish(ctx, { text: "", media: [video], options, state: (first as { state: JsonObject }).state } as never);
-
-    expect(result.kind).toBe("done");
-    expect(fakeYouTube.sessions.size).toBe(2);
-    expect(fakeYouTube.videos).toHaveLength(1);
-  });
-
-  it("sets the custom thumbnail once YouTube has processed the video", async () => {
-    const { ctx, network } = createContext();
-    fakeYouTube.processingCheckCount = 2;
     const thumbnail = createTestMedia({ type: "image/jpeg", sizeBytes: 300_000 }, "media_thumb");
 
     const result = await publish(ctx, { text: "", media: [createTestMedia({ type: "video/mp4" })], options: { ...options, thumbnailMediaId: "media_thumb" }, optionMedia: { thumbnailMediaId: thumbnail } });
 
     const videoId = fakeYouTube.videos[0]?.id;
-    expect(result).toMatchObject({ kind: "done", platformPostId: videoId });
-    expect(network.requests.filter((r) => r.url.pathname.endsWith("/youtube/v3/videos") && r.method === "GET")).toHaveLength(3);
+    expect(result).toMatchObject({ platformPostId: videoId, spent: { upload: 1, quota_unit: 50 } });
     expect(fakeYouTube.thumbnails).toEqual([{ videoId, sizeBytes: 300_000 }]);
   });
 
@@ -191,16 +161,16 @@ describe("YouTube specifics", () => {
 
     const result = await publish(ctx, { text: "", media: [createTestMedia({ type: "video/mp4" })], options: { ...options, thumbnailMediaId: "media_thumb" }, optionMedia: { thumbnailMediaId: thumbnail } });
 
-    expect(result).toMatchObject({ kind: "done", platformPostId: fakeYouTube.videos[0]?.id });
+    expect(result).toMatchObject({ platformPostId: fakeYouTube.videos[0]?.id, spent: { upload: 1 } });
   });
 
-  it("waits for the quota to reset instead of failing when it's used up", async () => {
+  it("says when the quota resets when it's used up", async () => {
     const { ctx, network } = createContext();
-    network.on(YOUTUBE_START_UPLOAD, () => Response.json({ error: { code: 403, message: "The request cannot be completed because you have exceeded your quota.", errors: [{ reason: "quotaExceeded" }] } }, { status: 403 }));
+    network.on(YOUTUBE_INSERT, () => Response.json({ error: { code: 403, message: "The request cannot be completed because you have exceeded your quota.", errors: [{ reason: "quotaExceeded" }] } }, { status: 403 }));
 
-    const result = await publish(ctx, { text: "", media: [createTestMedia({ type: "video/mp4" })], options });
+    const result = publish(ctx, { text: "", media: [createTestMedia({ type: "video/mp4" })], options });
 
-    expect(result).toMatchObject({ kind: "error", isRetryable: true, message: expect.stringContaining("midnight Pacific") });
+    await expect(result).rejects.toMatchObject({ isRetryable: true, message: expect.stringContaining("midnight Pacific") });
   });
 
   it("counts the thumbnail against the daily quota", () => {

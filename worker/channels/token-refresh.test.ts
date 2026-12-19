@@ -6,7 +6,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ChannelSummary, Page } from "../../shared/api";
 import type { Notification } from "../../shared/domain";
-import { YOUTUBE_START_UPLOAD } from "../testing/fake-youtube";
+import { YOUTUBE_INSERT } from "../testing/fake-youtube";
 import { createPostingHarness, type PostingHarness } from "../testing/posting-harness";
 import { answerRenewingNetwork, renewingConnector, REVOKED_NAME_PREFIX, type RenewingNetwork } from "../testing/renewing-connector";
 import { runUpkeep } from "../testing/run-upkeep";
@@ -77,8 +77,8 @@ describe("renewing in the background", () => {
     vi.setSystemTime(Date.now() + 2 * 60 * MINUTE_MS);
 
     const { post } = await world.postVideo(channel!);
-    await world.env.POST.runAlarms();
-    const tokens = world.network.requests.filter((r) => `${r.method} ${r.url.origin}${r.url.pathname}` === YOUTUBE_START_UPLOAD).map((r) => r.headers.get("authorization"));
+    await world.env.UPLOADS.run();
+    const tokens = world.network.requests.filter((r) => `${r.method} ${r.url.origin}${r.url.pathname}` === YOUTUBE_INSERT).map((r) => r.headers.get("authorization"));
 
     expect((await world.readPost(post.id)).post.status).toBe("done");
     expect(tokens).toEqual(["Bearer ya29.renewed"]);

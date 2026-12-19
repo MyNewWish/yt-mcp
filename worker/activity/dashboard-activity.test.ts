@@ -5,7 +5,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ChannelSummary, ActivityEntry, Page, PostDetail } from "../../shared/api";
 import type { Connection, Media } from "../../shared/domain";
-import { YOUTUBE_START_UPLOAD } from "../testing/fake-youtube";
+import { YOUTUBE_INSERT } from "../testing/fake-youtube";
 import { createPostingHarness, type PostingHarness } from "../testing/posting-harness";
 
 const YOUTUBE_APP = { clientId: "123-abc.apps.googleusercontent.com", clientSecret: "GOCSPX-secret", publishingStatus: "In production" };
@@ -37,10 +37,10 @@ async function createPost(): Promise<PostDetail> {
 
 /** A Post YouTube refused for good. */
 async function createFailedPost(): Promise<PostDetail> {
-  world.network.on(YOUTUBE_START_UPLOAD, () => Response.json({ error: { code: 400, message: "Invalid video", errors: [{ reason: "invalidVideoMetadata", message: "Invalid video" }] } }, { status: 400 }));
+  world.network.on(YOUTUBE_INSERT, () => Response.json({ error: { code: 400, message: "Invalid video", errors: [{ reason: "invalidVideoMetadata", message: "Invalid video" }] } }, { status: 400 }));
   const { post } = await world.postVideo(ana);
-  await world.env.POST.runAlarms({ until: Date.now() + 60_000 });
-  world.network.on(YOUTUBE_START_UPLOAD, world.youtube.routes[YOUTUBE_START_UPLOAD]!);
+  await world.env.UPLOADS.run();
+  world.network.on(YOUTUBE_INSERT, world.youtube.routes[YOUTUBE_INSERT]!);
   return world.readPost(post.id);
 }
 

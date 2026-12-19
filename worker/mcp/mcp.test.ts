@@ -11,7 +11,7 @@ import type { Media } from "../../shared/domain";
 import { writeAllowedEmails } from "../auth/setup-store";
 import { ORIGIN, OWNER_EMAIL } from "../testing/api-client";
 import { fetchApp, listMediaFiles } from "../testing/fake-env";
-import { YOUTUBE_START_UPLOAD } from "../testing/fake-youtube";
+import { YOUTUBE_INSERT } from "../testing/fake-youtube";
 import { authorizeMcpClient, callMcpTool, decideConsent, MCP_REDIRECT_URI, postMcp, startMcpAuthorization } from "../testing/mcp-client";
 import { createPostingHarness, type PostingHarness } from "../testing/posting-harness";
 import type { McpChannel, McpResults } from "./tools";
@@ -351,7 +351,7 @@ describe("post_media", () => {
     const answer = await postMedia(channel.id, { title: "Rye day" });
 
     expect(answer).toEqual({ isError: false, value: { postId: expect.any(String), status: "uploading" } });
-    expect(world.countUploadStarts()).toBe(0);
+    expect(world.countUploads()).toBe(0);
   });
 
   it("answers the same Channel not found for an unknown Channel and a paused one", async () => {
@@ -414,7 +414,7 @@ describe("list_posted_media", () => {
 
   it("gives the YouTube video id and link once done", async () => {
     await world.postVideo(channel);
-    await world.env.POST.runAlarms();
+    await world.env.UPLOADS.run();
 
     const [post] = (await listPosted()).items;
 
@@ -436,17 +436,17 @@ describe("list_posted_media", () => {
   });
 
   it("shows a failed Post's error, and the dashboard's retry starts a new attempt", async () => {
-    world.network.on(YOUTUBE_START_UPLOAD, async () =>
+    world.network.on(YOUTUBE_INSERT, async () =>
       Response.json({ error: { code: 400, message: "The video title is invalid.", errors: [{ reason: "invalidTitle" }] } }, { status: 400 }),
     );
     const { post } = await world.postVideo(channel);
-    await world.env.POST.runAlarms();
+    await world.env.UPLOADS.run();
 
     const [failed] = (await listPosted()).items;
     const detail = await world.call<{ post: { error: { message: string } } }>("GET", `/api/posts/${post.id}`);
-    world.network.on(YOUTUBE_START_UPLOAD, world.youtube.routes[YOUTUBE_START_UPLOAD]!);
+    world.network.on(YOUTUBE_INSERT, world.youtube.routes[YOUTUBE_INSERT]!);
     const retry = await world.call<{ post: { status: string } }>("POST", `/api/posts/${post.id}/retry`);
-    await world.env.POST.runAlarms();
+    await world.env.UPLOADS.run();
     const [done] = (await listPosted()).items;
 
     expect(failed).toMatchObject({ status: "failed", error: { message: expect.stringContaining("title is invalid") } });

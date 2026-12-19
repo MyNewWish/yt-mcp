@@ -160,7 +160,7 @@ export function releasePost(db: D1Database, postId: string): D1PreparedStatement
   return db.prepare("DELETE FROM budget_usage WHERE post_id = ? AND action = 'post'").bind(postId);
 }
 
-/** Records what a Step spent beyond the post itself (uploads, quota units); statements for the outcome's batch. */
+/** Records what an upload spent beyond the post itself (uploads, quota units); statements for the outcome's batch. */
 export function recordSpending(db: D1Database, connectorId: ConnectorId, channelId: ChannelId, postId: string, spent: BudgetCost, at: number): D1PreparedStatement[] {
   return Object.entries(spent)
     .filter(([action, amount]) => action !== "post" && amount && amount > 0)

@@ -83,7 +83,7 @@ describe("a changed ENCRYPTION_KEY", () => {
 
     await readSetup();
     await world.call("GET", "/api/connectors/youtube");
-    await world.env.POST.runAlarms();
+    await world.env.UPLOADS.run();
     await readSetup();
     world.env.ENCRYPTION_KEY = originalKey;
     const detail = await world.readPost(post.id);

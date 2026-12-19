@@ -275,7 +275,7 @@ describe("Connections", () => {
     const answer = await callMcpTool<{ postId: string }>(env, accessToken, "post_media", { mediaId: media.id, channelId: channel.id, fields: { title: "Rye day" } });
     if (answer.isError) throw new Error(answer.value);
     const { postId } = answer.value;
-    await env.POST.runAlarms();
+    await env.UPLOADS.run();
     const detail = (await (await call("GET", `/api/posts/${postId}`)).json()) as PostDetail;
     return detail.post.status;
   }

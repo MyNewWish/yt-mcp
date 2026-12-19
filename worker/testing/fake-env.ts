@@ -2,15 +2,17 @@
 // Copyright (c) 2026 MyNewWish LLC <https://mynewwish.com>
 
 /**
- * The Env tests get (spec, seam 1): the real Node storage on a fresh temporary data folder, and
- * doubles only for the Durable Objects. The database adds two test hooks on top of the real one.
+ * The Env tests get (spec, seam 1): the real Node storage on a fresh temporary data folder, an upload
+ * queue that runs only when the test calls `env.UPLOADS.run()`, and doubles for the Durable Objects
+ * left. The database adds two test hooks on top of the real one.
  */
 import { mkdirSync, mkdtempSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { inject } from "vitest";
 import type { Env } from "../env";
 import { ConnectionObject } from "../scheduler/connection-object";
-import { PostObject } from "../scheduler/post-object";
+import { runUpload } from "../scheduler/run-post";
+import { UploadQueue } from "../scheduler/upload-queue";
 import { MaintenanceObject } from "../maintenance/maintenance-object";
 import { createNodeApp } from "../node/node-app";
 import { MediaFolder } from "../storage/media-folder";
@@ -37,16 +39,15 @@ export class TestDatabase extends SqliteDatabase {
 }
 
 /** The Env tests get. */
-export type FakeEnv = Env & { DB: TestDatabase; MEDIA: MediaFolder; POST: FakeDurableObjectNamespace<PostObject>; CONNECTION: FakeDurableObjectNamespace<ConnectionObject>; MAINTENANCE: FakeDurableObjectNamespace<MaintenanceObject> };
+export type FakeEnv = Env & { DB: TestDatabase; MEDIA: MediaFolder; CONNECTION: FakeDurableObjectNamespace<ConnectionObject>; MAINTENANCE: FakeDurableObjectNamespace<MaintenanceObject> };
 
-/** An Env for tests, on a fresh empty data folder. */
-export function createFakeEnv(): FakeEnv {
-  const dataDir = mkdtempSync(join(inject("testRoot"), "data-"));
+/** An Env for tests, on a fresh empty data folder, or on `dataDir` as a restarted server would open it. */
+export function createFakeEnv(dataDir = mkdtempSync(join(inject("testRoot"), "data-"))): FakeEnv {
   const db = new TestDatabase(join(dataDir, "yt-mcp.db"));
   const env: FakeEnv = {
     DB: db,
     MEDIA: new MediaFolder(join(dataDir, "media")),
-    POST: new FakeDurableObjectNamespace((state) => new PostObject(state, env)),
+    UPLOADS: new UploadQueue((postId) => runUpload(env, postId), false),
     CONNECTION: new FakeDurableObjectNamespace((state) => new ConnectionObject(state, env)),
     MAINTENANCE: new FakeDurableObjectNamespace((state) => new MaintenanceObject(state, env)),
     ASSETS: {} as Fetcher,
@@ -61,9 +62,9 @@ export function listMediaFiles(env: FakeEnv): string[] {
   return readdirSync(env.MEDIA.dir).sort();
 }
 
-/** A stand-in for the built dashboard: an index.html and one asset. */
+/** A stand-in for the built dashboard: an index.html and one asset, in a folder of its own so parallel test files don't rewrite it while it's read. */
 export function writeTestDashboard(): string {
-  const dir = join(inject("testRoot"), "dist");
+  const dir = mkdtempSync(join(inject("testRoot"), "dist-"));
   mkdirSync(join(dir, "assets"), { recursive: true });
   writeFileSync(join(dir, "index.html"), "<!doctype html><title>test dashboard</title>\n");
   writeFileSync(join(dir, "assets", "app.js"), "console.log('app');\n");

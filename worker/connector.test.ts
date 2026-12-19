@@ -2,11 +2,10 @@
 // Copyright (c) 2026 MyNewWish LLC <https://mynewwish.com>
 
 // The example Connector driven through the Connector interface, with the network faked.
-import { createMemoryCallStore, createRunOnce } from "./scheduler/run-once";
 import { describe, expect, it } from "vitest";
 import type { ChannelId, ChannelRecord, ConnectionId, JsonObject, MediaId } from "../shared";
 import { DEFAULT_FIELD_SETTINGS } from "../shared";
-import { ConnectorError, toOptionsJsonSchema, type MediaHandle, type StepContext, type StepResult } from "./connector";
+import { ConnectorError, toOptionsJsonSchema, type ConnectorContext, type MediaHandle, type Published } from "./connector";
 import { echoConnector } from "./testing/echo-connector";
 
 const channel: ChannelRecord = {
@@ -37,7 +36,7 @@ function fakeNetwork(routes: Record<string, () => Response>) {
     if (!route) throw new Error(`Unexpected call: ${key}`);
     return route();
   };
-  const ctx: StepContext = { app: { clientId: "c", clientSecret: "s" }, channel, fetch, saveTokens: async () => {}, now: () => 0, runOnce: createRunOnce(createMemoryCallStore(), "Example") };
+  const ctx: ConnectorContext = { app: { clientId: "c", clientSecret: "s" }, channel, fetch };
   return { ctx, calls };
 }
 
@@ -54,46 +53,34 @@ const image: MediaHandle = {
   open: async () => new Response(new Uint8Array([1, 2, 3])).body!,
 };
 
-/** Runs Steps the way the scheduler does, handing each Step the state the last one saved. */
-async function runSteps(ctx: StepContext, media: MediaHandle[]): Promise<StepResult[]> {
-  const results: StepResult[] = [];
-  let state: JsonObject = {};
-  for (let stepNumber = 1; stepNumber <= 10; stepNumber++) {
-    const r = await echoConnector.publish(ctx, { text: "Hello", media, options: { audience: "public", tags: [] }, state, stepNumber });
-    results.push(r);
-    if (r.kind !== "wait") break;
-    state = r.state;
-  }
-  return results;
+function publish(ctx: ConnectorContext, media: MediaHandle[]): Promise<Published> {
+  return echoConnector.publish(ctx, { text: "Hello", media, options: { audience: "public", tags: [] } });
 }
 
 describe("a Connector publishing through the interface", () => {
-  it("publishes a text post in one Step", async () => {
+  it("publishes a text post in one call", async () => {
     const { ctx } = fakeNetwork({ "POST /posts": () => Response.json({ id: "p1" }) });
-    expect(await runSteps(ctx, [])).toEqual([{ kind: "done", platformPostId: "p1", url: "https://echo.example/p/p1", spent: { post: 1 } }]);
+    expect(await publish(ctx, [])).toEqual({ platformPostId: "p1", url: "https://echo.example/p/p1", spent: { post: 1, quota_unit: 0 } });
   });
 
-  it("uploads media over several Steps, carrying progress in the saved state", async () => {
+  it("uploads its media before the post, reporting what it spent", async () => {
     const { ctx, calls } = fakeNetwork({
       "POST /media": () => Response.json({ media_id: "x1" }),
       "POST /posts": () => Response.json({ id: "p2" }),
     });
-    const results = await runSteps(ctx, [image, image]);
-    expect(results.map((r) => r.kind)).toEqual(["wait", "wait", "done"]);
+    const result = await publish(ctx, [image, image]);
     expect(calls).toEqual(["POST /media", "POST /media", "POST /posts"]);
-    expect(results[0]).toMatchObject({ state: { uploaded: ["x1"] }, spent: { quota_unit: 10 } });
+    expect(result.spent).toEqual({ post: 1, quota_unit: 20 });
   });
 
-  it("reports the network's Retry-After when it is rate limited", async () => {
+  it("throws a ConnectorError with the network's Retry-After when it is rate limited", async () => {
     const { ctx } = fakeNetwork({ "POST /posts": () => new Response(null, { status: 429, headers: { "retry-after": "30" } }) });
-    expect(await runSteps(ctx, [])).toEqual([
-      { kind: "error", message: "Echo rate limit", isRetryable: true, needsReconnect: false, retryAfterMs: 30_000, spent: {} },
-    ]);
+    await expect(publish(ctx, [])).rejects.toMatchObject({ message: "Echo rate limit", isRetryable: true, needsReconnect: false, retryAfterMs: 30_000 });
   });
 
   it("throws a ConnectorError that asks for a reconnect when the login expired", async () => {
     const { ctx } = fakeNetwork({ "POST /posts": () => new Response(null, { status: 401 }) });
-    const error = await runSteps(ctx, []).catch((e: unknown) => e);
+    const error = await publish(ctx, []).catch((e: unknown) => e);
     expect(error).toBeInstanceOf(ConnectorError);
     expect(error).toMatchObject({ isRetryable: false, needsReconnect: true, retryAfterMs: null });
   });

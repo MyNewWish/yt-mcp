@@ -1,12 +1,16 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 MyNewWish LLC <https://mynewwish.com>
 
-// Publishing a video through post_media, the Worker and the Post alarms (spec "Publishing", seam 1).
+// Publishing a video through post_media and the upload queue (spec "Uploading a Post", seam 1).
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { ChannelSummary, Page, PostSummary } from "../../shared/api";
+import type { ChannelSummary, Page, PostDetail, PostSummary } from "../../shared/api";
 import type { Connection } from "../../shared/domain";
 import type { McpResults } from "../mcp/tools";
-import { YOUTUBE_UPLOAD } from "../testing/fake-youtube";
+import { dirname } from "node:path";
+import { prepareDataFolder } from "../node/node-app";
+import { createDashboardCaller } from "../testing/api-client";
+import { createFakeEnv } from "../testing/fake-env";
+import { YOUTUBE_INSERT } from "../testing/fake-youtube";
 import { createPostingHarness, type PostingHarness } from "../testing/posting-harness";
 
 let world: PostingHarness;
@@ -27,17 +31,14 @@ async function connectOnly(platformId: string): Promise<void> {
   await world.connectYouTube();
 }
 
-/** Whether a request to the upload route sends bytes, rather than asks how many arrived. */
-const isSendingBytes = (request: Request) => !(request.headers.get("content-range") ?? "").startsWith("bytes */");
-
 describe("posting a video", () => {
   it("answers at once with uploading, then uploads and records where the video went", async () => {
     const answer = await world.callTool<McpResults["post_media"]>("post_media", { mediaId: (await world.uploadVideo()).id, channelId: rye.id, fields: { title: "Rye day" } });
     const postId = !answer.isError && "postId" in answer.value ? answer.value.postId : "";
 
     expect(answer).toEqual({ isError: false, value: { postId: expect.any(String), status: "uploading" } });
-    expect(world.countUploadStarts()).toBe(0);
-    await world.env.POST.runAlarms();
+    expect(world.countUploads()).toBe(0);
+    await world.env.UPLOADS.run();
     const { post, events } = await world.readPost(postId);
 
     expect(post).toMatchObject({ status: "done", channelId: rye.id, attemptCount: 1, videoId: world.youtube.videos[0]!.id, publishedAt: expect.any(Number) });
@@ -50,61 +51,78 @@ describe("posting a video", () => {
 
     const first = await world.postVideo(rye, { mediaId: video.id });
     const second = await world.postVideo(crumb, { mediaId: video.id });
-    await world.env.POST.runAlarms();
+    await world.env.UPLOADS.run();
 
     expect(first.post.id).not.toBe(second.post.id);
     expect([(await world.readPost(first.post.id)).post.status, (await world.readPost(second.post.id)).post.status]).toEqual(["done", "done"]);
-    expect(world.countUploadStarts()).toBe(2);
+    expect(world.countUploads()).toBe(2);
     expect(world.youtube.videos.map((v) => v.metadata.snippet.title)).toEqual(["Rye day", "Rye day"]);
   });
 
-  it("never uploads again when the database fails right after YouTube accepted the video", async () => {
-    const upload = world.youtube.routes[YOUTUBE_UPLOAD]!;
-    world.network.on(YOUTUBE_UPLOAD, async (request) => {
-      if (isSendingBytes(request)) world.env.DB.failNext = /^UPDATE posts/;
-      return upload(request);
+  it("uploads at most two Posts at once, oldest first, and the third when a place frees", async () => {
+    const insert = world.youtube.routes[YOUTUBE_INSERT]!;
+    let release = () => {};
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    world.network.on(YOUTUBE_INSERT, async (request) => {
+      await gate;
+      return insert(request);
+    });
+    const posts = [];
+    for (const title of ["first", "second", "third"]) posts.push(await world.postVideo(rye, { fields: { title } }));
+
+    const running = world.env.UPLOADS.run();
+    await vi.waitFor(() => expect(world.countUploads()).toBe(2));
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    const startedWhileTwoRan = world.countUploads();
+    const third = (await world.readPost(posts[2]!.post.id)).post;
+    release();
+    await running;
+
+    expect(startedWhileTwoRan).toBe(2);
+    expect(third).toMatchObject({ status: "uploading", attemptCount: 0 });
+    expect(world.youtube.videos.map((v) => v.metadata.snippet.title).sort()).toEqual(["first", "second", "third"]);
+    for (const { post } of posts) expect((await world.readPost(post.id)).post.status).toBe("done");
+  });
+
+  it("fails a Post a restart cut off, saying so, and Try again uploads it", async () => {
+    const created = await world.postVideo(rye);
+
+    // The server stops before the queue ran; the next start opens the same data folder.
+    const restarted = createFakeEnv(dirname(world.env.MEDIA.dir));
+    await prepareDataFolder(restarted, "http://localhost:8787");
+    const call = createDashboardCaller(restarted);
+    const failed = (await call<PostDetail>("GET", `/api/posts/${created.post.id}`)).body;
+    await call("POST", `/api/posts/${created.post.id}/retry`, {});
+    await restarted.UPLOADS.run();
+
+    expect(failed.post).toMatchObject({ status: "failed", error: { message: "Interrupted by a restart. Press Try again." } });
+    expect((await call<PostDetail>("GET", `/api/posts/${created.post.id}`)).body.post.status).toBe("done");
+    expect(world.countUploads()).toBe(1);
+  });
+
+  it("records the upload when the database fails right after YouTube accepted the video", async () => {
+    const insert = world.youtube.routes[YOUTUBE_INSERT]!;
+    world.network.on(YOUTUBE_INSERT, async (request) => {
+      world.env.DB.failNext = /^UPDATE posts/;
+      return insert(request);
     });
 
     const created = await world.postVideo(rye);
-    await world.env.POST.runAlarms();
+    await world.env.UPLOADS.run();
     const { post } = await world.readPost(created.post.id);
 
-    expect(world.countUploadStarts()).toBe(1);
-    expect(world.youtube.videos).toHaveLength(1);
+    expect(world.countUploads()).toBe(1);
     expect(post).toMatchObject({ status: "done", videoId: world.youtube.videos[0]!.id });
   });
 
-  it("asks the upload session before re-sending when YouTube's answer was lost, across a database outage", async () => {
-    const upload = world.youtube.routes[YOUTUBE_UPLOAD]!;
-    let sendCount = 0;
-    world.network.on(YOUTUBE_UPLOAD, async (request) => {
-      if (!isSendingBytes(request)) return upload(request);
-      sendCount++;
-      await upload(request);
-      // The video landed, but the answer never arrived; then the database blips while the wait is saved.
-      world.env.DB.failNext = /^UPDATE posts/;
-      return new Response("bad gateway", { status: 502 });
-    });
-
-    const created = await world.postVideo(rye);
-    await world.env.POST.runAlarms();
-
-    expect(sendCount).toBe(1);
-    expect(world.countUploadStarts()).toBe(1);
-    expect(world.youtube.videos).toHaveLength(1);
-    expect((await world.readPost(created.post.id)).post.status).toBe("done");
-  });
-
-  it("re-arms itself when the database is down, and uploads once it is back", async () => {
+  it("fails the Post, saying why, when the database can't be read before the upload", async () => {
     const created = await world.postVideo(rye);
 
     world.env.DB.failNext = /^SELECT \* FROM posts WHERE id/;
-    await world.env.POST.runAlarms({ until: Date.now() });
+    await world.env.UPLOADS.run();
 
-    expect(world.countUploadStarts()).toBe(0);
-    expect(world.env.POST.readAlarm(created.post.id)).toBeGreaterThan(Date.now());
-    await world.env.POST.runAlarms();
-    expect((await world.readPost(created.post.id)).post.status).toBe("done");
+    expect(world.countUploads()).toBe(0);
+    expect((await world.readPost(created.post.id)).post).toMatchObject({ status: "failed", error: { message: expect.stringContaining("database") } });
   });
 
   it("fails a Post whose login is dead and asks for a reconnect, while a Post to another channel uploads", async () => {
@@ -115,7 +133,7 @@ describe("posting a video", () => {
 
     const toRye = await world.postVideo(rye, { mediaId: video.id });
     const toCrumb = await world.postVideo(crumb, { mediaId: video.id });
-    await world.env.POST.runAlarms();
+    await world.env.UPLOADS.run();
     const failed = await world.readPost(toRye.post.id);
     const channels = (await world.call<ChannelSummary[]>("GET", "/api/channels")).body;
 
@@ -146,7 +164,7 @@ describe("disconnecting a sign-in", () => {
     const [, first] = (await world.call<Connection[]>("GET", "/api/connections")).body;
 
     expect((await world.call("DELETE", `/api/connections/${first!.id}`)).status).toBe(204);
-    await world.env.POST.runAlarms();
+    await world.env.UPLOADS.run();
 
     expect(world.youtube.videos).toHaveLength(1);
     expect((await world.readPost(toRye.post.id)).post.status).toBe("done");
@@ -158,7 +176,7 @@ describe("the posts list", () => {
   it("lists posts newest first, a page at a time, with each one's channel and state", async () => {
     for (const title of ["first", "second", "third"]) await world.postVideo(rye, { fields: { title } });
     const uploading = (await world.call<Page<PostSummary>>("GET", "/api/posts?status=uploading")).body;
-    await world.env.POST.runAlarms();
+    await world.env.UPLOADS.run();
 
     const page1 = (await world.call<Page<PostSummary>>("GET", "/api/posts?limit=2")).body;
     const page2 = (await world.call<Page<PostSummary>>("GET", `/api/posts?limit=2&cursor=${page1.nextCursor}`)).body;
@@ -175,11 +193,11 @@ describe("the posts list", () => {
     const created = await world.postVideo(rye);
 
     const removed = await world.call("DELETE", `/api/posts/${created.post.id}`);
-    await world.env.POST.runAlarms();
+    await world.env.UPLOADS.run();
     const missing = await world.call("GET", `/api/posts/${created.post.id}`);
 
     expect(removed.status).toBe(204);
     expect(missing.status).toBe(404);
-    expect(world.countUploadStarts()).toBe(0);
+    expect(world.countUploads()).toBe(0);
   });
 });

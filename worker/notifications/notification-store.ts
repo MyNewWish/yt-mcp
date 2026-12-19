@@ -32,7 +32,7 @@ export interface NotificationInput {
 const PAGE_SIZE = 50;
 
 /**
- * A statement that raises a Notification, for a batch. Raising the same one twice (a replayed Step)
+ * A statement that raises a Notification, for a batch. Raising the same one twice (a replayed outcome)
  * adds nothing: same kind, Post, Channel and time.
  */
 export function raiseNotification(db: D1Database, input: NotificationInput): D1PreparedStatement {

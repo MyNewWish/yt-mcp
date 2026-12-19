@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 MyNewWish LLC <https://mynewwish.com>
 
-/** Media in D1 and R2: storing uploads and thumbnails, describing them, and opening them for Steps. */
+/** Media in D1 and R2: storing uploads and thumbnails, describing them, and opening them for uploads. */
 import { MAX_THUMBNAIL_BYTES, MAX_UPLOAD_BYTES, MEDIA_TYPES, type Media, type MediaId, type MediaKind, type MediaType } from "../../shared/domain";
 import type { Env } from "../env";
 import { createId } from "../ids";
@@ -154,14 +154,14 @@ export function toMediaFacts(row: MediaRow) {
   };
 }
 
-/** Handles a publish Step reads files through; links point at `origin` (the recorded instance URL). */
+/** Handles publish reads files through; links point at `origin` (the recorded instance URL). */
 export async function createMediaHandles(env: Env, rows: MediaRow[], origin: string): Promise<MediaHandle[]> {
   return Promise.all(
     rows.map(async (row) => ({
       ...toMediaFacts(row),
       url: await createMediaLink(env.ENCRYPTION_KEY, origin, row.id as MediaId, "media"),
-      async open(range?: { offset: number; length: number }) {
-        const object = await env.MEDIA.get(row.r2_key, range ? { range } : undefined);
+      async open() {
+        const object = await env.MEDIA.get(row.r2_key);
         if (!object) throw new Error(`${row.filename} is missing from storage.`);
         return object.body;
       },

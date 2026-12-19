@@ -14,7 +14,6 @@ import { isKeyMismatch } from "../config/key-check";
 import { ensureMigrated } from "../db/migrate";
 import type { Env } from "../env";
 import { sweepMedia } from "../media/media-cleanup";
-import { rearmLostPosts } from "../scheduler/run-post";
 import { ensureEncryptionKey } from "../config/encryption-key";
 
 /** How often upkeep runs. */
@@ -34,7 +33,6 @@ export async function runMaintenance(env: Env, now: number): Promise<void> {
   const canDecrypt = !problems.some(isKeyMismatch);
   await deleteOldActivity(env.DB, now);
   await deleteExpiredSessions(env.DB, now);
-  if (canDecrypt) await rearmLostPosts(env, now);
   await sweepMedia(env, now);
   if (canDecrypt) await keepLoginsAlive(env, now);
 }

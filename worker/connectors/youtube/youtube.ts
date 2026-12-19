@@ -3,26 +3,21 @@
 
 /**
  * YouTube: uploads to the channels a Google sign-in manages, through the user's own Google Cloud app.
- * The video goes up with the resumable protocol in chunks across Steps; each Step first asks how much
- * YouTube has, so an interruption resumes where it stopped and a repeated Step never sends twice. An
- * optional custom thumbnail follows once the video is processed.
+ * The video goes up in one `videos.insert` call of Google's library, streamed from disk; an
+ * interrupted upload fails and Try again starts it over. An optional custom thumbnail follows.
  */
+import { Readable } from "node:stream";
+import type { ReadableStream as NodeReadableStream } from "node:stream/web";
 import { youtube, type youtube_v3 } from "@googleapis/youtube";
 import { CodeChallengeMethod, OAuth2Client, type Credentials } from "google-auth-library";
 import { z } from "zod";
 import type { JsonObject, Tokens } from "../../../shared/domain";
-import { defineConnector, ConnectorError, type AppCredentials, type Fetch, type MediaHandle, type StepContext, type StepResult } from "../../connector";
+import { defineConnector, ConnectorError, type AppCredentials, type ConnectorContext, type Fetch, type MediaHandle, type Published } from "../../connector";
 import { readRetryAfterMs } from "../http";
 import { createGoogleClient, readGoogleAnswer } from "./google-client";
 
-const API = "https://www.googleapis.com/youtube/v3";
 const UPLOAD_API = "https://www.googleapis.com/upload/youtube/v3";
 const SCOPES = ["https://www.googleapis.com/auth/youtube.upload", "https://www.googleapis.com/auth/youtube.readonly"];
-/** Chunks must be multiples of 256 KB: https://developers.google.com/youtube/v3/guides/using_resumable_upload_protocol */
-const CHUNK_BYTES = 32 * 256 * 1024;
-const CHUNKS_PER_STEP = 4;
-const PROCESSING_CHECK_MS = 15_000;
-const MAX_PROCESSING_CHECK_COUNT = 40;
 /** A refresh token of an app in Testing lasts 7 days: https://developers.google.com/identity/protocols/oauth2 */
 const TESTING_LOGIN_MS = 7 * 86_400_000;
 const QUOTA_SOURCE = "https://developers.google.com/youtube/v3/determine_quota_cost";
@@ -72,18 +67,6 @@ const optionsSchema = z.object({
 });
 type YouTubeOptions = z.infer<typeof optionsSchema>;
 
-/** Where an attempt is. */
-interface YouTubeState extends JsonObject {
-  phase: "upload" | "processing" | "thumbnail";
-  /** Upload sessions started; a new one when the last expired. */
-  sessionCount: number;
-  sessionUrl: string | null;
-  videoId: string | null;
-  checkCount: number;
-}
-
-const START: YouTubeState = { phase: "upload", sessionCount: 0, sessionUrl: null, videoId: null, checkCount: 0 };
-
 // ---------- errors and calls ----------
 
 /** Maps a failed Google answer to a ConnectorError. */
@@ -121,13 +104,6 @@ function openYouTube(fetch: Fetch, app: AppCredentials, accessToken: string): yo
   return youtube({ version: "v3", auth });
 }
 
-async function callGoogle(fetch: Fetch, url: string, token: string, what: string): Promise<JsonObject> {
-  const response = await fetch(url, { headers: { authorization: `Bearer ${token}` } });
-  const data = await readJson(response);
-  if (!response.ok) throw toConnectorError(response, data, what);
-  return data;
-}
-
 // ---------- logins ----------
 
 function isTesting(app: AppCredentials): boolean {
@@ -161,113 +137,41 @@ async function requestTokens(fetch: Fetch, app: AppCredentials, what: string, pr
 
 // ---------- the upload ----------
 
-/** Asks YouTube how much of the upload it has: the next byte to send, or the finished video. */
-async function readUploadProgress(ctx: StepContext, sessionUrl: string, sizeBytes: number): Promise<{ nextByte: number } | { videoId: string } | "expired"> {
-  const response = await ctx.fetch(sessionUrl, { method: "PUT", headers: { authorization: `Bearer ${ctx.channel.tokens.accessToken}`, "content-range": `bytes */${sizeBytes}` } });
-  if (response.status === 200 || response.status === 201) {
-    const data = await readJson(response);
-    if (typeof data.id === "string") return { videoId: data.id };
-  }
-  if (response.status === 308) {
-    const range = /bytes=0-(\d+)/.exec(response.headers.get("range") ?? "");
-    return { nextByte: range ? Number(range[1]) + 1 : 0 };
-  }
-  if (response.status === 404 || response.status === 410) return "expired";
-  throw toConnectorError(response, await readJson(response), "YouTube upload");
-}
-
-/** Starts an upload session, once per session number: the video's details go with it. */
-function startSession(ctx: StepContext, video: MediaHandle, description: string, options: YouTubeOptions, sessionCount: number): Promise<string> {
-  return ctx.runOnce(`session-${sessionCount}`, async () => {
-    const tags = options.tags?.split(",").map((tag) => tag.trim()).filter(Boolean);
-    const response = await ctx.fetch(`${UPLOAD_API}/videos?uploadType=resumable&part=snippet,status`, {
-      method: "POST",
-      headers: {
-        authorization: `Bearer ${ctx.channel.tokens.accessToken}`,
-        "content-type": "application/json; charset=UTF-8",
-        "x-upload-content-length": String(video.sizeBytes),
-        "x-upload-content-type": video.type,
-      },
-      body: JSON.stringify({
+/** Uploads the video in one call, streaming it; returns its id. Google's library retries nothing (see createGoogleClient). */
+async function insertVideo(ctx: ConnectorContext, video: MediaHandle, description: string, options: YouTubeOptions): Promise<string> {
+  const tags = options.tags?.split(",").map((tag) => tag.trim()).filter(Boolean);
+  const body = Readable.fromWeb((await video.open()) as unknown as NodeReadableStream<Uint8Array>);
+  const { data } = await callLibrary("YouTube upload", () =>
+    openYouTube(ctx.fetch, ctx.app, ctx.channel.tokens.accessToken).videos.insert({
+      part: ["snippet", "status"],
+      requestBody: {
         snippet: { title: options.title, description, ...(tags?.length ? { tags } : {}), categoryId: options.categoryId ?? "22" },
         status: { privacyStatus: options.privacy, selfDeclaredMadeForKids: options.isMadeForKids },
-      }),
+      },
+      media: { mimeType: video.type, body },
+    }),
+  );
+  if (!data.id) throw new ConnectorError("YouTube didn't say which video it made.");
+  return data.id;
+}
+
+/**
+ * Sets the custom thumbnail; true when YouTube took it. A refusal leaves the video up.
+ * shortcut: sets it right after the upload without waiting for processing (Shorts may refuse it then), and the Post gets no note; ticket 05 adds the wait and the note.
+ */
+async function setThumbnail(ctx: ConnectorContext, videoId: string, thumbnail: MediaHandle): Promise<boolean> {
+  try {
+    const response = await ctx.fetch(`${UPLOAD_API}/thumbnails/set?videoId=${encodeURIComponent(videoId)}`, {
+      method: "POST",
+      headers: { authorization: `Bearer ${ctx.channel.tokens.accessToken}`, "content-type": thumbnail.type },
+      body: await new Response(await thumbnail.open()).arrayBuffer(),
     });
-    const location = response.headers.get("location");
-    // An unused session uploads nothing, so a failed start is safe to repeat.
-    if (!response.ok || !location) throw toConnectorError(response, await readJson(response), "YouTube refused the video");
-    return location;
-  });
-}
-
-async function continueUpload(ctx: StepContext, video: MediaHandle, description: string, options: YouTubeOptions, state: YouTubeState): Promise<StepResult> {
-  const wait = (afterMs: number, next: Partial<YouTubeState>): StepResult => ({ kind: "wait", afterMs, state: { ...state, ...next } as YouTubeState, spent: {} });
-  if (!state.sessionUrl) {
-    // The upload counts against the project's daily uploads once its session starts.
-    return { ...wait(0, { sessionUrl: await startSession(ctx, video, description, options, state.sessionCount + 1), sessionCount: state.sessionCount + 1 }), spent: { upload: 1 } };
+    if (response.ok) return true;
+    console.warn(`YouTube video ${videoId} kept its own thumbnail: ${toConnectorError(response, await readJson(response), "YouTube thumbnail").message}`);
+  } catch (error) {
+    console.warn(`YouTube video ${videoId} kept its own thumbnail:`, error);
   }
-  const progress = await readUploadProgress(ctx, state.sessionUrl, video.sizeBytes);
-  // Sessions last a limited time; an expired one starts over.
-  if (progress === "expired") return wait(0, { sessionUrl: null });
-  if ("videoId" in progress) return finishUpload(ctx, options, state, progress.videoId);
-
-  let nextByte = progress.nextByte;
-  for (let chunk = 0; chunk < CHUNKS_PER_STEP && nextByte < video.sizeBytes; chunk++) {
-    const end = Math.min(nextByte + CHUNK_BYTES, video.sizeBytes) - 1;
-    const bytes = await new Response(await video.open({ offset: nextByte, length: end - nextByte + 1 })).arrayBuffer();
-    const response = await ctx.fetch(state.sessionUrl, {
-      method: "PUT",
-      headers: { authorization: `Bearer ${ctx.channel.tokens.accessToken}`, "content-type": video.type, "content-range": `bytes ${nextByte}-${end}/${video.sizeBytes}` },
-      body: bytes,
-    });
-    if (response.status === 200 || response.status === 201) {
-      const data = await readJson(response);
-      if (typeof data.id !== "string") throw new ConnectorError("YouTube didn't say which video it made.", { isRetryable: true });
-      return finishUpload(ctx, options, state, data.id);
-    }
-    if (response.status === 404 || response.status === 410) return wait(0, { sessionUrl: null });
-    // The next Step asks again how much arrived, so an interruption resumes rather than restarts.
-    if (response.status !== 308) throw toConnectorError(response, await readJson(response), "YouTube upload");
-    const range = /bytes=0-(\d+)/.exec(response.headers.get("range") ?? "");
-    nextByte = range ? Number(range[1]) + 1 : nextByte;
-  }
-  return wait(0, {});
-}
-
-/** The video is up: done, or on to the custom thumbnail. */
-function finishUpload(ctx: StepContext, options: YouTubeOptions, state: YouTubeState, videoId: string): StepResult {
-  if (options.thumbnailMediaId) return { kind: "wait", afterMs: PROCESSING_CHECK_MS, state: { ...state, phase: "processing", videoId, checkCount: 0 }, spent: {} };
-  return buildDone(videoId);
-}
-
-function buildDone(videoId: string, spent: StepResult["spent"] = {}): StepResult {
-  return { kind: "done", platformPostId: videoId, url: `https://www.youtube.com/watch?v=${videoId}`, spent };
-}
-
-/** Waits for processing (YouTube needs it for Shorts), then sets the thumbnail. A refused thumbnail leaves the video up. */
-async function continueThumbnail(ctx: StepContext, state: YouTubeState, thumbnail: MediaHandle | undefined): Promise<StepResult> {
-  const videoId = state.videoId!;
-  if (!thumbnail) return buildDone(videoId);
-  if (state.phase === "processing") {
-    const data = await callGoogle(ctx.fetch, `${API}/videos?part=processingDetails&id=${encodeURIComponent(videoId)}`, ctx.channel.tokens.accessToken, "YouTube processing check");
-    const [item] = Array.isArray(data.items) ? (data.items as JsonObject[]) : [];
-    const status = ((item?.processingDetails ?? {}) as JsonObject).processingStatus;
-    const isWaiting = status !== "succeeded" && status !== "failed" && status !== "terminated" && state.checkCount < MAX_PROCESSING_CHECK_COUNT;
-    if (isWaiting) return { kind: "wait", afterMs: PROCESSING_CHECK_MS, state: { ...state, checkCount: state.checkCount + 1 }, spent: { quota_unit: CHECK_UNITS } };
-    return { kind: "wait", afterMs: 0, state: { ...state, phase: "thumbnail" }, spent: { quota_unit: CHECK_UNITS } };
-  }
-  const response = await ctx.fetch(`${UPLOAD_API}/thumbnails/set?videoId=${encodeURIComponent(videoId)}`, {
-    method: "POST",
-    headers: { authorization: `Bearer ${ctx.channel.tokens.accessToken}`, "content-type": thumbnail.type },
-    body: await new Response(await thumbnail.open()).arrayBuffer(),
-  });
-  if (!response.ok) {
-    const error = toConnectorError(response, await readJson(response), "YouTube thumbnail");
-    if (error.isRetryable || error.needsReconnect) throw error;
-    // The video is published; a thumbnail YouTube won't take (an unverified channel) doesn't undo that.
-    console.warn(`YouTube video ${videoId} kept its own thumbnail: ${error.message}`);
-  }
-  return buildDone(videoId, { quota_unit: THUMBNAIL_UNITS });
+  return false;
 }
 
 export const youtubeConnector = defineConnector({
@@ -393,11 +297,12 @@ export const youtubeConnector = defineConnector({
   validatePost(post) {
     return post.media.some((m) => m.kind === "video") ? [] : ["YouTube needs a video."];
   },
-  async publish(ctx, input) {
-    const state = { ...START, ...input.state } as YouTubeState;
+  async publish(ctx, input): Promise<Published> {
     const video = input.media.find((m) => m.kind === "video");
     if (!video) throw new ConnectorError("YouTube needs a video.");
-    if (state.phase === "upload") return continueUpload(ctx, video, input.text, input.options, state);
-    return continueThumbnail(ctx, state, input.optionMedia?.thumbnailMediaId);
+    const videoId = await insertVideo(ctx, video, input.text, input.options);
+    const thumbnail = input.optionMedia?.thumbnailMediaId;
+    const hasThumbnail = thumbnail ? await setThumbnail(ctx, videoId, thumbnail) : false;
+    return { platformPostId: videoId, url: `https://www.youtube.com/watch?v=${videoId}`, spent: { upload: 1, ...(hasThumbnail ? { quota_unit: THUMBNAIL_UNITS } : {}) } };
   },
 });

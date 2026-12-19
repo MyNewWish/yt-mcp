@@ -14,7 +14,7 @@ const DEFAULT_PAGE_SIZE = 20;
 /** Where a Post is, as stored: pending or running while it uploads. */
 export type PostRowStatus = "pending" | "running" | "done" | "failed";
 
-/** A Post as stored, with the Step state the API never shows. */
+/** A Post as stored, with the columns the API never shows. */
 export interface PostRow {
   seq: number;
   id: string;

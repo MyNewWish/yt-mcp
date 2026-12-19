@@ -7,15 +7,15 @@
  */
 import type { OAuthHelpers } from "@cloudflare/workers-oauth-provider";
 import type { ConnectionObject } from "./scheduler/connection-object";
-import type { PostObject } from "./scheduler/post-object";
+import type { UploadQueue } from "./scheduler/upload-queue";
 import type { MaintenanceObject } from "./maintenance/maintenance-object";
 
 export interface Env {
   DB: D1Database;
   /** Uploaded media and thumbnails. */
   MEDIA: R2Bucket;
-  /** One object per Post; its alarm runs the Post's Steps. */
-  POST: DurableObjectNamespace<PostObject>;
+  /** Posts waiting to upload; not a binding, the Node server makes it. */
+  UPLOADS: UploadQueue;
   /** One object per Channel; serialises token refreshes (rotating refresh tokens work only once). */
   CONNECTION: DurableObjectNamespace<ConnectionObject>;
   /** One object; its alarm runs upkeep every 15 minutes. */

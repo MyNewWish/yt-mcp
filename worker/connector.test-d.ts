@@ -3,11 +3,11 @@
 
 import { describe, expectTypeOf, it } from "vitest";
 import { z } from "zod";
-import { defineConnector, type AnyConnector, type Connector, type StepResult } from "./connector";
+import { defineConnector, type AnyConnector, type Connector, type Published } from "./connector";
 import { echoConnector } from "./testing/echo-connector";
 
 describe("Connector interface", () => {
-  it("types the publish step's options from the connector's options schema", () => {
+  it("types publish's options from the connector's options schema", () => {
     expectTypeOf(echoConnector).toEqualTypeOf<Connector<typeof echoConnector.options>>();
     type Input = Parameters<typeof echoConnector.publish>[1];
     expectTypeOf<Input["options"]>().toEqualTypeOf<{ audience: "public" | "followers"; tags: string[] }>();
@@ -17,13 +17,13 @@ describe("Connector interface", () => {
     expectTypeOf(echoConnector).toExtend<AnyConnector>();
   });
 
-  it("refuses a publish step whose options don't match the schema", () => {
+  it("refuses a publish whose options don't match the schema", () => {
     const { publish: _p, options: _o, validatePost: _v, estimateCost: _e, ...rest } = echoConnector;
     defineConnector({
       ...rest,
       options: z.object({ title: z.string() }),
       // @ts-expect-error options.audience is not in this schema
-      publish: async (_ctx, input) => ({ kind: "done", platformPostId: input.options.audience, url: null, spent: {} }),
+      publish: async (_ctx, input) => ({ platformPostId: input.options.audience, url: null, spent: {} }),
     });
   });
 
@@ -53,8 +53,8 @@ describe("Connector interface", () => {
     expectTypeOf(credentialsConnector).toExtend<AnyConnector>();
   });
 
-  it("has exactly three step outcomes, each reporting what it spent", () => {
-    expectTypeOf<StepResult["kind"]>().toEqualTypeOf<"done" | "wait" | "error">();
-    expectTypeOf<StepResult["spent"]>().toEqualTypeOf<Partial<Record<"post" | "upload" | "quota_unit", number>>>();
+  it("publishes in one call that reports what it spent", () => {
+    expectTypeOf<ReturnType<AnyConnector["publish"]>>().toEqualTypeOf<Promise<Published>>();
+    expectTypeOf<Published["spent"]>().toEqualTypeOf<Partial<Record<"post" | "upload" | "quota_unit", number>>>();
   });
 });

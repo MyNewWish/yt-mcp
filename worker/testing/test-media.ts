@@ -14,7 +14,7 @@ export interface TestMediaInput {
   filename?: string;
 }
 
-/** A media handle over in-memory bytes (every byte is 7), with range reads. */
+/** A media handle over in-memory bytes (every byte is 7). */
 export function createTestMedia(input: TestMediaInput, id = "media_1"): MediaHandle {
   const sizeBytes = input.sizeBytes ?? 1024;
   const kind = input.type.startsWith("video/") ? "video" : "image";
@@ -28,9 +28,8 @@ export function createTestMedia(input: TestMediaInput, id = "media_1"): MediaHan
     width: input.width ?? 1080,
     height: input.height ?? 1920,
     url: `https://yt-mcp.example.workers.dev/media/${id}?sig=test`,
-    async open(range) {
-      const length = range ? Math.min(range.length, sizeBytes - range.offset) : sizeBytes;
-      return new Response(new Uint8Array(length).fill(7)).body as ReadableStream<Uint8Array>;
+    async open() {
+      return new Response(new Uint8Array(sizeBytes).fill(7)).body as ReadableStream<Uint8Array>;
     },
   };
 }

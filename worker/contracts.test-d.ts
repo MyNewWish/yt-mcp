@@ -4,7 +4,6 @@
 import { describe, expectTypeOf, it } from "vitest";
 import type { McpInput } from "./mcp/tools";
 import type { MigrationRunner } from "./migrations";
-import { RETRY_POLICY, type RetryPolicy } from "./scheduler";
 
 describe("contracts", () => {
   it("types MCP tool inputs from their schemas", () => {
@@ -13,10 +12,5 @@ describe("contracts", () => {
 
   it("applies migrations and reports what ran", () => {
     expectTypeOf<Awaited<ReturnType<MigrationRunner["apply"]>>>().toHaveProperty("applied");
-  });
-
-  it("fixes the agreed retry policy: three automatic retries", () => {
-    expectTypeOf(RETRY_POLICY).toExtend<RetryPolicy>();
-    expectTypeOf(RETRY_POLICY.autoRetryDelaysMs).toEqualTypeOf<readonly [60_000, 300_000, 1_200_000]>();
   });
 });

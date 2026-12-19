@@ -4,7 +4,7 @@
 /**
  * A complete Connector for an imaginary network, proving the interface is all a new network needs.
  * It uses every optional part: login refresh, a live allowance, composer hints, a cost estimate,
- * extra validation and a multi-Step media upload that saves its progress between Steps.
+ * extra validation and a media upload before the post.
  */
 import { z } from "zod";
 import { defineConnector, ConnectorError } from "../connector";
@@ -96,26 +96,21 @@ export const echoConnector = defineConnector({
   estimateCost: (post) => ({ post: 1, quota_unit: post.media.length * 10 }),
   validatePost: (post) => (post.options.tags.some((t) => post.text.includes(`#${t}`)) ? ["A tag is already in the text as a hashtag."] : []),
   async publish(ctx, input) {
-    const headers = { ...auth(ctx.channel.tokens.accessToken), "content-type": "application/json" };
-    const uploaded = (input.state.uploaded as string[] | undefined) ?? [];
-    const next = input.media[uploaded.length];
-    // One image per Step, so a big post never runs into the per-Step limits.
-    if (next) {
-      const res = await ctx.fetch(`${ECHO_API}/media`, { method: "POST", headers: auth(ctx.channel.tokens.accessToken), body: await new Response(await next.open()).arrayBuffer() });
-      if (!res.ok) return { kind: "error", message: `Echo media upload returned ${res.status}`, isRetryable: res.status >= 500, needsReconnect: false, retryAfterMs: null, spent: {} };
-      const { media_id } = (await res.json()) as { media_id: string };
-      return { kind: "wait", afterMs: 1000, state: { uploaded: [...uploaded, media_id] }, spent: { quota_unit: 10 } };
+    const uploaded: string[] = [];
+    for (const media of input.media) {
+      const res = await ctx.fetch(`${ECHO_API}/media`, { method: "POST", headers: auth(ctx.channel.tokens.accessToken), body: await new Response(await media.open()).arrayBuffer() });
+      if (!res.ok) throw new ConnectorError(`Echo media upload returned ${res.status}`, { isRetryable: res.status >= 500 });
+      uploaded.push(((await res.json()) as { media_id: string }).media_id);
     }
     const res = await ctx.fetch(`${ECHO_API}/posts`, {
       method: "POST",
-      headers,
+      headers: { ...auth(ctx.channel.tokens.accessToken), "content-type": "application/json" },
       body: JSON.stringify({ text: input.text, audience: input.options.audience, tags: input.options.tags, media_ids: uploaded }),
     });
-    if (res.status === 429)
-      return { kind: "error", message: "Echo rate limit", isRetryable: true, needsReconnect: false, retryAfterMs: Number(res.headers.get("retry-after") ?? 60) * 1000, spent: {} };
+    if (res.status === 429) throw new ConnectorError("Echo rate limit", { isRetryable: true, retryAfterMs: Number(res.headers.get("retry-after") ?? 60) * 1000 });
     if (res.status === 401) throw new ConnectorError("Echo login expired.", { needsReconnect: true });
-    if (!res.ok) return { kind: "error", message: `Echo returned ${res.status}`, isRetryable: res.status >= 500, needsReconnect: false, retryAfterMs: null, spent: {} };
+    if (!res.ok) throw new ConnectorError(`Echo returned ${res.status}`, { isRetryable: res.status >= 500 });
     const { id } = (await res.json()) as { id: string };
-    return { kind: "done", platformPostId: id, url: `https://echo.example/p/${id}`, spent: { post: 1 } };
+    return { platformPostId: id, url: `https://echo.example/p/${id}`, spent: { post: 1, quota_unit: uploaded.length * 10 } };
   },
 });

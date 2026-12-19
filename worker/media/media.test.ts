@@ -145,7 +145,7 @@ describe("thumbnails", () => {
     const media = await uploadMedia("video/mp4");
     const tooLarge = await world.call<ApiError>("PUT", `/api/media/${media.id}/thumbnail`, createBytes(10), { "content-type": "image/webp", "content-length": String(50 * 1024 * 1024) });
     const { post } = await world.postVideo(ana, { mediaId: media.id });
-    await world.env.POST.runAlarms();
+    await world.env.UPLOADS.run();
 
     const late = await world.call<ApiError>("PUT", `/api/media/${media.id}/thumbnail`, createBytes(100), { "content-type": "image/webp" });
 
@@ -170,7 +170,7 @@ describe("posting a video to YouTube", () => {
     const video = await uploadMedia("video/mp4", 8192, { "x-duration-ms": "30000" });
 
     const { post } = await world.postVideo(ana, { mediaId: video.id });
-    await world.env.POST.runAlarms();
+    await world.env.UPLOADS.run();
     const detail = await world.readPost(post.id);
     const list = (await world.call<Page<PostSummary>>("GET", "/api/posts")).body;
 
@@ -199,7 +199,7 @@ describe("posting a video to YouTube", () => {
     // As if the unposted-media sweep removed it between the check and the save.
     await world.env.DB.prepare("DELETE FROM media WHERE id = ?").bind(video.id).run();
 
-    await world.env.POST.runAlarms();
+    await world.env.UPLOADS.run();
 
     expect((await world.readPost(post.id)).post.status).toBe("failed");
     expect(world.youtube.videos).toEqual([]);

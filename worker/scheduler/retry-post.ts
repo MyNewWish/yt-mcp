@@ -2,10 +2,9 @@
 // Copyright (c) 2026 MyNewWish LLC <https://mynewwish.com>
 
 /**
- * The Retry button: exactly one attempt for a failed Post, with no automatic retries and no
- * notification after it. It goes on from the saved upload state: the Connector checks that YouTube's
- * session still exists and starts a new one if not. Refused unless it failed, while the Channel needs reconnecting, and once its
- * video was deleted.
+ * Try again: one more attempt for a failed Post, uploading the whole video again, with no automatic
+ * retries and no notification after it. Refused unless it failed, while the Channel needs
+ * reconnecting, and once its video was deleted. The Budget is checked when the upload starts.
  */
 import type { PostDetail } from "../../shared/api";
 import type { PostId } from "../../shared/domain";
@@ -13,7 +12,6 @@ import { findChannel } from "../channels/channel-store";
 import type { Env } from "../env";
 import { PostRejectedError } from "../posts/post-media";
 import { addPostEvent, readPostDetail } from "../posts/post-store";
-import { armPost } from "./post-alarm";
 
 /** Starts one more attempt of a failed Post. Throws PostRejectedError. */
 export async function retryPost(env: Env, postId: PostId, origin: string): Promise<PostDetail> {
@@ -31,11 +29,11 @@ export async function retryPost(env: Env, postId: PostId, origin: string): Promi
   const now = Date.now();
   const [started] = await env.DB.batch([
     env.DB.prepare(
-      `UPDATE posts SET status = 'pending', is_manual_attempt = 1, retry_block = NULL, error = NULL, run_at = ?, updated_at = ?
+      `UPDATE posts SET status = 'pending', is_manual_attempt = 1, retry_block = NULL, error = NULL, updated_at = ?
        WHERE id = ? AND status = 'failed'`,
-    ).bind(now, now, postId),
+    ).bind(now, postId),
     addPostEvent(env.DB, { postId, type: "manual_retry", message: `Trying ${channel.label} again`, at: now }),
   ]);
-  if (started?.meta.changes) await armPost(env, postId, now);
+  if (started?.meta.changes) env.UPLOADS.add(postId);
   return (await readPostDetail(env, postId, origin))!;
 }

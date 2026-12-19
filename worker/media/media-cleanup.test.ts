@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ChannelSummary, PostDetail } from "../../shared/api";
 import type { Media } from "../../shared/domain";
 import { listMediaFiles } from "../testing/fake-env";
-import { YOUTUBE_START_UPLOAD } from "../testing/fake-youtube";
+import { YOUTUBE_INSERT } from "../testing/fake-youtube";
 import { createPostingHarness, type PostingHarness } from "../testing/posting-harness";
 import { runUpkeep } from "../testing/run-upkeep";
 
@@ -38,16 +38,16 @@ async function uploadImage(): Promise<Media> {
   return (await world.call<Media>("POST", "/api/media", new Uint8Array(1024), { "content-type": "image/jpeg", "content-length": "1024", "x-filename": "cover.jpg" })).body;
 }
 
-/** Runs every upload to its end, moving the clock with each alarm. */
-async function runUploads(): Promise<void> {
-  await world.env.POST.runAlarms({ setClock: (at) => vi.setSystemTime(Math.max(at, Date.now())) });
+/** Runs every queued upload to its end. */
+function runUploads(): Promise<void> {
+  return world.env.UPLOADS.run();
 }
 
 /** Makes YouTube refuse these uploads (counted from 1), for good; the others go through. */
 function refuseUploads(...numbers: number[]) {
-  const startUpload = world.youtube.routes[YOUTUBE_START_UPLOAD]!;
+  const startUpload = world.youtube.routes[YOUTUBE_INSERT]!;
   let count = 0;
-  world.network.on(YOUTUBE_START_UPLOAD, (request) =>
+  world.network.on(YOUTUBE_INSERT, (request) =>
     numbers.includes(++count)
       ? Response.json({ error: { code: 400, message: "Invalid video", errors: [{ reason: "invalidVideoMetadata", message: "Invalid video" }] } }, { status: 400 })
       : startUpload(request),
@@ -109,7 +109,7 @@ describe("a failed Post", () => {
     expect(failed.media[0]?.url).not.toBeNull();
     expect(retry.status).toBe(200);
     expect((await world.readPost(post.id)).post.status).toBe("done");
-    expect(world.countUploadStarts()).toBe(2);
+    expect(world.countUploads()).toBe(2);
   });
 
   it("deleted from the dashboard, removes its video unless another Post uses it", async () => {
