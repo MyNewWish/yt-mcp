@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 MyNewWish LLC <https://mynewwish.com>
 
-/** Post a video: upload one, choose Channels, fill their mandatory fields, and post it to each as one Post. */
+/** Post a video: upload one, choose Channels, fill their fields (mandatory ones required, the rest over each Channel's defaults), and post it to each as one Post. */
 import { useState, type FormEvent } from "react";
 import { Link, useNavigate } from "react-router";
 import type { ChannelSummary } from "../../shared/api";
@@ -16,6 +16,13 @@ import { uploadFile } from "../media";
 import { useBootstrap } from "../session";
 
 /** The Post a video page. */
+/** A Channel's default for a field, in words. */
+function describeDefault(value: JsonValue | undefined): string {
+  if (value === undefined || value === null || value === "") return "none";
+  if (typeof value === "boolean") return value ? "yes" : "no";
+  return String(value);
+}
+
 export function PostVideoPage() {
   const { bootstrap } = useBootstrap();
   const navigate = useNavigate();
@@ -31,9 +38,15 @@ export function PostVideoPage() {
   const channels = bootstrap.channels.filter((c) => !c.isPaused);
   const chosen = channels.filter((c) => chosenIds.includes(c.id));
   const needersOf = (key: FieldKey) => chosen.filter((c) => c.fieldSettings.mandatory.includes(key));
-  const fieldKeys = FIELD_KEYS.filter((key) => needersOf(key).length > 0);
-  /** Names the Channels that need a field, only when not all chosen ones do. */
-  const forWhom = (key: FieldKey) => (needersOf(key).length < chosen.length ? `Only for ${needersOf(key).map((c) => c.label).join(", ")}.` : null);
+  /** The line under a field: who must fill it, or what each Channel uses when it's left empty. */
+  const forWhom = (key: FieldKey): string | null => {
+    const needers = needersOf(key);
+    if (needers.length === chosen.length) return null;
+    const required = needers.length > 0 ? `Required for ${needers.map((c) => c.label).join(", ")}. ` : "";
+    const others = chosen.filter((c) => !needers.includes(c));
+    const defaults = others.map((c) => `${c.label}: ${describeDefault(c.fieldSettings.defaults[key])}`).join("; ");
+    return `${required}Leave empty for the channel's default (${defaults}).`;
+  };
   const errorKey = error?.field?.match(/^fieldsByChannel\.[^.]+\.(.+)$/)?.[1] ?? null;
 
   async function pickFile(file: File) {
@@ -58,8 +71,10 @@ export function PostVideoPage() {
     if (!media) return;
     setError(null);
     setIsPosting(true);
-    // A field mandatory on several Channels was entered once; each gets exactly its own mandatory fields.
-    const fieldsByChannel = Object.fromEntries(chosen.map((c) => [c.id, Object.fromEntries(c.fieldSettings.mandatory.map((key) => [key, values[key] ?? null]))]));
+    // Each field was entered once for every chosen Channel: each gets its mandatory fields, and any other
+    // field that was filled in, over its own defaults.
+    const filled = Object.fromEntries(Object.entries(values).filter(([, value]) => value !== "" && value !== null));
+    const fieldsByChannel = Object.fromEntries(chosen.map((c) => [c.id, { ...Object.fromEntries(c.fieldSettings.mandatory.map((key) => [key, values[key] ?? null])), ...filled }]));
     try {
       await callApi("POST /api/posts", { body: { mediaId: media.id, channelIds: chosenIds, fieldsByChannel } });
       void navigate("/posts");
@@ -140,7 +155,7 @@ export function PostVideoPage() {
         {chosen.length > 0 ? (
           <>
             <h2 className="font-display m-0 text-lg font-bold">3. Fields</h2>
-            {fieldKeys.includes("description") ? (
+            {FIELD_KEYS.includes("description") ? (
               <Card>
                 <label className="flex flex-col gap-1.5 text-sm font-semibold">
                   Description
@@ -161,11 +176,13 @@ export function PostVideoPage() {
             {bootstrap.connectors
               .filter((connector) => chosen.some((c) => c.connectorId === connector.id))
               .map((connector) => {
-                // Only the mandatory fields, never pre-filled (CODING_STANDARDS 5); the line under each says who needs it.
+                // Every field, none pre-filled (CODING_STANDARDS 5): required when a chosen Channel makes it mandatory,
+                // otherwise empty means each Channel's default, which the line under it names.
                 const properties = listOptions(connector.optionsSchema)
-                  .filter(([key]) => fieldKeys.includes(key as FieldKey))
+                  .filter(([key]) => (FIELD_KEYS as readonly string[]).includes(key))
                   .map(([key, { default: _, ...option }]) => [key, { ...option, description: forWhom(key as FieldKey) ?? option.description }]);
-                const schema: JsonObject = { ...connector.optionsSchema, required: properties.map(([key]) => key as string), properties: Object.fromEntries(properties) as JsonObject };
+                const required = properties.map(([key]) => key as FieldKey).filter((key) => needersOf(key).length > 0);
+                const schema: JsonObject = { ...connector.optionsSchema, required, properties: Object.fromEntries(properties) as JsonObject };
                 return (
                   <ConnectorOptionsCard
                     key={connector.id}
@@ -180,7 +197,7 @@ export function PostVideoPage() {
                 );
               })}
             <p className="text-muted m-0 text-sm">
-              The other fields take each channel's defaults:{" "}
+              Change a channel's defaults and mandatory fields in its settings:{" "}
               {chosen.map((c, index) => (
                 <span key={c.id}>
                   {index > 0 ? ", " : ""}

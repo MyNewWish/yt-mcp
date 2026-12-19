@@ -8,7 +8,7 @@
  */
 import type { ApiErrorCode, PostDetail } from "../../shared/api";
 import { findMediaProblems } from "../../shared/check-media";
-import type { Channel, ChannelId, ConnectorId, JsonObject, JsonValue, MediaId, PostId } from "../../shared/domain";
+import { FIELD_KEYS, type Channel, type ChannelId, type ConnectorId, type FieldKey, type JsonObject, type JsonValue, type MediaId, type PostId } from "../../shared/domain";
 import { findChannel } from "../channels/channel-store";
 import { readConnectorApp } from "../channels/connector-app-store";
 import { checkFieldValue } from "../channels/field-settings";
@@ -35,6 +35,16 @@ export interface PostMediaInput {
   mediaId: MediaId;
   channelId: ChannelId;
   fields: Record<string, JsonValue>;
+  /**
+   * The dashboard's posting page: any of the Connector's fields may be sent, over the Channel's
+   * defaults, and an empty one keeps its default. The AI (post_media) sends exactly the mandatory ones.
+   */
+  mayOverrideDefaults?: boolean;
+}
+
+/** An empty value: the field was left blank, so the Channel's default applies. */
+function isEmpty(value: JsonValue | undefined): boolean {
+  return value === undefined || value === null || value === "" || (Array.isArray(value) && value.length === 0);
 }
 
 /** The same answer for an unknown Channel and a paused one: a paused Channel doesn't exist for the AI. */
@@ -60,19 +70,23 @@ export async function checkPost(env: Env, input: PostMediaInput): Promise<Checke
   if (!channel || !connector || channel.isPaused) throw new PostRejectedError("not_found", CHANNEL_NOT_FOUND, "channelId");
 
   const { mandatory, defaults } = channel.fieldSettings;
-  const given = Object.keys(input.fields);
-  const missing = mandatory.filter((key) => input.fields[key] === undefined || input.fields[key] === null || input.fields[key] === "");
-  const extra = given.filter((key) => !(mandatory as string[]).includes(key));
+  const sent = input.mayOverrideDefaults
+    ? Object.fromEntries(Object.entries(input.fields).filter(([key, value]) => (mandatory as string[]).includes(key) || !isEmpty(value)))
+    : input.fields;
+  const given = Object.keys(sent);
+  const missing = mandatory.filter((key) => sent[key] === undefined || sent[key] === null || sent[key] === "");
+  const allowed: readonly string[] = input.mayOverrideDefaults ? FIELD_KEYS : mandatory;
+  const extra = given.filter((key) => !allowed.includes(key));
   if (missing.length > 0 || extra.length > 0) {
     const parts = [missing.length ? `missing ${missing.join(", ")}` : "", extra.length ? `not asked for ${extra.join(", ")}` : ""].filter(Boolean);
     throw new PostRejectedError("validation", `Send exactly this channel's fields (${mandatory.join(", ")}): ${parts.join("; ")}.`, `fields.${(missing[0] ?? extra[0])!}`);
   }
-  for (const key of mandatory) {
-    const problem = checkFieldValue(connector, key, input.fields[key]!);
+  for (const key of given) {
+    const problem = checkFieldValue(connector, key as FieldKey, sent[key]!);
     if (problem) throw new PostRejectedError("validation", `${key}: ${problem}`, `fields.${key}`);
   }
-  // The Channel's defaults, then the AI's fields; the options schema fills what YouTube needs and trims the title.
-  const merged: Record<string, JsonValue> = { ...defaults, ...input.fields };
+  // The Channel's defaults, then the fields sent; the options schema fills what YouTube needs and trims the title.
+  const merged: Record<string, JsonValue> = { ...defaults, ...sent };
   const { description, ...options } = merged;
   const parsed = connector.options.safeParse(options);
   if (!parsed.success) {

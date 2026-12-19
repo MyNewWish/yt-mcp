@@ -43,7 +43,7 @@ postRoutes.post("/", async (c) => {
     const fields = fieldsByChannel[channelId] ?? {};
     if (!isObject(fields)) return createErrorResponse("validation", "Fields are an object.", `fieldsByChannel.${channelId}`);
     try {
-      checked.push(await checkPost(c.env, { mediaId: mediaId as MediaId, channelId, fields: fields as Record<string, JsonValue> }));
+      checked.push(await checkPost(c.env, { mediaId: mediaId as MediaId, channelId, fields: fields as Record<string, JsonValue>, mayOverrideDefaults: true }));
     } catch (error) {
       if (!(error instanceof PostRejectedError)) throw error;
       const label = (await findChannel(c.env.DB, channelId))?.label;
