@@ -7,6 +7,10 @@ Upload videos to your YouTube channels from an AI assistant (Claude Code or any 
 - **Uploads run inside yt-mcp,** two at a time, so the AI doesn't wait. An upload cut short by a restart or a dropped connection fails; **Try again** uploads it from the start.
 - **Only you get in:** sign in with Google or GitHub, or choose no sign-in.
 
+**Watch how to install and use it** (opens on YouTube):
+
+[![How to install and use yt-mcp: video on YouTube](docs/video-thumbnail.svg)](https://www.youtube.com/watch?v=rVcf_DGHLw4)
+
 ## 1. Run it
 
 You need only Docker; the image is about 55 MB to download, about 153 MB (amd64) or 161 MB (arm64) unpacked. Pick one way and keep using it, with its own update command. (Way 1 keeps its data in a different volume from Ways 2 and 3.)
