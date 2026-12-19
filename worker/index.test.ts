@@ -94,7 +94,7 @@ describe("the Worker", () => {
     expect(readAppliedMigrations(env.DB)).toEqual(["0001_initial.sql"]);
   });
 
-  it("applies migrations from the maintenance alarm too", async () => {
+  it("applies migrations from a housekeeping run too", async () => {
     const env = createFakeEnv();
 
     await runUpkeep(env);

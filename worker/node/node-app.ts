@@ -14,6 +14,7 @@ import type { Env } from "../env";
 import { isLocalRequest } from "../http/local-host";
 import { addSecurityHeaders } from "../http/security-headers";
 import { failInterruptedPosts } from "../scheduler/run-post";
+import type { MediaFolder } from "../storage/media-folder";
 import worker from "../index";
 
 /** The paths the app answers before any static file: the same list wrangler's `run_worker_first` had. */
@@ -21,13 +22,14 @@ const APP_PATHS = /^\/((api|auth|media|oauth|mcp|\.well-known)(\/|$)|authorize$)
 
 /**
  * Gets a data folder ready before the first request: migrations, the key, Posts a restart cut off
- * marked failed, and the setup code in the log while setup is open.
+ * marked failed, their half-written files removed, and the setup code in the log while setup is open.
  */
 export async function prepareDataFolder(env: Env, origin: string): Promise<void> {
   await ensureMigrated(env.DB);
   await ensureEncryptionKey(env);
   await reopenSetupIfAsked(env);
   await failInterruptedPosts(env);
+  await (env.MEDIA as unknown as MediaFolder).removePartFiles();
   if (await isSetupOpen(env.DB)) await logSetupCode(env, origin);
 }
 

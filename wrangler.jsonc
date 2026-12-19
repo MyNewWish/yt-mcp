@@ -25,12 +25,5 @@
   "d1_databases": [{ "binding": "DB", "database_name": "yt-mcp", "migrations_dir": "migrations" }],
   "r2_buckets": [{ "binding": "MEDIA", "bucket_name": "yt-mcp-media" }],
   // MCP clients, grants and tokens (workers-oauth-provider).
-  "kv_namespaces": [{ "binding": "OAUTH_KV" }],
-  "durable_objects": {
-    "bindings": [
-      { "name": "CONNECTION", "class_name": "ConnectionObject" },
-      { "name": "MAINTENANCE", "class_name": "MaintenanceObject" }
-    ]
-  },
-  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["ConnectionObject", "MaintenanceObject"] }]
+  "kv_namespaces": [{ "binding": "OAUTH_KV" }]
 }

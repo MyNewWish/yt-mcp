@@ -13,6 +13,7 @@ import { ORIGIN, OWNER_EMAIL } from "../testing/api-client";
 import { fetchApp, listMediaFiles } from "../testing/fake-env";
 import { YOUTUBE_INSERT } from "../testing/fake-youtube";
 import { authorizeMcpClient, callMcpTool, decideConsent, MCP_REDIRECT_URI, postMcp, startMcpAuthorization } from "../testing/mcp-client";
+import { runUpkeep } from "../testing/run-upkeep";
 import { createPostingHarness, type PostingHarness } from "../testing/posting-harness";
 import type { McpChannel, McpResults } from "./tools";
 
@@ -338,6 +339,23 @@ describe("an idle client", () => {
     vi.setSystemTime(Date.now() + 30 * 86_400_000 + 60_000);
 
     expect(await listClients()).toEqual([]);
+  });
+
+  it("has its expired records removed by housekeeping", async () => {
+    await authorizeMcpClient(world.env, { name: "Claude" });
+    const countRecords = () => world.env.DB.rows<{ count: number }>("SELECT count(*) AS count FROM oauth_kv")[0]!.count;
+    const before = countRecords();
+    await runUpkeep(world.env);
+    const kept = countRecords();
+
+    vi.useFakeTimers({ toFake: ["Date"] });
+    // Past every record's expiry: the client registration's is the longest.
+    vi.setSystemTime(Date.now() + 365 * 86_400_000);
+    await runUpkeep(world.env);
+
+    expect(before).toBeGreaterThan(0);
+    expect(kept).toBe(before);
+    expect(countRecords()).toBe(0);
   });
 });
 

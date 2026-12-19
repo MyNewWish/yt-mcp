@@ -3,16 +3,16 @@
 
 /**
  * Deleting stored files so the disk doesn't fill: a video (and its thumbnail image) once every Post
- * using it is done, a failed Post's when the owner asks, and uploads never posted a day after their
- * upload link expired. A video several Posts use stays while any of them still uploads or failed.
+ * using it is done, a failed Post's when the owner asks, and 7 days after its upload when no Post needs it
+ * (never posted, or every Post using it failed). A video several Posts use stays while any of them still uploads.
  */
 import type { PostId } from "../../shared/domain";
 import type { Env } from "../env";
 import { addPostEvent } from "../posts/post-store";
-import { UNPOSTED_MEDIA_RETENTION_MS } from "../scheduler";
+import { MEDIA_RETENTION_MS } from "../scheduler";
 import type { MediaRow } from "./media-store";
 
-/** Uploads removed per maintenance run; R2 deletes up to 1,000 keys in one call. */
+/** Uploads removed per housekeeping run. */
 const MAX_UPLOADS_PER_RUN = 200;
 
 /** The media ids a Post points at: its video and, when its fields name one, its thumbnail image. */
@@ -48,7 +48,7 @@ export async function deleteMediaIfDone(env: Env, postId: PostId, now: number): 
       .all<MediaRow>();
     await deleteFiles(env, results, now);
   } catch (error) {
-    // The maintenance sweep tries again.
+    // The housekeeping sweep tries again.
     console.error(`Couldn't delete the media of post ${postId}:`, error);
   }
 }
@@ -78,7 +78,11 @@ export async function deleteUnusedMedia(env: Env, ids: readonly string[]): Promi
     .run();
 }
 
-/** The maintenance sweep: files of done Posts whose deletion failed, and uploads never posted. */
+/** Media a Post that didn't fail uses. */
+const NOT_FAILED_MEDIA_IDS =
+  "SELECT media_id FROM posts WHERE status <> 'failed' UNION SELECT json_extract(fields, '$.thumbnailMediaId') FROM posts WHERE status <> 'failed' AND json_extract(fields, '$.thumbnailMediaId') IS NOT NULL";
+
+/** The housekeeping sweep: files of done Posts whose deletion failed, and Media no Post needs once 7 days old. */
 export async function sweepMedia(env: Env, now: number): Promise<void> {
   const { results: done } = await env.DB.prepare(
     `SELECT * FROM media WHERE deleted_at IS NULL AND id IN (SELECT media_id FROM posts WHERE status = 'done') AND id NOT IN (${NEEDED_MEDIA_IDS}) LIMIT ?`,
@@ -87,12 +91,20 @@ export async function sweepMedia(env: Env, now: number): Promise<void> {
     .all<MediaRow>();
   await deleteFiles(env, done, now);
 
+  // Media only failed Posts use: the row stays, marked deleted, since those Posts still point at it.
+  const { results: failed } = await env.DB.prepare(
+    `SELECT * FROM media WHERE deleted_at IS NULL AND created_at < ? AND id IN (SELECT media_id FROM posts UNION SELECT json_extract(fields, '$.thumbnailMediaId') FROM posts) AND id NOT IN (${NOT_FAILED_MEDIA_IDS}) LIMIT ?`,
+  )
+    .bind(now - MEDIA_RETENTION_MS, MAX_UPLOADS_PER_RUN)
+    .all<MediaRow>();
+  await deleteFiles(env, failed, now);
+
   const { results: unposted } = await env.DB.prepare(
     `SELECT * FROM media WHERE created_at < ? AND id NOT IN (SELECT media_id FROM posts)
        AND id NOT IN (SELECT json_extract(fields, '$.thumbnailMediaId') FROM posts WHERE json_extract(fields, '$.thumbnailMediaId') IS NOT NULL)
      ORDER BY created_at LIMIT ?`,
   )
-    .bind(now - UNPOSTED_MEDIA_RETENTION_MS, MAX_UPLOADS_PER_RUN)
+    .bind(now - MEDIA_RETENTION_MS, MAX_UPLOADS_PER_RUN)
     .all<MediaRow>();
   await deleteUnusedMedia(env, unposted.map((m) => m.id));
 }

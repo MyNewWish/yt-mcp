@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 MyNewWish LLC <https://mynewwish.com>
 
-/** Fires the maintenance alarm once, as the runtime does every 15 minutes. */
-import { MAINTENANCE_OBJECT_NAME, type MaintenanceObject } from "../maintenance/maintenance-object";
+/** Runs housekeeping once, as the server's timer does every hour. */
+import { runHousekeeping } from "../maintenance/housekeeping";
 import type { FakeEnv } from "./fake-env";
 
-/** Runs one round of upkeep through MaintenanceObject's alarm. */
+/** Runs one round of housekeeping at the test clock's time. */
 export async function runUpkeep(env: FakeEnv): Promise<void> {
-  await (env.MAINTENANCE.get(env.MAINTENANCE.idFromName(MAINTENANCE_OBJECT_NAME))as unknown as MaintenanceObject).alarm();
+  await runHousekeeping(env, Date.now());
 }

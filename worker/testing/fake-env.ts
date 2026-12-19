@@ -3,22 +3,19 @@
 
 /**
  * The Env tests get (spec, seam 1): the real Node storage on a fresh temporary data folder, an upload
- * queue that runs only when the test calls `env.UPLOADS.run()`, and doubles for the Durable Objects
- * left. The database adds two test hooks on top of the real one.
+ * queue that runs only when the test calls `env.UPLOADS.run()`. The database adds two test hooks on
+ * top of the real one; housekeeping runs only when the test calls `runUpkeep`.
  */
 import { mkdirSync, mkdtempSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { inject } from "vitest";
 import type { Env } from "../env";
-import { ConnectionObject } from "../scheduler/connection-object";
 import { runUpload } from "../scheduler/run-post";
 import { UploadQueue } from "../scheduler/upload-queue";
-import { MaintenanceObject } from "../maintenance/maintenance-object";
 import { createNodeApp } from "../node/node-app";
 import { MediaFolder } from "../storage/media-folder";
 import { SqliteDatabase, type Statement } from "../storage/sqlite-database";
 import { SqliteKV } from "../storage/sqlite-kv";
-import { FakeDurableObjectNamespace } from "./fake-durable-objects";
 
 /** D1 rejects statements with more bound parameters than this; checked while the Worker still runs on D1. */
 const D1_PARAM_LIMIT = 100;
@@ -39,7 +36,7 @@ export class TestDatabase extends SqliteDatabase {
 }
 
 /** The Env tests get. */
-export type FakeEnv = Env & { DB: TestDatabase; MEDIA: MediaFolder; CONNECTION: FakeDurableObjectNamespace<ConnectionObject>; MAINTENANCE: FakeDurableObjectNamespace<MaintenanceObject> };
+export type FakeEnv = Env & { DB: TestDatabase; MEDIA: MediaFolder };
 
 /** An Env for tests, on a fresh empty data folder, or on `dataDir` as a restarted server would open it. */
 export function createFakeEnv(dataDir = mkdtempSync(join(inject("testRoot"), "data-"))): FakeEnv {
@@ -48,8 +45,6 @@ export function createFakeEnv(dataDir = mkdtempSync(join(inject("testRoot"), "da
     DB: db,
     MEDIA: new MediaFolder(join(dataDir, "media")),
     UPLOADS: new UploadQueue((postId) => runUpload(env, postId), false),
-    CONNECTION: new FakeDurableObjectNamespace((state) => new ConnectionObject(state, env)),
-    MAINTENANCE: new FakeDurableObjectNamespace((state) => new MaintenanceObject(state, env)),
     ASSETS: {} as Fetcher,
     OAUTH_KV: new SqliteKV(db.sqlite) as unknown as KVNamespace,
     ENCRYPTION_KEY: "test-encryption-key-of-32-characters",

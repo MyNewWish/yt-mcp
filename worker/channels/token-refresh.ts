@@ -2,22 +2,23 @@
 // Copyright (c) 2026 MyNewWish LLC <https://mynewwish.com>
 
 /**
- * Keeping logins alive: renewing them inside their Connector's refresh-ahead window (from the cron, even
+ * Keeping logins alive: renewing them inside their Connector's refresh-ahead window (from housekeeping, even
  * with no post due, and before an upload), warning 7 days before a login that can't renew expires, and
- * asking for a reconnect when one is dead. Logins belong to Connections; renewals run through the
- * Connection's Durable Object, one at a time.
+ * asking for a reconnect when one is dead. Logins belong to Connections; a Connection's renewals run
+ * one at a time, since a network that rotates refresh tokens invalidates the old one on use.
  */
 import type { ChannelId, ConnectionId, NotificationId, Tokens } from "../../shared/domain";
 import type { Env } from "../env";
 import { createId } from "../ids";
 import { ConnectorError, type AnyConnector } from "../connector";
 import { findConnector } from "../connectors/registry";
+import { ensureEncryptionKey } from "../config/encryption-key";
 import { EXPIRY_WARNING_MS } from "../scheduler";
 import { readAppCredentials } from "./connector-app-store";
 import { findReconnectAt, markConnectionNeedsReconnect, readChannelRecord, readConnectionLogin, saveConnectionTokens } from "./channel-store";
 
 const DAY_MS = 86_400_000;
-/** Renewals started per cron run, to stay well inside a Worker invocation's subrequest limit. */
+/** Renewals started per housekeeping run, to stay well inside a Worker invocation's subrequest limit. */
 const MAX_RENEWALS_PER_RUN = 10;
 
 /** How a renewal went. */
@@ -54,8 +55,8 @@ async function describeConnection(env: Env, connectorName: string, connectionId:
   return `${connectorName} · ${results.map((r) => r.label).join(", ") || "a sign-in"}`;
 }
 
-/** Renews one Connection's login. Call through the Connection's Durable Object, never directly. */
-export async function renewConnectionLogin(env: Env, connectionId: ConnectionId, isForced: boolean): Promise<RenewalOutcome> {
+/** Renews one Connection's login. Call through requestRenewal, never directly. */
+async function renewConnectionLogin(env: Env, connectionId: ConnectionId, isForced: boolean): Promise<RenewalOutcome> {
   const login = await readConnectionLogin(env, connectionId);
   const connector = login ? findConnector(login.connection.connectorId) : null;
   if (!login || !connector?.tokenRefresh || login.connection.status !== "active") return "not_due";
@@ -79,18 +80,28 @@ export async function renewConnectionLogin(env: Env, connectionId: ConnectionId,
       await env.DB.batch(buildNeedsReconnect(env, connectionId, `${name} needs reconnecting: ${error.message}`, now));
       return "needs_reconnect";
     }
-    // Temporary: the next maintenance run or Step tries again.
+    // Temporary: the next housekeeping run or upload tries again.
     console.error(`Couldn't renew the login of connection ${connectionId}:`, error);
     return "failed";
   }
 }
 
-/** Asks the Connection's Durable Object to renew its login. */
+/** Renewals running now, by Connection; one process holds every Connection. */
+const renewals = new Map<ConnectionId, Promise<RenewalOutcome>>();
+
+/** Renews the login if it is due (or always, when forced). Callers arriving meanwhile share the one renewal. */
 export async function requestRenewal(env: Env, connectionId: ConnectionId, isForced = false): Promise<RenewalOutcome> {
-  return env.CONNECTION.get(env.CONNECTION.idFromName(connectionId)).renew(connectionId, isForced);
+  let renewal = renewals.get(connectionId);
+  if (!renewal) {
+    renewal = ensureEncryptionKey(env)
+      .then(() => renewConnectionLogin(env, connectionId, isForced))
+      .finally(() => renewals.delete(connectionId));
+    renewals.set(connectionId, renewal);
+  }
+  return renewal;
 }
 
-/** A connections row's fields the maintenance run needs. */
+/** A connections row's fields housekeeping needs. */
 interface LoginRow {
   id: string;
   connector_id: string;
@@ -99,7 +110,7 @@ interface LoginRow {
 }
 
 /**
- * The cron's part: renews logins inside their refresh window, warns 7 days before a login that can't
+ * Housekeeping's part: renews logins inside their refresh window, warns 7 days before a login that can't
  * renew expires, and asks for a reconnect once it has.
  */
 export async function keepLoginsAlive(env: Env, now: number): Promise<void> {

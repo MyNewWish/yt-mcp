@@ -10,5 +10,5 @@ import type { Millis } from "../shared/domain";
 /** Warn this long before a login that can't refresh itself expires. */
 export const EXPIRY_WARNING_MS = 7 * 86_400_000;
 
-/** Media never posted is deleted this long after it was uploaded: the upload link's hour plus a day's grace. */
-export const UNPOSTED_MEDIA_RETENTION_MS = 25 * 3_600_000;
+/** Media no Post needs (never posted, or every Post using it failed) is deleted this long after it was uploaded. */
+export const MEDIA_RETENTION_MS = 7 * 86_400_000;

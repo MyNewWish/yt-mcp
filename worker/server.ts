@@ -11,16 +11,13 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { serve } from "@hono/node-server";
 import type { Env } from "./env";
-import { MaintenanceObject } from "./maintenance/maintenance-object";
+import { startHousekeeping } from "./maintenance/housekeeping";
 import { createNodeApp, prepareDataFolder } from "./node/node-app";
-import { ConnectionObject } from "./scheduler/connection-object";
 import { runUpload } from "./scheduler/run-post";
 import { UploadQueue } from "./scheduler/upload-queue";
 import { MediaFolder } from "./storage/media-folder";
 import { SqliteDatabase } from "./storage/sqlite-database";
 import { SqliteKV } from "./storage/sqlite-kv";
-// shortcut: the test double stands in for the Connection and maintenance Durable Objects and never fires their alarms, so no upkeep runs; ticket 06 replaces them.
-import { FakeDurableObjectNamespace } from "./testing/fake-durable-objects";
 
 const port = Number(process.env.PORT || 8787);
 // Every interface, as Docker's published port needs; `npm run dev` sets HOST=localhost.
@@ -35,8 +32,6 @@ const env = {
   MEDIA: new MediaFolder(join(dataDir, "media")),
   OAUTH_KV: new SqliteKV(db.sqlite),
   UPLOADS: new UploadQueue((postId) => runUpload(env, postId)),
-  CONNECTION: new FakeDurableObjectNamespace((state) => new ConnectionObject(state, env)),
-  MAINTENANCE: new FakeDurableObjectNamespace((state) => new MaintenanceObject(state, env)),
   // The dashboard is served by the Node app, not a binding; set so the binding check passes until ticket 07.
   ASSETS: {},
   ENCRYPTION_KEY: process.env.ENCRYPTION_KEY ?? "",
@@ -44,10 +39,12 @@ const env = {
 } as unknown as Env;
 
 await prepareDataFolder(env, `http://localhost:${port}`);
+const housekeeping = startHousekeeping(env);
 const server = serve({ fetch: createNodeApp(env, staticDir).fetch, port, hostname }, () => console.log(`yt-mcp listening on http://localhost:${port}`));
 
 /** Stops taking requests, then closes the database. Running work isn't waited for. */
 function stop(): void {
+  clearInterval(housekeeping);
   server.close(() => {
     db.close();
     process.exit(0);

@@ -6,9 +6,7 @@
  * environment): never from the repo or the database, and never changeable from inside the app.
  */
 import type { OAuthHelpers } from "@cloudflare/workers-oauth-provider";
-import type { ConnectionObject } from "./scheduler/connection-object";
 import type { UploadQueue } from "./scheduler/upload-queue";
-import type { MaintenanceObject } from "./maintenance/maintenance-object";
 
 export interface Env {
   DB: D1Database;
@@ -16,10 +14,6 @@ export interface Env {
   MEDIA: R2Bucket;
   /** Posts waiting to upload; not a binding, the Node server makes it. */
   UPLOADS: UploadQueue;
-  /** One object per Channel; serialises token refreshes (rotating refresh tokens work only once). */
-  CONNECTION: DurableObjectNamespace<ConnectionObject>;
-  /** One object; its alarm runs upkeep every 15 minutes. */
-  MAINTENANCE: DurableObjectNamespace<MaintenanceObject>;
   ASSETS: Fetcher;
   /** workers-oauth-provider's storage for MCP clients, grants and tokens. Nothing else writes here. */
   OAUTH_KV: KVNamespace;
