@@ -113,6 +113,15 @@ describe("signed links", () => {
     expect((await response.arrayBuffer()).byteLength).toBe(100);
   });
 
+  it.each(["bytes=5000-5100", "bytes=200-100", "bytes=-0", "bytes=4096-"])("answers a range the file can't satisfy (%s) with 416", async (range) => {
+    const media = await uploadMedia("video/mp4", 4096);
+
+    const response = await fetchAsStranger(media.url!, { range });
+
+    expect(response.status).toBe(416);
+    expect(response.headers.get("content-range")).toBe("bytes */4096");
+  });
+
   it("refuses a link that was changed or has expired", async () => {
     const media = await uploadMedia("image/jpeg");
     const url = new URL(media.url!);

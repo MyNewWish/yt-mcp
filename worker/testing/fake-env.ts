@@ -63,12 +63,16 @@ export function writeTestDashboard(): string {
 
 const apps = new WeakMap<Env, Promise<ReturnType<typeof createNodeApp>>>();
 
-/** Sends a request to the app built and started the way the Node server does it, one app per Env. */
-export async function fetchApp(request: Request, env: Env): Promise<Response> {
+/**
+ * Sends a request to the app built and started the way the Node server does it, one app per Env, from
+ * `remoteAddress` as the socket's address.
+ */
+export async function fetchApp(request: Request, env: Env, remoteAddress = "127.0.0.1"): Promise<Response> {
   let app = apps.get(env);
   if (!app) {
     app = prepareDataFolder(env, new URL(request.url).origin).then(() => createNodeApp(env, writeTestDashboard()));
     apps.set(env, app);
   }
-  return (await app).fetch(request);
+  // The bindings @hono/node-server hands the app, cut to the socket's address.
+  return (await app).fetch(request, { incoming: { socket: { remoteAddress } } });
 }

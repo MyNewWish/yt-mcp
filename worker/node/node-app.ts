@@ -8,6 +8,9 @@
 import { randomUUID } from "node:crypto";
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import type { Server } from "node:http";
+import { serve } from "@hono/node-server";
+import { getConnInfo } from "@hono/node-server/conninfo";
 import { serveStatic } from "@hono/node-server/serve-static";
 import { Hono } from "hono";
 import { isSetupOpen, logSetupCode, reopenSetupIfAsked } from "../auth/setup-store";
@@ -16,6 +19,7 @@ import { ensureEncryptionKey } from "../config/encryption-key";
 import { ensureMigrated } from "../db/migrate";
 import type { Env } from "../env";
 import { isLocalRequest } from "../http/local-host";
+import { setRemoteAddress } from "../http/remote-address";
 import { addSecurityHeaders } from "../http/security-headers";
 import { failInterruptedPosts, runUpload } from "../scheduler/run-post";
 import { UploadQueue } from "../scheduler/upload-queue";
@@ -84,7 +88,13 @@ export function createNodeApp(env: Env, staticDir: string): Hono {
   const app = new Hono();
   app.use(async (c, next) => {
     // A fresh context per request: the MCP OAuth server puts the caller's grant in ctx.props.
-    const ctx = { waitUntil: () => {}, passThroughOnException: () => {}, props: {} } satisfies ExecutionContext;
+    const ctx = {
+      // The work runs anyway; a failure is logged rather than left an unhandled rejection that stops the server.
+      waitUntil: (promise: Promise<unknown>) => void promise.catch((error: unknown) => console.error("background work failed", error)),
+      passThroughOnException: () => {},
+      props: {},
+    } satisfies ExecutionContext;
+    setRemoteAddress(c.req.raw, getConnInfo(c).remote.address);
     // The app also refuses other hosts, so the dashboard is refused there too.
     if (APP_PATHS.test(c.req.path) || !isLocalRequest(c.req.raw)) return worker.fetch(c.req.raw, env, ctx);
     await next();
@@ -93,4 +103,26 @@ export function createNodeApp(env: Env, staticDir: string): Hono {
   app.use(serveStatic({ root: staticDir }));
   app.use(serveStatic({ root: staticDir, path: "index.html" }));
   return app;
+}
+
+/**
+ * Serves the app, with the built dashboard in `staticDir`, on `port`. A video upload can take hours, so
+ * a request is never cut off for its length; its headers still have to arrive in time.
+ */
+export function serveApp(env: Env, staticDir: string, port: number, hostname: string): Server {
+  return serve({ fetch: createNodeApp(env, staticDir).fetch, port, hostname, serverOptions: { requestTimeout: 0, headersTimeout: 60_000 } }) as Server;
+}
+
+/**
+ * Stops taking requests, drops the open ones and closes the database. An upload cut off here is failed
+ * at the next start (see prepareDataFolder), so it isn't waited for.
+ */
+export function stopServer(server: Server, env: Env): Promise<void> {
+  return new Promise((resolve) => {
+    server.close(() => {
+      env.DB?.close();
+      resolve();
+    });
+    server.closeAllConnections();
+  });
 }

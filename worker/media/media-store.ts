@@ -7,7 +7,7 @@ import type { Env } from "../env";
 import { createId } from "../ids";
 import type { MediaHandle } from "../connector";
 import { createMediaLink } from "./media-links";
-import { FixedLengthStream } from "../storage/media-folder";
+import type { ByteRange } from "../storage/media-folder";
 import type { SqliteDatabase } from "../storage/sqlite-database";
 
 /** A media row as stored. */
@@ -61,21 +61,14 @@ export function checkUpload(input: Pick<UploadInput, "type" | "sizeBytes">): Med
   return input.type as MediaType;
 }
 
-/** Streams a body into the media folder without holding it in memory. */
-async function putStream(env: Env, key: string, body: ReadableStream, sizeBytes: number): Promise<void> {
-  const fixed = new FixedLengthStream(sizeBytes);
-  const piped = body.pipeTo(fixed.writable);
-  // Both awaited together: a failed put must not leave the pipe's rejection unhandled.
-  await Promise.all([env.MEDIA.put(key, fixed.readable), piped]);
-}
-
 /** Stores an upload and returns its row. */
 export async function storeUpload(env: Env, body: ReadableStream, input: UploadInput): Promise<MediaRow> {
   const type = checkUpload(input);
   const id = input.id ?? createId<MediaId>("med");
   // Named by id alone: the data folder holds one file per Media.
   const key: string = id;
-  await putStream(env, key, body, input.sizeBytes);
+  // Streamed to disk, never held in memory.
+  await env.MEDIA.put(key, body, input.sizeBytes);
   const row: MediaRow = {
     id,
     r2_key: key,
@@ -105,7 +98,7 @@ export async function storeThumbnail(env: Env, mediaId: MediaId, type: string, b
   if (!row) return null;
   if (row.deleted_at !== null) throw new MediaRejectedError("This file was already deleted, so its thumbnail can't be made.", "media_deleted");
   const key = `${mediaId}.webp`;
-  await env.MEDIA.put(key, bytes);
+  await env.MEDIA.put(key, bytes, bytes.byteLength);
   await env.DB.prepare("UPDATE media SET thumbnail_key = ? WHERE id = ?").bind(key, mediaId).run();
   return { ...row, thumbnail_key: key };
 }
@@ -163,32 +156,48 @@ export async function createMediaHandles(env: Env, rows: MediaRow[], origin: str
       ...toMediaFacts(row),
       url: await createMediaLink(env.ENCRYPTION_KEY, origin, row.id as MediaId, "media"),
       async open() {
-        const object = await env.MEDIA.get(row.r2_key);
-        if (!object) throw new Error(`${row.filename} is missing from storage.`);
-        return object.body;
+        if ((await env.MEDIA.readSizeBytes(row.r2_key)) === null) throw new Error(`${row.filename} is missing from storage.`);
+        return env.MEDIA.read(row.r2_key);
       },
     })),
   );
 }
 
+/**
+ * Reads a Range header's "bytes=a-b", "bytes=a-" and "bytes=-n" against a file of `sizeBytes`: null for
+ * no range (or one in another form, served whole), "unsatisfiable" for one outside the file.
+ */
+function parseRange(header: string | null, sizeBytes: number): ByteRange | "unsatisfiable" | null {
+  const match = /^bytes=(\d*)-(\d*)$/.exec(header ?? "");
+  if (!match || (!match[1] && !match[2])) return null;
+  const [, start, end] = match;
+  if (!start) {
+    const length = Math.min(Number(end), sizeBytes);
+    return length > 0 ? { offset: sizeBytes - length, length } : "unsatisfiable";
+  }
+  const offset = Number(start);
+  const last = end ? Math.min(Number(end), sizeBytes - 1) : sizeBytes - 1;
+  return offset < sizeBytes && last >= offset ? { offset, length: last - offset + 1 } : "unsatisfiable";
+}
+
 /** Serves a file or thumbnail, with Range support. The caller has checked the link. */
 export async function serveMediaObject(env: Env, request: Request, key: string, type: string): Promise<Response> {
-  const isRanged = request.headers.has("range");
-  const object = await env.MEDIA.get(key, isRanged ? { range: request.headers } : undefined);
-  if (!object) return new Response("Not found", { status: 404 });
+  const sizeBytes = await env.MEDIA.readSizeBytes(key);
+  if (sizeBytes === null) return new Response("Not found", { status: 404 });
+  const range = parseRange(request.headers.get("range"), sizeBytes);
+  if (range === "unsatisfiable") return new Response(null, { status: 416, headers: { "content-range": `bytes */${sizeBytes}` } });
   const headers = new Headers({
     "content-type": type,
-    etag: object.httpEtag,
     "accept-ranges": "bytes",
     "cache-control": "private, max-age=3600",
     "content-disposition": "inline",
   });
-  const { offset, length } = object.range;
-  if (isRanged && (offset > 0 || length < object.size)) {
-    headers.set("content-range", `bytes ${offset}-${offset + length - 1}/${object.size}`);
-    headers.set("content-length", String(length));
-    return new Response(request.method === "HEAD" ? null : object.body, { status: 206, headers });
+  const isHead = request.method === "HEAD";
+  if (range && range.length < sizeBytes) {
+    headers.set("content-range", `bytes ${range.offset}-${range.offset + range.length - 1}/${sizeBytes}`);
+    headers.set("content-length", String(range.length));
+    return new Response(isHead ? null : env.MEDIA.read(key, range), { status: 206, headers });
   }
-  headers.set("content-length", String(object.size));
-  return new Response(request.method === "HEAD" ? null : object.body, { headers });
+  headers.set("content-length", String(sizeBytes));
+  return new Response(isHead ? null : env.MEDIA.read(key), { headers });
 }

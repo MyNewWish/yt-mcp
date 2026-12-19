@@ -2,11 +2,14 @@
 // Copyright (c) 2026 MyNewWish LLC <https://mynewwish.com>
 
 import { writeFileSync } from "node:fs";
+import { request } from "node:http";
+import type { AddressInfo } from "node:net";
 import { join } from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
 import { describe, expect, it, vi } from "vitest";
-import { ORIGIN } from "../testing/api-client";
-import { createFakeEnv, fetchApp, listMediaFiles, TestDatabase, type FakeEnv } from "../testing/fake-env";
-import { prepareDataFolder } from "./node-app";
+import { createOwnerCookie, ORIGIN } from "../testing/api-client";
+import { createFakeEnv, fetchApp, listMediaFiles, TestDatabase, writeTestDashboard, type FakeEnv } from "../testing/fake-env";
+import { prepareDataFolder, serveApp, stopServer } from "./node-app";
 
 function readAppliedMigrations(db: TestDatabase): string[] {
   return db.rows<{ name: string }>("SELECT name FROM d1_migrations ORDER BY id").map((r) => r.name);
@@ -74,5 +77,34 @@ describe("starting on a data folder", () => {
 
     expect(log).toHaveBeenCalledWith(expect.stringMatching(/^yt-mcp setup code: \S+ \(enter it on the setup page at http:\/\/localhost:8787\)$/));
     log.mockRestore();
+  });
+});
+
+describe("the server", () => {
+  it("never times out a long upload, and a stop drops it at once and closes the database", async () => {
+    const env = createFakeEnv();
+    await prepareDataFolder(env, ORIGIN);
+    const server = serveApp(env, writeTestDashboard(), 0, "127.0.0.1");
+    await new Promise((resolve) => server.once("listening", resolve));
+    // An upload still sending: a big video arriving slowly.
+    const upload = request({
+      port: (server.address() as AddressInfo).port,
+      host: "127.0.0.1",
+      method: "POST",
+      path: "/api/media",
+      headers: { host: "localhost:8787", origin: ORIGIN, cookie: await createOwnerCookie(env), "content-type": "video/mp4", "content-length": String(10 ** 9) },
+    });
+    const cutOff = new Promise((resolve) => upload.once("error", resolve));
+    upload.write(new Uint8Array(1024));
+    while (listMediaFiles(env).length === 0) await sleep(10);
+
+    expect(server.requestTimeout).toBe(0);
+    expect(server.headersTimeout).toBeGreaterThan(0);
+    const stoppedAt = Date.now();
+    await stopServer(server, env);
+
+    expect(Date.now() - stoppedAt).toBeLessThan(2000);
+    await cutOff;
+    expect(() => env.DB.sqlite.exec("SELECT 1")).toThrow();
   });
 });

@@ -260,7 +260,9 @@ export interface ActivitySource {
   /** The AI client's OAuth client ID and the name it was approved under; null for the dashboard. */
   clientId: string | null;
   clientName: string | null;
+  /** The address the request came from, as the server's socket saw it. */
   ip: string | null;
+  /** Always null since v2: a local server has no way to know it. */
   country: string | null;
   userAgent: string | null;
 }

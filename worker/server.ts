@@ -9,9 +9,8 @@
  */
 import "./node/quiet-warnings";
 import { fileURLToPath } from "node:url";
-import { serve } from "@hono/node-server";
 import { startHousekeeping } from "./maintenance/housekeeping";
-import { createNodeApp, openEnv, prepareDataFolder } from "./node/node-app";
+import { openEnv, prepareDataFolder, serveApp, stopServer } from "./node/node-app";
 
 const port = Number(process.env.PORT || 8787);
 // Every interface, as Docker's published port needs; `npm run dev` sets HOST=localhost.
@@ -21,15 +20,14 @@ const staticDir = fileURLToPath(new URL("../dist", import.meta.url).href);
 const env = await openEnv(process.env.DATA_DIR || "/data", process.env);
 await prepareDataFolder(env, `http://localhost:${port}`);
 const housekeeping = startHousekeeping(env);
-const server = serve({ fetch: createNodeApp(env, staticDir).fetch, port, hostname }, () => console.log(`yt-mcp listening on http://localhost:${port}`));
+const server = serveApp(env, staticDir, port, hostname);
+server.once("listening", () => console.log(`yt-mcp listening on http://localhost:${port}`));
 
-/** Stops taking requests, then closes the database. Running work isn't waited for. */
-function stop(): void {
+/** Stops housekeeping and the server, then exits; uploads still running are dropped. */
+async function stop(): Promise<void> {
   clearInterval(housekeeping);
-  server.close(() => {
-    env.DB?.close();
-    process.exit(0);
-  });
+  await stopServer(server, env);
+  process.exit(0);
 }
 process.once("SIGTERM", stop);
 process.once("SIGINT", stop);

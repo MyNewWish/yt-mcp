@@ -2,13 +2,14 @@
 // Copyright (c) 2026 MyNewWish LLC <https://mynewwish.com>
 
 /**
- * The Activity log in D1: recording what the dashboard or an AI client did, and listing it. Nothing
+ * The Activity log in the database: recording what the dashboard or an AI client did, and listing it. Nothing
  * else writes to the activity table.
  */
 import type { MiddlewareHandler } from "hono";
 import type { ActivityAction, ActivityEntry, ActivityOutcome, ActivitySource, ActivityTarget, ActivityTargetKind, ActivityVia, Page } from "../../shared/api";
 import type { Channel, ActivityEntryId, JsonObject, ConnectorId } from "../../shared/domain";
 import type { AppEnv } from "../http/app-env";
+import { readRemoteAddress } from "../http/remote-address";
 import type { SqliteDatabase } from "../storage/sqlite-database";
 
 /** How long entries are kept before housekeeping deletes them. */
@@ -56,18 +57,18 @@ interface ActivityRow {
 }
 
 /**
- * The actor for a request that came from the dashboard or an AI client: the IP, country and user agent
- * come from the request's headers. For MCP, pass the client; pass the signed-in email when there is one.
+ * The actor for a request that came from the dashboard or an AI client: the IP is the socket's address
+ * (there is no country to know), the user agent comes from the request's headers. For MCP, pass the
+ * client; pass the signed-in email when there is one.
  */
 export function buildActor(request: Request, client: { clientId: string; clientName: string | null } | null = null, email: string | null = null): Actor {
-  const cf = (request as { cf?: { country?: unknown } }).cf;
   return {
     email,
     via: client ? "mcp" : "dashboard",
     clientId: client?.clientId ?? null,
     clientName: client?.clientName ?? null,
-    ip: request.headers.get("cf-connecting-ip"),
-    country: typeof cf?.country === "string" ? cf.country : null,
+    ip: readRemoteAddress(request),
+    country: null,
     userAgent: request.headers.get("user-agent")?.slice(0, MAX_USER_AGENT_LENGTH) ?? null,
   };
 }

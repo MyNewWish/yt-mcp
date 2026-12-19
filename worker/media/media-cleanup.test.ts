@@ -189,6 +189,26 @@ describe("media no Post needs", () => {
     expect(detail.post).toMatchObject({ status: "failed", retryBlock: "media_deleted" });
   });
 
+  it("is deleted 7 days after its upload when one Post using it is done and another failed", async () => {
+    refuseUploads(1);
+    const start = Date.now();
+    const video = await uploadVideo();
+    const failed = await world.postVideo(ana, { mediaId: video.id });
+    const done = await world.postVideo(bo, { mediaId: video.id });
+    await runUploads();
+
+    vi.setSystemTime(start + 6 * DAY_MS);
+    await runUpkeep(world.env);
+    const before = storedKeys().length;
+    vi.setSystemTime(start + 7 * DAY_MS + MINUTE_MS);
+    await runUpkeep(world.env);
+
+    expect([(await world.readPost(failed.post.id)).post.status, (await world.readPost(done.post.id)).post.status]).toEqual(["failed", "done"]);
+    expect(before).toBe(2);
+    expect(storedKeys()).toEqual([]);
+    expect((await world.readPost(failed.post.id)).post).toMatchObject({ retryBlock: "media_deleted" });
+  });
+
   it("keeps a 7-day-old video a Post is still uploading, even if another Post using it failed", async () => {
     refuseUploads(1);
     const start = Date.now();

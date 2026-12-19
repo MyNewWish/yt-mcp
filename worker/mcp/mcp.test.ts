@@ -71,10 +71,10 @@ async function createUpload(client: Client, sizeBytes: number, contentType = "vi
 }
 
 /** PUTs these bytes to an upload URL. */
-async function putUpload(upload: Upload, body: RequestInit["body"], url = upload.uploadUrl, headers: Record<string, string> = {}): Promise<Response> {
+async function putUpload(upload: Upload, body: RequestInit["body"], url = upload.uploadUrl, headers: Record<string, string> = {}, remoteAddress?: string): Promise<Response> {
   // Node needs duplex for a streamed body.
   const init = { method: "PUT", headers: { ...upload.headers, ...headers }, body, duplex: "half" } as RequestInit;
-  return fetchApp(new Request(url, init), world.env);
+  return fetchApp(new Request(url, init), world.env, remoteAddress);
 }
 
 /** Changes a Channel in the dashboard. */
@@ -504,7 +504,7 @@ describe("Activity", () => {
     const client = await connectMcp(accessToken);
 
     const upload = await createUpload(client, 2048, "image/png", "loaf.png");
-    const response = await putUpload(upload, new Uint8Array(2048).fill(1), upload.uploadUrl, { "cf-connecting-ip": "198.51.100.4" });
+    const response = await putUpload(upload, new Uint8Array(2048).fill(1), upload.uploadUrl, {}, "198.51.100.4");
 
     expect(response.status).toBe(200);
     expect(await readMcpActivity()).toEqual([

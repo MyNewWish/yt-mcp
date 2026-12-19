@@ -30,8 +30,9 @@ async function readActivity(cursor?: string): Promise<Page<ActivityEntry>> {
 }
 
 /** A dashboard change that records one entry, sent from this IP address. */
-function changeSettings(ip: string): Promise<unknown> {
-  return call("PATCH", "/api/settings", { timezone: "Europe/Lisbon" }, { "cf-connecting-ip": ip });
+async function changeSettings(ip: string): Promise<unknown> {
+  const headers = { origin: ORIGIN, cookie: await createOwnerCookie(env), "content-type": "application/json" };
+  return fetchApp(new Request(`${ORIGIN}/api/settings`, { method: "PATCH", headers, body: JSON.stringify({ timezone: "Europe/Lisbon" }) }), env, ip);
 }
 
 let accessToken: Promise<string> | undefined;
@@ -45,25 +46,24 @@ async function callMcp(name: string, args: Record<string, unknown>): Promise<unk
 /** An upload through a create_media_upload URL, which records one MCP entry, sent from this IP address. */
 async function uploadOverMcp(ip: string): Promise<Response> {
   const upload = (await callMcp("create_media_upload", { filename: "loaf.png", contentType: "image/png", sizeBytes: 4 })) as { uploadUrl: string; headers: Record<string, string> };
-  const request = new Request(upload.uploadUrl, { method: "PUT", headers: { ...upload.headers, "cf-connecting-ip": ip }, body: new Uint8Array(4) });
-  return fetchApp(request, env);
+  const request = new Request(upload.uploadUrl, { method: "PUT", headers: upload.headers, body: new Uint8Array(4) });
+  return fetchApp(request, env, ip);
 }
 
 describe("where an entry came from", () => {
-  it("records a dashboard change with the signed-in email, the IP address, country and a shortened user agent", async () => {
+  it("records a dashboard change with the signed-in email, the address it came from and a shortened user agent", async () => {
     const userAgent = `Mozilla/5.0 ${"x".repeat(300)}`;
     const request = new Request(`${ORIGIN}/api/settings`, {
       method: "PATCH",
-      headers: { origin: ORIGIN, cookie: await createOwnerCookie(env), "content-type": "application/json", "cf-connecting-ip": "203.0.113.7", "user-agent": userAgent },
+      // A header a caller can set is never taken as its address.
+      headers: { origin: ORIGIN, cookie: await createOwnerCookie(env), "content-type": "application/json", "cf-connecting-ip": "198.51.100.66", "x-forwarded-for": "198.51.100.66", "user-agent": userAgent },
       body: JSON.stringify({ timezone: "Europe/Lisbon" }),
     });
-    // Cloudflare sets the country on request.cf.
-    Object.assign(request, { cf: { country: "NZ" } });
 
-    await fetchApp(request, env);
+    await fetchApp(request, env, "203.0.113.7");
 
     expect((await readActivity()).items).toEqual([
-      expect.objectContaining({ action: "settings_update", email: OWNER_EMAIL, via: "dashboard", clientId: null, clientName: null, ip: "203.0.113.7", country: "NZ", userAgent: userAgent.slice(0, 200) }),
+      expect.objectContaining({ action: "settings_update", email: OWNER_EMAIL, via: "dashboard", clientId: null, clientName: null, ip: "203.0.113.7", country: null, userAgent: userAgent.slice(0, 200) }),
     ]);
   });
 });

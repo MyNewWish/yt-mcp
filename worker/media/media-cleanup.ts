@@ -4,7 +4,7 @@
 /**
  * Deleting stored files so the disk doesn't fill: a video (and its thumbnail image) once every Post
  * using it is done, a failed Post's when the owner asks, and 7 days after its upload when no Post needs it
- * (never posted, or every Post using it failed). A video several Posts use stays while any of them still uploads.
+ * (never posted, or every Post using it done or failed). A video several Posts use stays while any of them still uploads.
  */
 import type { PostId } from "../../shared/domain";
 import type { Env } from "../env";
@@ -17,11 +17,14 @@ const MAX_UPLOADS_PER_RUN = 200;
 
 /** The media ids a Post points at: its video and, when its fields name one, its thumbnail image. */
 const POST_MEDIA_IDS = "SELECT media_id FROM posts WHERE id = ?1 UNION SELECT json_extract(fields, '$.thumbnailMediaId') FROM posts WHERE id = ?1";
+/** Media a Post waiting or uploading needs. */
+const UNFINISHED_MEDIA_IDS =
+  "SELECT media_id FROM posts WHERE status IN ('pending', 'running') UNION SELECT json_extract(fields, '$.thumbnailMediaId') FROM posts WHERE status IN ('pending', 'running') AND json_extract(fields, '$.thumbnailMediaId') IS NOT NULL";
 /** Media a Post that isn't done still needs. */
 const NEEDED_MEDIA_IDS =
   "SELECT media_id FROM posts WHERE status <> 'done' UNION SELECT json_extract(fields, '$.thumbnailMediaId') FROM posts WHERE status <> 'done' AND json_extract(fields, '$.thumbnailMediaId') IS NOT NULL";
 
-/** Deletes these files from R2 and marks them deleted, saying so on every Post that used them. */
+/** Deletes these files from the media folder and marks them deleted, saying so on every Post that used them. */
 async function deleteFiles(env: Env, rows: MediaRow[], now: number): Promise<void> {
   if (rows.length === 0) return;
   const ids = JSON.stringify(rows.map((m) => m.id));
@@ -57,7 +60,7 @@ export async function deleteMediaIfDone(env: Env, postId: PostId, now: number): 
 export async function deleteFailedPostMedia(env: Env, postId: PostId, now: number): Promise<void> {
   const { results } = await env.DB.prepare(
     `SELECT * FROM media WHERE id IN (${POST_MEDIA_IDS}) AND deleted_at IS NULL
-       AND id NOT IN (SELECT media_id FROM posts WHERE status IN ('pending', 'running') UNION SELECT json_extract(fields, '$.thumbnailMediaId') FROM posts WHERE status IN ('pending', 'running') AND json_extract(fields, '$.thumbnailMediaId') IS NOT NULL)`,
+       AND id NOT IN (${UNFINISHED_MEDIA_IDS})`,
   )
     .bind(postId)
     .all<MediaRow>();
@@ -78,11 +81,10 @@ export async function deleteUnusedMedia(env: Env, ids: readonly string[]): Promi
     .run();
 }
 
-/** Media a Post that didn't fail uses. */
-const NOT_FAILED_MEDIA_IDS =
-  "SELECT media_id FROM posts WHERE status <> 'failed' UNION SELECT json_extract(fields, '$.thumbnailMediaId') FROM posts WHERE status <> 'failed' AND json_extract(fields, '$.thumbnailMediaId') IS NOT NULL";
-
-/** The housekeeping sweep: files of done Posts whose deletion failed, and Media no Post needs once 7 days old. */
+/**
+ * The housekeeping sweep: files of done Posts whose deletion failed, and Media 7 days old that no Post
+ * waiting or uploading needs, whatever mix of done and failed Posts used it.
+ */
 export async function sweepMedia(env: Env, now: number): Promise<void> {
   const { results: done } = await env.DB.prepare(
     `SELECT * FROM media WHERE deleted_at IS NULL AND id IN (SELECT media_id FROM posts WHERE status = 'done') AND id NOT IN (${NEEDED_MEDIA_IDS}) LIMIT ?`,
@@ -91,13 +93,13 @@ export async function sweepMedia(env: Env, now: number): Promise<void> {
     .all<MediaRow>();
   await deleteFiles(env, done, now);
 
-  // Media only failed Posts use: the row stays, marked deleted, since those Posts still point at it.
-  const { results: failed } = await env.DB.prepare(
-    `SELECT * FROM media WHERE deleted_at IS NULL AND created_at < ? AND id IN (SELECT media_id FROM posts UNION SELECT json_extract(fields, '$.thumbnailMediaId') FROM posts) AND id NOT IN (${NOT_FAILED_MEDIA_IDS}) LIMIT ?`,
+  // Media only finished Posts use, some failed: the row stays, marked deleted, since those Posts still point at it.
+  const { results: finished } = await env.DB.prepare(
+    `SELECT * FROM media WHERE deleted_at IS NULL AND created_at < ? AND id IN (SELECT media_id FROM posts UNION SELECT json_extract(fields, '$.thumbnailMediaId') FROM posts) AND id NOT IN (${UNFINISHED_MEDIA_IDS}) LIMIT ?`,
   )
     .bind(now - MEDIA_RETENTION_MS, MAX_UPLOADS_PER_RUN)
     .all<MediaRow>();
-  await deleteFiles(env, failed, now);
+  await deleteFiles(env, finished, now);
 
   const { results: unposted } = await env.DB.prepare(
     `SELECT * FROM media WHERE created_at < ? AND id NOT IN (SELECT media_id FROM posts)

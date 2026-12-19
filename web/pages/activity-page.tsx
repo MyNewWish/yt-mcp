@@ -128,7 +128,6 @@ export function ActivityPage() {
                   {formatWhen(entry.at, timezone)} · {entry.via === "mcp" ? (entry.clientName ?? "AI client") : "Dashboard"}
                   {entry.email ? ` · ${entry.email}` : ""}
                   {entry.ip ? ` · ${entry.ip}` : ""}
-                  {entry.country ? ` (${entry.country})` : ""}
                 </span>
                 {entry.userAgent ? (
                   <span className="text-muted text-[13px]" title={entry.userAgent}>

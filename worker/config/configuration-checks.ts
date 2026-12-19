@@ -53,7 +53,7 @@ export function describeDataFolderProblem(code: "data_folder_unwritable" | "data
       code,
       path,
       "yt-mcp can't write to its data folder, so it can't run.",
-      "Give the container's user (uid 65532) write access to the folder: a named Docker volume has it already; for a folder from the host, run `sudo chown -R 65532:65532` on it. Then start yt-mcp again.",
+      "Give the container's user (uid 1000) write access to the folder: for a folder from the host, run `sudo chown -R 1000:1000` on it; for a Docker volume, run `docker run --rm -v <volume>:/data busybox chown -R 1000:1000 /data`. Then start yt-mcp again.",
     );
   }
   return buildBlockingProblem(

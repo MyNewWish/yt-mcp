@@ -14,13 +14,14 @@ RUN npm run build && npm run bundle \
  && mkdir -p /out/data && cp -r build dist /out/
 
 # ---------- runtime: the bundle beside the dashboard (the server serves ../dist from its own folder) ----------
-# The debug variant adds BusyBox, so `docker exec -it yt-mcp sh` gives a shell. It runs as nonroot (uid 65532),
-# the user the unwritable-folder message names.
+# The debug variant adds BusyBox, so `docker exec -it yt-mcp sh` gives a shell. It runs as uid 1000, the
+# owner of a v1 volume's files and the user the unwritable-folder message names.
 FROM gcr.io/distroless/nodejs24-debian12:debug-nonroot
+USER 1000:1000
 COPY --from=build /out/build /app/build
 COPY --from=build /out/dist /app/dist
-# Everything saved (database, videos) lives in /data: a named volume starts with this owner.
-COPY --from=build --chown=65532:65532 /out/data /data
+# Everything saved (database, videos) lives in /data: a new named volume starts with this owner.
+COPY --from=build --chown=1000:1000 /out/data /data
 VOLUME /data
 EXPOSE 8787
 # ENCRYPTION_KEY and YT_MCP_SETUP, both optional, come from the container's environment.
