@@ -22,6 +22,16 @@ docker compose up -d --build
 
 Open http://localhost:8787. The port is published on 127.0.0.1 only, so other machines on your network can't reach it. Everything yt-mcp saves (the database, its encryption key, videos waiting to upload, upload progress) lives in the `yt-mcp-data` volume and survives `docker compose down` and `up`. `docker compose down -v` deletes it.
 
+### Or run the published image, without cloning
+
+Each release is published to GitHub's container registry, for Intel and arm64 (Apple Silicon) machines:
+
+```sh
+docker run -d --name yt-mcp --restart unless-stopped -p 127.0.0.1:8787:8787 -v yt-mcp-data:/data ghcr.io/mynewwish/yt-mcp:latest
+```
+
+While the repository is private, the image is too: run `docker login ghcr.io` first with a GitHub token that has `read:packages`. Read the setup code with `docker logs yt-mcp | grep "setup code"`, and pass `-e ENCRYPTION_KEY=...` or `-e YT_MCP_SETUP=1` the same way compose does. To update: `docker pull ghcr.io/mynewwish/yt-mcp:latest`, then `docker rm -f yt-mcp` and the same `docker run`; the volume keeps your data.
+
 The image is about 650 MB (Node and wrangler's local runtime).
 
 Nothing contacts Cloudflare: there is no `wrangler login`, telemetry is off, and wrangler's update check and Local Explorer are turned off in the image. The only outside service the container talks to is Google, to sign in and upload.
@@ -33,7 +43,7 @@ The first visit opens the setup page. You do it once.
 1. **The setup code.** yt-mcp printed it to its log. Read it with:
 
    ```sh
-   docker compose logs yt-mcp | grep "setup code"
+   docker compose logs yt-mcp | grep "setup code"   # or: docker logs yt-mcp | grep "setup code"
    ```
 
    Only someone who can read Docker's logs can set yt-mcp up, so an AI that can reach the port can't take setup over.
