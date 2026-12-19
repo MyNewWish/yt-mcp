@@ -16,7 +16,7 @@ import { checkKeyMatch } from "./key-check";
 import { createErrorResponse } from "../http/errors";
 
 /** Bindings the Worker can't run without, as named in wrangler.jsonc. */
-const REQUIRED_BINDINGS = ["DB", "MEDIA", "POST", "CONNECTION", "MAINTENANCE", "ASSETS"] as const;
+const REQUIRED_BINDINGS = ["DB", "MEDIA", "POST", "CONNECTION", "MAINTENANCE", "ASSETS", "OAUTH_KV"] as const;
 
 /** Where secrets are set, as the start of a fix. */
 const SECRETS_PAGE = "Open `.dev.vars` (or the container's environment)";
@@ -49,22 +49,13 @@ const checkEncryptionKey: ConfigurationCheck = async (env) => {
   ];
 };
 
-const checkMcpKey: ConfigurationCheck = (env) => {
-  const makeKey = "Make one with `npm run generate-key` or use the key offered on the setup page";
-  if (!env.MCP_KEY) {
-    return [buildBlockingProblem("mcp_key_missing", "MCP_KEY", "MCP_KEY isn't set. AI clients send it to use the MCP endpoint.", `${makeKey}, then ${SECRETS_PAGE} and add it as MCP_KEY.`)];
-  }
-  if (env.MCP_KEY.length >= MIN_ENCRYPTION_KEY_LENGTH) return [];
-  return [buildBlockingProblem("mcp_key_weak", "MCP_KEY", `MCP_KEY is shorter than ${MIN_ENCRYPTION_KEY_LENGTH} characters, so it's easy to guess.`, `${makeKey}, then ${SECRETS_PAGE} and replace MCP_KEY.`)];
-};
-
 const checkBindings: ConfigurationCheck = (env) =>
   REQUIRED_BINDINGS.filter((name) => !env[name]).map((name) =>
     buildBlockingProblem("binding_missing", name, `The ${name} binding is missing, so yt-mcp can't run.`, `Restore the ${name} binding in wrangler.jsonc as in the repository's copy, and start yt-mcp again.`),
   );
 
 /** Every check, in the order problems are listed. Add a check here for each new variable or binding. */
-const CONFIGURATION_CHECKS: ConfigurationCheck[] = [checkBindings, checkEncryptionKey, checkKeyMatch, checkMcpKey];
+const CONFIGURATION_CHECKS: ConfigurationCheck[] = [checkBindings, checkEncryptionKey, checkKeyMatch];
 
 /** Every configuration problem with this Env. */
 export async function checkConfiguration(env: Env): Promise<ConfigurationProblem[]> {

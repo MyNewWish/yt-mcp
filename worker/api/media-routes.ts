@@ -79,8 +79,8 @@ mediaLinkRoutes.put("/uploads/:mediaId", async (c) => {
   if (!request.body) return createErrorResponse("validation", "Send the file as the request body.");
   try {
     const row = await storeUpload(c.env, request.body, { id: grant.mediaId, type, sizeBytes: grant.sizeBytes, filename: grant.filename, durationMs: null, width: null, height: null });
-    // The entry belongs to the AI client the signed grant names.
-    const actor = buildActor(request, { clientId: grant.clientId, clientName: grant.clientName });
+    // The entry belongs to the email and AI client the signed grant names.
+    const actor = buildActor(request, { clientId: grant.clientId, clientName: grant.clientName }, grant.email || null);
     await recordActivity(c.env.DB, actor, { action: "media_upload", target: { kind: "media", id: grant.mediaId }, detail: { type, sizeBytes: grant.sizeBytes } });
     return c.json(await toMedia(c.env, row, new URL(request.url).origin));
   } catch (error) {

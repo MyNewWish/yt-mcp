@@ -1,22 +1,25 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (c) 2026 MyNewWish LLC <https://mynewwish.com>
 
-// The MCP server through the Worker (seam 1): a client holding MCP_KEY lists the Channels it may post to
-// and uploads media through a single-use URL, and its Activity entries name it by its User-Agent.
+// The MCP server through the Worker (seam 1): a client registers, the owner approves it in the dashboard,
+// and with its token it lists the Channels it may post to and uploads media through a single-use URL,
+// until it is revoked or its email is no longer allowed. Activity names the client and the email.
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { ActivityEntry, ChannelSummary, Page } from "../../shared/api";
+import type { ActivityEntry, ChannelSummary, McpClient, Page } from "../../shared/api";
 import type { Media } from "../../shared/domain";
+import { writeAllowedEmails } from "../auth/setup-store";
 import worker from "../index";
-import { ORIGIN } from "../testing/api-client";
-import { createFakeContext, TEST_MCP_KEY } from "../testing/fake-env";
+import { ORIGIN, OWNER_EMAIL } from "../testing/api-client";
+import { createFakeContext } from "../testing/fake-env";
 import { YOUTUBE_START_UPLOAD } from "../testing/fake-youtube";
+import { authorizeMcpClient, callMcpTool, decideConsent, MCP_REDIRECT_URI, postMcp, startMcpAuthorization } from "../testing/mcp-client";
 import { createPostingHarness, type PostingHarness } from "../testing/posting-harness";
 import type { McpChannel, McpResults } from "./tools";
 
-/** The User-Agent the test client sends, and the client name Activity takes from it. */
-const USER_AGENT = "claude-code/2.1.0 (cli)";
-const CLIENT_NAME = "claude-code/2.1.0";
+/** The name the test client registers, and Activity shows. */
+const CLIENT_NAME = "Claude Code";
+const LIST_TOOLS = { jsonrpc: "2.0", id: 1, method: "tools/list" };
 
 type Upload = McpResults["create_media_upload"];
 
@@ -35,15 +38,16 @@ afterEach(() => {
 });
 
 /** A request to the Worker as a client would send it. */
-async function send(path: string, init: RequestInit = {}): Promise<Response> {
-  return worker.fetch(new Request(`${ORIGIN}${path}`, init), world.env, createFakeContext());
+async function send(url: string, init: RequestInit = {}): Promise<Response> {
+  return worker.fetch(new Request(url, init), world.env, createFakeContext());
 }
 
-/** An MCP client sending MCP_KEY and this User-Agent, talking to the Worker in-process. */
-async function connectMcp(userAgent = USER_AGENT): Promise<Client> {
+/** An MCP client approved by the owner, talking to the Worker in-process with its token. */
+async function connectMcp(accessToken?: string): Promise<Client> {
+  const token = accessToken ?? (await authorizeMcpClient(world.env)).accessToken;
   const transport = new StreamableHTTPClientTransport(new URL(`${ORIGIN}/mcp`), {
     fetch: async (input, init) => worker.fetch(new Request(input, init), world.env, createFakeContext()),
-    requestInit: { headers: { authorization: `Bearer ${TEST_MCP_KEY}`, "user-agent": userAgent } },
+    requestInit: { headers: { authorization: `Bearer ${token}` } },
   });
   const client = new Client({ name: "test-agent", version: "1.0.0" });
   await client.connect(transport);
@@ -76,37 +80,120 @@ async function patchChannel(id: string, body: unknown): Promise<unknown> {
   return world.call("PATCH", `/api/channels/${id}`, body);
 }
 
-/** One JSON-RPC request to /mcp with this Authorization header (none when null). */
-function postMcp(authorization: string | null, body: unknown): Promise<Response> {
-  return send("/mcp", {
-    method: "POST",
-    headers: { "content-type": "application/json", accept: "application/json, text/event-stream", ...(authorization === null ? {} : { authorization }) },
-    body: JSON.stringify(body),
-  });
-}
-
-describe("the MCP key", () => {
-  const UPLOAD_CALL = { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "create_media_upload", arguments: { filename: "a.png", contentType: "image/png", sizeBytes: 4 } } };
-
-  it.each([
-    ["no key", null],
-    ["a wrong key", "Bearer not-the-key"],
-    ["a key that isn't Bearer", `Basic ${TEST_MCP_KEY}`],
-  ])("refuses %s and runs no tool", async (_case, authorization) => {
-    const response = await postMcp(authorization, UPLOAD_CALL);
-    const { body } = await world.call<Page<ActivityEntry>>("GET", "/api/activity");
+describe("connecting a client", () => {
+  it.each(["http://localhost:8787", "http://host.docker.internal:8787"])("tells a client without a token at %s where to sign in, on that origin", async (origin) => {
+    const response = await postMcp(world.env, null, LIST_TOOLS, origin);
+    const resource = (await (await send(`${origin}/.well-known/oauth-protected-resource/mcp`)).json()) as { resource: string; authorization_servers: string[] };
+    const server = (await (await send(`${origin}/.well-known/oauth-authorization-server`)).json()) as Record<string, unknown>;
 
     expect(response.status).toBe(401);
-    expect(((await response.json()) as { error: { code: string } }).error.code).toBe("unauthenticated");
-    expect(body.items.filter((e) => e.via === "mcp")).toEqual([]);
+    expect(response.headers.get("www-authenticate")).toContain(`resource_metadata="${origin}/.well-known/oauth-protected-resource/mcp"`);
+    expect(resource).toMatchObject({ resource: `${origin}/mcp`, authorization_servers: [origin] });
+    expect(server).toMatchObject({
+      issuer: origin,
+      authorization_endpoint: `${origin}/authorize`,
+      token_endpoint: `${origin}/oauth/token`,
+      registration_endpoint: `${origin}/oauth/register`,
+      code_challenge_methods_supported: ["S256"],
+    });
   });
 
-  it("lists exactly the four tools for a client with the key", async () => {
-    const client = await connectMcp();
+  it("sends the browser to the dashboard's approval page with what it must show, in a cookie plain http keeps", async () => {
+    const { authorizeResponse } = await startMcpAuthorization(world.env, { name: "Cursor <b>" });
+    const page = new URL(authorizeResponse.headers.get("location")!, ORIGIN);
+    const shown = JSON.parse(Buffer.from(page.searchParams.get("client")!, "base64url").toString());
+
+    expect(authorizeResponse.status).toBe(302);
+    expect(page.pathname).toBe("/connect-client");
+    expect(shown).toEqual({ clientName: "Cursor <b>", clientDomain: null, redirectHost: "127.0.0.1", isLoopback: true });
+    expect(authorizeResponse.headers.getSetCookie()).toEqual([expect.stringMatching(/^yt_mcp_oauth-/)]);
+    expect(authorizeResponse.headers.getSetCookie()[0]).not.toMatch(/Secure/i);
+  });
+
+  it("registers, is approved, gets a token and lists and calls the tools with it", async () => {
+    const { accessToken, redirectTo } = await authorizeMcpClient(world.env);
+    const back = new URL(redirectTo);
+    const client = await connectMcp(accessToken);
 
     const tools = (await client.listTools()).tools.map((t) => t.name);
+    const listed = await listMcpChannels(client);
 
+    expect(`${back.origin}${back.pathname}`).toBe(MCP_REDIRECT_URI);
+    expect(back.searchParams.get("state")).toBe("st4te");
+    // The code travels in a URL: it mustn't carry the owner's email.
+    expect(redirectTo).not.toContain("example.com");
     expect(tools.sort()).toEqual(["create_media_upload", "list_channels", "list_posted_media", "post_media"]);
+    expect(listed.map((c) => c.id).sort()).toEqual(channels.map((c) => c.id).sort());
+  });
+
+  it("serves a client at host.docker.internal under that origin, with the owner approving on localhost", async () => {
+    const docker = "http://host.docker.internal:8787";
+
+    const { accessToken, redirectTo } = await authorizeMcpClient(world.env, { origin: docker });
+    const upload = await callMcpTool<Upload>(world.env, accessToken, "create_media_upload", { filename: "a.png", contentType: "image/png", sizeBytes: 4 }, docker);
+    const onLocalhost = await postMcp(world.env, accessToken, LIST_TOOLS);
+
+    expect(new URL(redirectTo).searchParams.get("iss")).toBe(docker);
+    expect(upload).toMatchObject({ isError: false, value: { uploadUrl: expect.stringMatching(/^http:\/\/host\.docker\.internal:8787\/media\/uploads\//) } });
+    // One machine, one resource: the token is localhost's too.
+    expect(onLocalhost.status).toBe(200);
+  });
+
+  it("sends the client back with access_denied when the owner refuses, and records it", async () => {
+    const authorization = await startMcpAuthorization(world.env, { name: "Sketchy" });
+
+    const consent = await decideConsent(world.env, authorization, "deny");
+    const { redirectTo } = (await consent.json()) as { redirectTo: string };
+    const { body } = await world.call<Page<ActivityEntry>>("GET", "/api/activity");
+
+    expect(consent.status).toBe(200);
+    expect(new URL(redirectTo).searchParams.get("error")).toBe("access_denied");
+    expect(new URL(redirectTo).searchParams.get("code")).toBeNull();
+    expect(body.items[0]).toMatchObject({ action: "mcp_client_deny", via: "dashboard", email: OWNER_EMAIL, target: { kind: "mcp_client", label: "Sketchy" } });
+  });
+
+  it("needs a signed-in allowed email to approve", async () => {
+    const authorization = await startMcpAuthorization(world.env, { sessionCookie: "yt_mcp_session=nope" });
+
+    const consent = await decideConsent(world.env, authorization, "approve");
+
+    expect(consent.status).toBe(401);
+  });
+
+  it("won't approve without the browser that opened /authorize", async () => {
+    const authorization = await startMcpAuthorization(world.env);
+
+    // Signed in, but without the consent cookie /authorize set.
+    const consent = await decideConsent(world.env, { ...authorization, cookie: authorization.cookie.split("; ")[0]! }, "approve");
+
+    expect(consent.status).toBe(400);
+  });
+});
+
+describe("approved clients", () => {
+  it("are listed in Settings, and refused once revoked", async () => {
+    const { accessToken } = await authorizeMcpClient(world.env, { name: "Claude" });
+    await callTool(await connectMcp(accessToken), "list_channels");
+
+    const listed = (await world.call<McpClient[]>("GET", "/api/mcp-clients")).body;
+    const revoke = await world.call("DELETE", `/api/mcp-clients/${listed[0]!.id}`);
+    const after = await postMcp(world.env, accessToken, LIST_TOOLS);
+
+    expect(listed).toEqual([expect.objectContaining({ name: "Claude", approvedByEmail: OWNER_EMAIL, createdAt: expect.any(Number) })]);
+    expect(revoke.status).toBe(204);
+    expect(after.status).toBe(401);
+    expect((await world.call<McpClient[]>("GET", "/api/mcp-clients")).body).toEqual([]);
+    expect((await world.call<Page<ActivityEntry>>("GET", "/api/activity")).body.items[0]).toMatchObject({ action: "mcp_client_revoke", target: { kind: "mcp_client", label: "Claude" } });
+  });
+
+  it("are refused, with a way to sign in again, once their email leaves the allowlist", async () => {
+    const { accessToken } = await authorizeMcpClient(world.env);
+    await writeAllowedEmails(world.env.DB, ["someone-else@example.com"]).run();
+
+    const response = await postMcp(world.env, accessToken, LIST_TOOLS);
+
+    expect(response.status).toBe(401);
+    expect(response.headers.get("www-authenticate")).toContain(`resource_metadata="${ORIGIN}/.well-known/oauth-protected-resource/mcp"`);
   });
 });
 
@@ -342,22 +429,45 @@ describe("Activity", () => {
     expect(await readMcpActivity()).toEqual([]);
   });
 
-  it("attributes an upload through the upload URL to the client that asked for it", async () => {
-    const client = await connectMcp();
+  it("names the client it was approved under and the approving email for a tool call", async () => {
+    const { accessToken, clientId } = await authorizeMcpClient(world.env, { name: "Claude Desktop" });
+    const client = await connectMcp(accessToken);
+
+    const answer = await callTool<McpResults["post_media"]>(client, "post_media", { mediaId: (await world.uploadVideo()).id, channelId: channel.id, fields: { title: "Rye day" } });
+
+    expect(answer.isError).toBe(false);
+    expect(await readMcpActivity()).toEqual([expect.objectContaining({ action: "post_create", via: "mcp", email: OWNER_EMAIL, clientId, clientName: "Claude Desktop", outcome: "ok" })]);
+  });
+
+  it("attributes an upload through the upload URL to the client and email that asked for it", async () => {
+    const { accessToken, clientId } = await authorizeMcpClient(world.env);
+    const client = await connectMcp(accessToken);
 
     const upload = await createUpload(client, 2048, "image/png", "loaf.png");
     const response = await putUpload(upload, new Uint8Array(2048).fill(1), upload.uploadUrl, { "cf-connecting-ip": "198.51.100.4" });
 
     expect(response.status).toBe(200);
     expect(await readMcpActivity()).toEqual([
-      expect.objectContaining({ action: "media_upload", via: "mcp", clientId: CLIENT_NAME, clientName: CLIENT_NAME, target: { kind: "media", id: upload.mediaId, label: null }, detail: { type: "image/png", sizeBytes: 2048 }, ip: "198.51.100.4", outcome: "ok" }),
+      expect.objectContaining({
+        action: "media_upload",
+        via: "mcp",
+        email: OWNER_EMAIL,
+        clientId,
+        clientName: CLIENT_NAME,
+        target: { kind: "media", id: upload.mediaId, label: null },
+        detail: { type: "image/png", sizeBytes: 2048 },
+        ip: "198.51.100.4",
+        outcome: "ok",
+      }),
     ]);
   });
 
-  it("refuses an upload URL whose client was changed", async () => {
+  it.each(["clientName", "email"])("refuses an upload URL whose %s was changed", async (param) => {
     const client = await connectMcp();
     const upload = await createUpload(client, 4, "image/png", "a.png");
-    const url = upload.uploadUrl.replace(encodeURIComponent(CLIENT_NAME), "someone-else");
+    const changed = new URL(upload.uploadUrl);
+    changed.searchParams.set(param, "someone-else@example.com");
+    const url = changed.href;
 
     const response = await putUpload(upload, new Uint8Array(4), url);
 

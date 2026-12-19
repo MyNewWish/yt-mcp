@@ -9,3 +9,10 @@ export class DurableObject<E = unknown> {
   ) {}
 }
 
+/** The WorkerEntrypoint base class, which workers-oauth-provider checks handlers against. */
+export class WorkerEntrypoint<E = unknown> {
+  constructor(
+    protected readonly ctx: ExecutionContext,
+    protected readonly env: E,
+  ) {}
+}

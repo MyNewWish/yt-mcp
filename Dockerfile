@@ -29,5 +29,5 @@ ENV WRANGLER_SEND_METRICS=false \
 # Everything saved (database, videos, Durable Objects) lives in /data: mount a volume there.
 VOLUME /data
 EXPOSE 8787
-# ENCRYPTION_KEY and MCP_KEY come from the container's environment (wrangler.jsonc's secrets.required).
+# ENCRYPTION_KEY, optional, comes from the container's environment (wrangler.jsonc's vars).
 CMD ["npx", "wrangler", "dev", "--ip", "0.0.0.0", "--port", "8787", "--persist-to", "/data", "--show-interactive-dev-session=false"]

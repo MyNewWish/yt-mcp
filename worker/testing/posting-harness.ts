@@ -5,11 +5,11 @@
 import { vi } from "vitest";
 import type { ChannelSummary, PostDetail } from "../../shared/api";
 import type { Media } from "../../shared/domain";
-import worker from "../index";
-import { createDashboardCaller, ORIGIN, type ApiCaller } from "./api-client";
-import { createFakeContext, createFakeEnv, TEST_MCP_KEY, type FakeEnv } from "./fake-env";
+import { createDashboardCaller, type ApiCaller } from "./api-client";
+import { createFakeEnv, type FakeEnv } from "./fake-env";
 import { createFakeNetwork, type FakeNetwork } from "./fake-network";
 import { createFakeYouTube, YOUTUBE_START_UPLOAD, type FakeYouTube } from "./fake-youtube";
+import { authorizeMcpClient, callMcpTool, type ToolAnswer } from "./mcp-client";
 
 /** What a test may set on a posted video; by default a fresh upload titled "Rye day". */
 export interface VideoPostInput {
@@ -17,9 +17,6 @@ export interface VideoPostInput {
   /** Exactly the Channel's mandatory fields; { title } by default. */
   fields?: Record<string, unknown>;
 }
-
-/** An MCP tool's answer: its JSON result, or the error text the agent sees. */
-export type ToolAnswer<T> = { isError: false; value: T } | { isError: true; value: string };
 
 /** A ready test world. Call `vi.unstubAllGlobals()` after each test. */
 export interface PostingHarness {
@@ -31,7 +28,7 @@ export interface PostingHarness {
   connectYouTube(): Promise<ChannelSummary[]>;
   /** Uploads a small video. */
   uploadVideo(sizeBytes?: number): Promise<Media>;
-  /** Calls an MCP tool as Claude Code would, with the MCP key. */
+  /** Calls an MCP tool as Claude Code would, with a token the owner approved on the first call. */
   callTool<T>(name: string, args: Record<string, unknown>): Promise<ToolAnswer<T>>;
   /** Posts a video to one Channel through post_media; fails the test if it's refused. */
   postVideo(channel: ChannelSummary, input?: VideoPostInput): Promise<PostDetail>;
@@ -48,21 +45,10 @@ export async function createPostingHarness(): Promise<PostingHarness> {
   const call = createDashboardCaller(env);
   const youtube = createFakeYouTube();
   for (const [route, handler] of Object.entries(youtube.routes)) network.on(route, handler);
+  let accessToken: Promise<string> | undefined;
   const callTool = async <T,>(name: string, args: Record<string, unknown>): Promise<ToolAnswer<T>> => {
-    const response = await worker.fetch(
-      new Request(`${ORIGIN}/mcp`, {
-        method: "POST",
-        headers: { authorization: `Bearer ${TEST_MCP_KEY}`, "content-type": "application/json", accept: "application/json, text/event-stream", "user-agent": "claude-code/2.1.0 (cli)" },
-        body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } }),
-      }),
-      env,
-      createFakeContext(),
-    );
-    const text = await response.text();
-    const json = JSON.parse(text.startsWith("{") ? text : /^data: (.*)$/m.exec(text)![1]!) as { result?: { isError?: boolean; content: { text: string }[] }; error?: { message: string } };
-    if (!json.result) return { isError: true, value: json.error?.message ?? text };
-    const body = json.result.content[0]?.text ?? "";
-    return json.result.isError ? { isError: true, value: body } : { isError: false, value: JSON.parse(body) as T };
+    accessToken ??= authorizeMcpClient(env).then((client) => client.accessToken);
+    return callMcpTool<T>(env, await accessToken, name, args);
   };
   const uploadVideo = async (sizeBytes = 4096) =>
     (await call<Media>("POST", "/api/media", new Uint8Array(sizeBytes), { "content-type": "video/mp4", "content-length": String(sizeBytes), "x-filename": "rye.mp4" })).body;

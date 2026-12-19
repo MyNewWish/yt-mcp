@@ -14,6 +14,7 @@ import { Nav } from "./components/nav";
 import { Notice } from "./components/ui";
 import { ChannelSettingsPage } from "./pages/channel-settings-page";
 import { ChannelsPage } from "./pages/channels-page";
+import { ConnectClientPage } from "./pages/connect-client-page";
 import { ActivityPage } from "./pages/activity-page";
 import { PostDetailPage } from "./pages/post-detail-page";
 import { PostsPage } from "./pages/posts-page";
@@ -46,6 +47,7 @@ export function App() {
         <Route path="/settings" element={<SettingsPage />} />
         <Route path="/notifications" element={<NotificationsPage />} />
         <Route path="/activity" element={<ActivityPage />} />
+        <Route path="/connect-client" element={<ConnectClientPage />} />
         <Route path="/sign-in" element={<Navigate to="/" replace />} />
         <Route path="*" element={<ComingSoon />} />
       </Route>

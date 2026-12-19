@@ -6,7 +6,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ActivityEntry, Page } from "../../shared/api";
 import worker from "../index";
 import { createDashboardCaller, createOwnerCookie, ORIGIN, OWNER_EMAIL, type ApiCaller } from "../testing/api-client";
-import { createFakeContext, createFakeEnv, TEST_MCP_KEY, type FakeEnv } from "../testing/fake-env";
+import { createFakeContext, createFakeEnv, type FakeEnv } from "../testing/fake-env";
+import { authorizeMcpClient, callMcpTool } from "../testing/mcp-client";
 import { createFakeNetwork } from "../testing/fake-network";
 import { runUpkeep } from "../testing/run-upkeep";
 
@@ -17,6 +18,7 @@ beforeEach(() => {
   vi.stubGlobal("fetch", createFakeNetwork().fetch);
   env = createFakeEnv();
   call = createDashboardCaller(env);
+  accessToken = undefined;
 });
 afterEach(() => {
   vi.useRealTimers();
@@ -33,22 +35,17 @@ function changeSettings(ip: string): Promise<unknown> {
   return call("PATCH", "/api/settings", { timezone: "Europe/Lisbon" }, { "cf-connecting-ip": ip });
 }
 
-/** One MCP tool call over JSON-RPC, as claude-code sends it. */
-async function callMcpTool(name: string, args: Record<string, unknown>): Promise<unknown> {
-  const request = new Request(`${ORIGIN}/mcp`, {
-    method: "POST",
-    headers: { authorization: `Bearer ${TEST_MCP_KEY}`, "content-type": "application/json", accept: "application/json, text/event-stream", "user-agent": "claude-code/2.1.0 (cli)" },
-    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } }),
-  });
-  const text = await (await worker.fetch(request, env, createFakeContext())).text();
-  // The answer may come as one server-sent event.
-  const json = JSON.parse(text.startsWith("{") ? text : /^data: (.*)$/m.exec(text)![1]!) as { result: { content: { text: string }[] } };
-  return JSON.parse(json.result.content[0]!.text);
+let accessToken: Promise<string> | undefined;
+
+/** One MCP tool call, with a token the owner approved on the first call. */
+async function callMcp(name: string, args: Record<string, unknown>): Promise<unknown> {
+  accessToken ??= authorizeMcpClient(env).then((client) => client.accessToken);
+  return (await callMcpTool(env, await accessToken, name, args)).value;
 }
 
 /** An upload through a create_media_upload URL, which records one MCP entry, sent from this IP address. */
 async function uploadOverMcp(ip: string): Promise<Response> {
-  const upload = (await callMcpTool("create_media_upload", { filename: "loaf.png", contentType: "image/png", sizeBytes: 4 })) as { uploadUrl: string; headers: Record<string, string> };
+  const upload = (await callMcp("create_media_upload", { filename: "loaf.png", contentType: "image/png", sizeBytes: 4 })) as { uploadUrl: string; headers: Record<string, string> };
   const request = new Request(upload.uploadUrl, { method: "PUT", headers: { ...upload.headers, "cf-connecting-ip": ip }, body: new Uint8Array(4) });
   return worker.fetch(request, env, createFakeContext());
 }
@@ -82,13 +79,14 @@ describe("reading Activity", () => {
 
     const first = await readActivity();
     const second = await readActivity(first.nextCursor ?? undefined);
-    const entries = [...first.items, ...second.items];
+    // The first MCP call's approval in the dashboard is one more entry, the oldest.
+    const entries = [...first.items, ...second.items].filter((e) => e.action !== "mcp_client_approve");
 
     expect(first.items).toHaveLength(50);
     expect(second.nextCursor).toBeNull();
     expect(entries.map((e) => e.ip)).toEqual(Array.from({ length: 53 }, (_, i) => `198.51.100.${53 - i}`));
     expect(entries.map((e) => e.via)).toEqual(Array.from({ length: 53 }, (_, i) => ((53 - i) % 2 === 0 ? "mcp" : "dashboard")));
-    expect(entries[1]).toMatchObject({ action: "media_upload", clientName: "claude-code/2.1.0", outcome: "ok" });
+    expect(entries[1]).toMatchObject({ action: "media_upload", email: OWNER_EMAIL, clientName: "Claude Code", outcome: "ok" });
   });
 });
 

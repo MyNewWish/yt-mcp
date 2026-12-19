@@ -3,13 +3,15 @@
   "name": "yt-mcp",
   "main": "worker/index.ts",
   "compatibility_date": "2026-12-01",
+  // MCP clients that identify by a metadata document URL: fetches of it may only reach the public internet.
+  "compatibility_flags": ["global_fetch_strictly_public"],
   "build": { "command": "npm run build" },
   "assets": {
     "directory": "./dist",
     "binding": "ASSETS",
     "not_found_handling": "single-page-application",
     // Only these paths reach the Worker; everything else is a static file.
-    "run_worker_first": ["/api/*", "/media/*", "/oauth/*", "/mcp"]
+    "run_worker_first": ["/api/*", "/auth/*", "/media/*", "/oauth/*", "/authorize", "/mcp", "/mcp/*", "/.well-known/*"]
   },
   // Migration files are bundled as text and applied by the Worker on its first request.
   "rules": [{ "type": "Text", "globs": ["**/*.sql"], "fallthrough": true }],
@@ -17,10 +19,13 @@
   // Optional: .dev.vars or the process environment (as in Docker) overrides these, and nothing else is
   // read from the environment. Without ENCRYPTION_KEY, yt-mcp makes one and keeps it in its database.
   "vars": { "ENCRYPTION_KEY": "", "YT_MCP_SETUP": "" },
-  "secrets": { "required": ["MCP_KEY"] },
+  // Nothing is required, but declaring secrets keeps wrangler reading the vars above from the process environment.
+  "secrets": { "required": [] },
   // Local only (`wrangler dev --persist-to`): no ids, nothing is ever created on Cloudflare.
   "d1_databases": [{ "binding": "DB", "database_name": "yt-mcp", "migrations_dir": "migrations" }],
   "r2_buckets": [{ "binding": "MEDIA", "bucket_name": "yt-mcp-media" }],
+  // MCP clients, grants and tokens (workers-oauth-provider).
+  "kv_namespaces": [{ "binding": "OAUTH_KV" }],
   "durable_objects": {
     "bindings": [
       { "name": "POST", "class_name": "PostObject" },

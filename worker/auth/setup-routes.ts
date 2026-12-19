@@ -91,7 +91,6 @@ async function readSetupState(c: Context<AppEnv>): Promise<SetupState> {
     configurationProblems: blockingProblems,
     // A blocking weak key means nothing is saved yet, so a new key loses nothing. On a mismatch the old key must come back instead.
     needsEncryptionKey: codes.includes("encryption_key_weak"),
-    needsMcpKey: codes.includes("mcp_key_missing") || codes.includes("mcp_key_weak"),
     setup: {
       isOpen,
       redirectUris: { youtube: `${origin}/oauth/youtube/callback`, google: `${origin}/auth/google/callback`, github: `${origin}/auth/github/callback` },

@@ -3,8 +3,9 @@
 
 /** Settings (design: Settings). */
 import { useState, type FormEvent } from "react";
-import type { SettingsInput } from "../../shared/api";
-import { callApi, readFormError } from "../api";
+import type { McpClient, SettingsInput } from "../../shared/api";
+import { callApi, readFormError, useApi } from "../api";
+import { formatWhen } from "../format";
 import { INPUT_CLASS } from "../components/field-input";
 import { buttonClass, Card, Code, Notice, PageTitle } from "../components/ui";
 import { formatZoneOffset } from "../../shared/wall-time";
@@ -165,20 +166,56 @@ function SignInCard() {
   );
 }
 
-/** How an AI client connects: the endpoint and the key it sends. */
+/** How an AI client connects, and the clients approved so far, with Revoke. */
 function McpClientsCard() {
+  const { bootstrap } = useBootstrap();
+  const clients = useApi("GET /api/mcp-clients");
+  const [error, setError] = useState<string | null>(null);
+  const [revokingId, setRevokingId] = useState<string | null>(null);
   const mcpUrl = `${window.location.origin}/mcp`;
+
+  async function revoke(client: McpClient) {
+    setError(null);
+    setRevokingId(client.id);
+    try {
+      await callApi("DELETE /api/mcp-clients/:mcpClientId", { params: { mcpClientId: client.id } });
+      clients.reload();
+    } catch (caught) {
+      setError(readFormError(caught).message);
+    } finally {
+      setRevokingId(null);
+    }
+  }
+
   return (
     <Card>
       <h2 id="mcp" className="font-display text-lg font-bold">
         AI assistants (MCP)
       </h2>
       <p className="m-0 text-sm leading-relaxed">
-        Add <Code>{mcpUrl}</Code> to Claude Code, Claude Desktop or another MCP client as a Streamable HTTP server, with the header{" "}
-        <Code>Authorization: Bearer &lt;MCP_KEY&gt;</Code>. From a container, use <Code>host.docker.internal</Code> instead of{" "}
-        <Code>localhost</Code>. Each client shows on the Activity page under its own name.
+        Add <Code>{mcpUrl}</Code> to Claude Code, Claude Desktop or another MCP client as a Streamable HTTP server. It opens your browser to sign in
+        here and approve it. From a container, use <Code>host.docker.internal</Code> instead of <Code>localhost</Code>.
       </p>
+      {clients.error ? <Notice tone="bad">{clients.error.message}</Notice> : null}
+      {clients.data?.length === 0 ? <p className="text-muted m-0 text-sm">No AI clients approved yet.</p> : null}
+      {clients.data?.map((client) => (
+        <div key={client.id} className="border-line flex flex-wrap items-center gap-3 border-t pt-3">
+          <span className="flex flex-[1_1_260px] flex-col text-sm">
+            <b>{client.name}</b>
+            <span className="text-muted text-[13px]">
+              Approved {formatWhen(client.createdAt, bootstrap.settings.timezone)} by {client.approvedByEmail}
+            </span>
+          </span>
+          <button type="button" className={buttonClass()} disabled={revokingId === client.id} onClick={() => void revoke(client)}>
+            Revoke
+          </button>
+        </div>
+      ))}
+      {error ? (
+        <Notice tone="bad" role="alert">
+          {error}
+        </Notice>
+      ) : null}
     </Card>
   );
 }
-

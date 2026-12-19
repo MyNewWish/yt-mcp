@@ -11,6 +11,7 @@ import worker from "../index";
 import { createDashboardCaller, ORIGIN } from "../testing/api-client";
 import { createFakeContext, createFakeEnv, type FakeEnv } from "../testing/fake-env";
 import { createFakeNetwork } from "../testing/fake-network";
+import { authorizeMcpClient, postMcp } from "../testing/mcp-client";
 
 beforeEach(() => {
   vi.stubGlobal("fetch", createFakeNetwork().fetch);
@@ -22,7 +23,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-/** A working instance: every binding, a strong ENCRYPTION_KEY and a strong MCP_KEY. */
+/** A working instance: every binding and a strong ENCRYPTION_KEY. */
 function createWorkingEnv(): FakeEnv {
   return createFakeEnv();
 }
@@ -56,9 +57,7 @@ interface BadValueRow {
 
 const BAD_VALUES: BadValueRow[] = [
   { name: "a short key on a fresh instance", change: (env) => (env.ENCRYPTION_KEY = "password"), variable: "ENCRYPTION_KEY", severity: "blocking", value: "password" },
-  { name: "a missing MCP_KEY", change: (env) => (env.MCP_KEY = ""), variable: "MCP_KEY", severity: "blocking", value: null },
-  { name: "a short MCP_KEY", change: (env) => (env.MCP_KEY = "short-mcp-key"), variable: "MCP_KEY", severity: "blocking", value: "short-mcp-key" },
-  ...(["DB", "MEDIA", "POST", "CONNECTION", "MAINTENANCE", "ASSETS"] as const).map(
+  ...(["DB", "MEDIA", "POST", "CONNECTION", "MAINTENANCE", "ASSETS", "OAUTH_KV"] as const).map(
     (binding): BadValueRow => ({
       name: `a missing ${binding} binding`,
       change: (env) => delete (env as Partial<Env>)[binding],
@@ -102,14 +101,13 @@ describe("a weak ENCRYPTION_KEY", () => {
     expect(setup.configurationProblems).toEqual([expect.objectContaining({ variable: "ENCRYPTION_KEY", severity: "blocking" })]);
   });
 
-  it("lets a fresh start run with no ENCRYPTION_KEY: yt-mcp makes its own, and only MCP_KEY is asked for", async () => {
+  it("lets a fresh start run with no key at all: yt-mcp makes its own", async () => {
     const env = createFakeEnv();
-    Object.assign(env, { ENCRYPTION_KEY: undefined, MCP_KEY: undefined });
+    Object.assign(env, { ENCRYPTION_KEY: undefined });
 
     const setup = await readSetup(env);
 
-    expect(setup).toMatchObject({ isReady: false, needsEncryptionKey: false, needsMcpKey: true });
-    expect(setup.configurationProblems.map((problem) => problem.code)).toEqual(["mcp_key_missing"]);
+    expect(setup).toMatchObject({ isReady: true, needsEncryptionKey: false, configurationProblems: [] });
   });
 
   it("asks the setup page to offer a new key when the key is weak on a fresh instance", async () => {
@@ -134,40 +132,33 @@ describe("a weak ENCRYPTION_KEY", () => {
   });
 });
 
-describe("MCP_KEY", () => {
-  it.each([
-    ["missing", "", "mcp_key_missing"],
-    ["shorter than 32 characters", "short-mcp-key", "mcp_key_weak"],
-  ])("when %s, is blocking and asks the setup page for a key, without repeating it", async (_, key, code) => {
-    const env = createWorkingEnv();
-    env.MCP_KEY = key;
-
-    const setup = await readSetup(env);
-
-    expect(setup).toMatchObject({ isReady: false, needsMcpKey: true, needsEncryptionKey: false });
-    expect(setup.configurationProblems).toEqual([expect.objectContaining({ code, variable: "MCP_KEY", severity: "blocking" })]);
-    if (key) expect(JSON.stringify(setup)).not.toContain(key);
-  });
-
-  it("asks for no key when it's strong", async () => {
-    expect((await readSetup(createWorkingEnv())).needsMcpKey).toBe(false);
-  });
-});
-
 describe("while a blocking problem remains", () => {
-  it("refuses the dashboard API and MCP, but still answers the setup state", async () => {
+  it("refuses the dashboard API and MCP, even with a valid token, but still answers the setup state", async () => {
     const env = createWorkingEnv();
+    const { accessToken } = await authorizeMcpClient(env);
     env.ENCRYPTION_KEY = "short-key";
     const call = createDashboardCaller(env);
 
     const bootstrap = await call<{ error: { code: string } }>("GET", "/api/bootstrap");
-    const mcp = await worker.fetch(new Request(`${ORIGIN}/mcp`, { method: "POST", headers: { authorization: `Bearer ${env.MCP_KEY}` } }), env, createFakeContext());
+    const mcp = await postMcp(env, accessToken, { jsonrpc: "2.0", id: 1, method: "tools/list" });
     const setup = await readSetup(env);
 
     expect(bootstrap.status).toBe(503);
     expect(bootstrap.body.error.code).toBe("not_configured");
     expect(mcp.status).toBe(503);
+    expect(((await mcp.json()) as { error: { code: string } }).error.code).toBe("not_configured");
     expect(setup.isReady).toBe(false);
+  });
+
+  it("answers the setup page without OAUTH_KV, and refuses /mcp", async () => {
+    const env = createWorkingEnv();
+    delete (env as Partial<Env>).OAUTH_KV;
+
+    const setup = await readSetup(env);
+    const mcp = await postMcp(env, null, { jsonrpc: "2.0", id: 1, method: "tools/list" });
+
+    expect(setup.configurationProblems).toEqual([expect.objectContaining({ variable: "OAUTH_KV", severity: "blocking" })]);
+    expect(mcp.status).toBe(503);
   });
 });
 

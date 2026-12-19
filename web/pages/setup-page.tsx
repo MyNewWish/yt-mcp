@@ -19,7 +19,7 @@ function generateKey(): string {
 }
 
 /** Problems the key cards below already explain, so "What to fix" doesn't repeat them. */
-const EXPLAINED_BY_KEYS: readonly ConfigurationProblemCode[] = ["encryption_key_weak", "mcp_key_missing", "mcp_key_weak"];
+const EXPLAINED_BY_KEYS: readonly ConfigurationProblemCode[] = ["encryption_key_weak"];
 
 /** One key to add, with a freshly generated value. */
 function KeyCard({ name, purpose }: { name: string; purpose: string }) {
@@ -174,7 +174,6 @@ export function SetupPage({ setup }: { setup: SetupState }) {
         {setup.needsEncryptionKey ? (
           <KeyCard name="ENCRYPTION_KEY" purpose="It protects every saved login and Connector App secret. Keep a copy: changing it later means connecting everything again." />
         ) : null}
-        {setup.needsMcpKey ? <KeyCard name="MCP_KEY" purpose="AI clients send it as a bearer token to use the MCP endpoint." /> : null}
         {otherProblems.length > 0 ? (
           <Card>
             <h2 className="font-display text-xl font-bold">What to fix</h2>

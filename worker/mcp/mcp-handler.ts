@@ -3,17 +3,19 @@
 
 /**
  * /mcp: the MCP server over Streamable HTTP, stateless (a fresh server per request, nothing kept
- * between calls). Every request must carry MCP_KEY. Each call of a tool that isn't read-only records
- * one Activity entry under the client, named by its User-Agent.
+ * between calls). workers-oauth-provider has already checked the bearer token; this checks the email
+ * that approved the client is still allowed, and serves the tools. Each call of a tool that isn't
+ * read-only records one Activity entry under that email and client.
  */
 import { createMcpHandler, McpServer } from "@modelcontextprotocol/server";
 import type { NeedsBrowser } from "../../shared/api";
-import { buildActor, recordActivity } from "../activity/activity-log";
+import { buildActor, recordActivity, type Actor } from "../activity/activity-log";
 import { refuseUntilConfigured } from "../config/configuration-checks";
 import { ensureMigrated } from "../db/migrate";
 import type { Env } from "../env";
 import { createErrorResponse } from "../http/errors";
-import { hasMcpKey } from "./mcp-key";
+import { readAllowedEmails } from "../auth/setup-store";
+import { MCP_PATH, type McpGrantMetadata, type McpProps } from "./oauth-server";
 import { TOOL_ACTIVITY, type ToolActivityInput } from "./tool-activity";
 import { TOOL_HANDLERS, ToolError, type ToolContext } from "./tool-handlers";
 import { buildMcpTools, MCP_TOOL_NAMES, type McpToolName } from "./tools";
@@ -73,22 +75,48 @@ function buildServer(ctx: ToolContext): McpServer {
 }
 
 /**
- * The client's name for Activity: the first product in its User-Agent ("claude-code/2.1.0"). MCP sends
- * the client's name only when a session starts, and this server keeps no sessions.
+ * The name the client was approved under, from its grant's metadata; its client ID when that's
+ * missing or can't be read, since Activity is best-effort and mustn't fail the call.
  */
-function readClientName(request: Request): string {
-  return request.headers.get("user-agent")?.split(" ")[0]?.slice(0, 80) || "MCP client";
+async function readClientName(env: Env, userId: string | undefined, clientId: string): Promise<string> {
+  if (!userId || !env.OAUTH_PROVIDER) return clientId;
+  try {
+    let cursor: string | undefined;
+    do {
+      const page = await env.OAUTH_PROVIDER.listUserGrants(userId, { cursor });
+      const grant = page.items.find((item) => item.clientId === clientId);
+      if (grant) return (grant.metadata as Partial<McpGrantMetadata> | null)?.clientName ?? clientId;
+      cursor = page.cursor;
+    } while (cursor);
+  } catch (error) {
+    console.error("client name not read", error);
+  }
+  return clientId;
 }
 
-/** Serves /mcp to a caller with MCP_KEY. */
-export async function handleMcp(request: Request, env: Env): Promise<Response> {
-  if (!(await hasMcpKey(env, request))) return createErrorResponse("unauthenticated", "Send the MCP key as `Authorization: Bearer <MCP_KEY>`.");
-  await ensureMigrated(env.DB);
-  await ensureEncryptionKey(env);
-  const refusal = await refuseUntilConfigured(env);
-  if (refusal) return refusal;
-  const clientName = readClientName(request);
-  const actor = buildActor(request, { clientId: clientName, clientName });
-  const toolContext: ToolContext = { env, origin: new URL(request.url).origin, readActor: async () => actor };
-  return createMcpHandler(() => buildServer(toolContext)).fetch(request);
-}
+/** What workers-oauth-provider hands the handler with a valid token. */
+type McpContext = ExecutionContext & { props?: McpProps; auth?: { clientId?: string; userId?: string } };
+
+/** The handler workers-oauth-provider calls for /mcp with a valid token. */
+export const mcpApiHandler = {
+  async fetch(request: Request, env: Env, ctx: McpContext): Promise<Response> {
+    await ensureMigrated(env.DB);
+    await ensureEncryptionKey(env);
+    const refusal = await refuseUntilConfigured(env);
+    if (refusal) return refusal;
+    const email = ctx.props?.email;
+    // Checked on every call: removing an email cuts off its clients at once. 401 sends the client to sign in again.
+    if (!email || !(await readAllowedEmails(env.DB)).includes(email)) {
+      const response = createErrorResponse("unauthenticated", "The email that approved this client is no longer allowed to use yt-mcp. Connect it again.");
+      const origin = new URL(request.url).origin;
+      response.headers.set("www-authenticate", `Bearer error="invalid_token", resource_metadata="${origin}/.well-known/oauth-protected-resource${MCP_PATH}"`);
+      return response;
+    }
+    const clientId = ctx.auth?.clientId ?? "";
+    // Only calls that record Activity or sign an upload need the actor, so the grant is read lazily.
+    let actor: Promise<Actor> | undefined;
+    const readActor = () => (actor ??= (async () => buildActor(request, { clientId, clientName: await readClientName(env, ctx.auth?.userId, clientId) }, email))());
+    const toolContext: ToolContext = { env, origin: new URL(request.url).origin, readActor };
+    return createMcpHandler(() => buildServer(toolContext)).fetch(request);
+  },
+};

@@ -4,7 +4,7 @@ Spec: `../spec.md` (story 20; "Docker", "Further Notes").
 
 **What to build:** `compose.yaml` and the README without `keys.env` or `MCP_KEY`: start, read the setup code with `docker compose logs`, set up, sign in, `claude mcp add --transport http yt-mcp http://host.docker.internal:8787/mcp` and approve in the browser. Recovery with `YT_MCP_SETUP=1`.
 
-**Blocked by:** 04
+**Blocked by:** 06
 
 **Status:** ready-for-agent
 

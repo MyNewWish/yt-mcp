@@ -2,7 +2,7 @@
 // Copyright (c) 2026 MyNewWish LLC <https://mynewwish.com>
 
 /**
- * The MCP server's tools (Streamable HTTP at /mcp, behind MCP_KEY).
+ * The MCP server's tools (Streamable HTTP at /mcp, behind OAuth).
  *
  * Inputs are Zod schemas, so one definition validates calls and is published to clients as JSON
  * Schema. A Channel's fields depend on its Field settings, so list_channels describes them per Channel.

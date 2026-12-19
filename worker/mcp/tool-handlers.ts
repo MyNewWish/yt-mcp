@@ -25,7 +25,7 @@ export class ToolError extends Error {}
 export interface ToolContext {
   env: Env;
   origin: string;
-  /** Who Activity entries are attributed to: this client. */
+  /** Who Activity entries are attributed to: this email through this client. */
   readActor(): Promise<Actor>;
 }
 
@@ -58,6 +58,7 @@ export const TOOL_HANDLERS: { [K in McpToolName]: (ctx: ToolContext, input: McpI
       sizeBytes: input.sizeBytes,
       filename: input.filename,
       expiresAt: Date.now() + UPLOAD_LINK_LIFETIME_MS,
+      email: actor.email ?? "",
       clientId: actor.clientId ?? "",
       clientName: actor.clientName ?? "",
     };

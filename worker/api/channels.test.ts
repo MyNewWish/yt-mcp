@@ -6,7 +6,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ActivityEntry, ApiError, ChannelSummary, ConnectorDetail, ConnectorSummary, PostDetail } from "../../shared/api";
 import type { Connection } from "../../shared/domain";
 import worker from "../index";
-import { createFakeContext, createFakeEnv, TEST_MCP_KEY, type FakeEnv } from "../testing/fake-env";
+import { createFakeContext, createFakeEnv, type FakeEnv } from "../testing/fake-env";
+import { authorizeMcpClient, callMcpTool } from "../testing/mcp-client";
 import { createFakeNetwork, type FakeNetwork } from "../testing/fake-network";
 import { createOwnerCookie, ORIGIN } from "../testing/api-client";
 import { createFakeYouTube, YOUTUBE_TOKEN, type FakeYouTube } from "../testing/fake-youtube";
@@ -272,17 +273,10 @@ describe("Connections", () => {
         createFakeContext(),
       )
     ).json()) as { id: string };
-    const answer = await worker.fetch(
-      new Request(`${ORIGIN}/mcp`, {
-        method: "POST",
-        headers: { authorization: `Bearer ${TEST_MCP_KEY}`, "content-type": "application/json", accept: "application/json, text/event-stream" },
-        body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "post_media", arguments: { mediaId: media.id, channelId: channel.id, fields: { title: "Rye day" } } } }),
-      }),
-      env,
-      createFakeContext(),
-    );
-    const text = await answer.text();
-    const { postId } = JSON.parse(JSON.parse(text.startsWith("{") ? text : /^data: (.*)$/m.exec(text)![1]!).result.content[0].text) as { postId: string };
+    const { accessToken } = await authorizeMcpClient(env);
+    const answer = await callMcpTool<{ postId: string }>(env, accessToken, "post_media", { mediaId: media.id, channelId: channel.id, fields: { title: "Rye day" } });
+    if (answer.isError) throw new Error(answer.value);
+    const { postId } = answer.value;
     await env.POST.runAlarms();
     const detail = (await (await call("GET", `/api/posts/${postId}`)).json()) as PostDetail;
     return detail.post.status;

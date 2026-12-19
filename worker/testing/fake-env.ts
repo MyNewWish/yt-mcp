@@ -11,10 +11,8 @@ import { ConnectionObject } from "../scheduler/connection-object";
 import { PostObject } from "../scheduler/post-object";
 import { MaintenanceObject } from "../maintenance/maintenance-object";
 import { FakeDurableObjectNamespace } from "./fake-durable-objects";
+import { FakeKV } from "./fake-kv";
 import { FakeR2Bucket } from "./fake-r2";
-
-/** The MCP_KEY every fake Env has. */
-export const TEST_MCP_KEY = "test-mcp-key-of-at-least-32-characters";
 
 /** D1 rejects statements with more bound parameters than this. */
 const D1_PARAM_LIMIT = 100;
@@ -108,8 +106,8 @@ export function createFakeEnv(): FakeEnv {
     CONNECTION: new FakeDurableObjectNamespace((state) => new ConnectionObject(state, env)),
     MAINTENANCE: new FakeDurableObjectNamespace((state) => new MaintenanceObject(state, env)),
     ASSETS: {} as Fetcher,
+    OAUTH_KV: new FakeKV() as unknown as KVNamespace,
     ENCRYPTION_KEY: "test-encryption-key-of-32-characters",
-    MCP_KEY: TEST_MCP_KEY,
   } as unknown as FakeEnv;
   return env;
 }

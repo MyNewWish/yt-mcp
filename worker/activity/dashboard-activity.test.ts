@@ -176,6 +176,8 @@ describe("dashboard actions", () => {
 
   it("records a Post made by post_media as the AI's, naming its Channel and video", async () => {
     const video = await world.uploadVideo();
+    // Approving the client is a dashboard entry of its own: done first.
+    await world.callTool("list_channels", {});
 
     const entries = await recordedBy(() => world.postVideo(ana, { mediaId: video.id }));
 

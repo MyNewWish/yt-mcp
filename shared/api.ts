@@ -17,6 +17,7 @@ import type {
   ActivityEntryId,
   BudgetStatus,
   JsonObject,
+  McpClientId,
   Media,
   MediaId,
   Millis,
@@ -142,6 +143,23 @@ export interface PostDetail {
   events: PostEvent[];
 }
 
+/** An MCP client an allowed email approved. */
+export interface McpClient {
+  id: McpClientId;
+  name: string;
+  /** The OAuth client_id: a Client ID Metadata Document URL or a registered id. */
+  oauthClientId: string;
+  approvedByEmail: string;
+  createdAt: Millis;
+}
+
+/** Approving or declining an MCP client on the approval page. */
+export interface McpConsentInput {
+  /** The handle /authorize put in the page's URL; it works once, in this browser. */
+  handle: string;
+  decision: "approve" | "deny";
+}
+
 /** Instance-wide settings. */
 export interface Settings {
   timezone: string;
@@ -196,6 +214,9 @@ export const ACTIVITY_ACTIONS = [
   "connector_app_remove",
   "settings_update",
   "media_upload",
+  "mcp_client_approve",
+  "mcp_client_deny",
+  "mcp_client_revoke",
 ] as const;
 /** An action an Activity entry records. */
 export type ActivityAction = (typeof ACTIVITY_ACTIONS)[number];
@@ -206,7 +227,7 @@ export const ACTIVITY_VIAS = ["dashboard", "mcp"] as const;
 export type ActivityVia = (typeof ACTIVITY_VIAS)[number];
 
 /** What kind of thing an Activity entry is about. */
-export const ACTIVITY_TARGET_KINDS = ["post", "channel", "connection", "connector_app", "settings", "media"] as const;
+export const ACTIVITY_TARGET_KINDS = ["post", "channel", "connection", "connector_app", "settings", "media", "mcp_client"] as const;
 /** What kind of thing an Activity entry is about. */
 export type ActivityTargetKind = (typeof ACTIVITY_TARGET_KINDS)[number];
 
@@ -217,10 +238,10 @@ export type ActivityOutcome = (typeof ACTIVITY_OUTCOMES)[number];
 
 /** How an action arrived and from where: the same for every entry one request writes. */
 export interface ActivitySource {
-  /** Who was signed in; null for an AI client until MCP sign-in names one. */
+  /** Who was signed in, or the email that approved the AI client; null when there is none. */
   email: string | null;
   via: ActivityVia;
-  /** The AI client's id and name, from its User-Agent; null for the dashboard. */
+  /** The AI client's OAuth client ID and the name it was approved under; null for the dashboard. */
   clientId: string | null;
   clientName: string | null;
   ip: string | null;
@@ -262,8 +283,6 @@ export interface SetupState {
   configurationProblems: ConfigurationProblem[];
   /** True when ENCRYPTION_KEY is missing or too short on a fresh instance, so the setup page offers a new key. */
   needsEncryptionKey: boolean;
-  /** True when MCP_KEY is missing or too short, so the setup page offers one. */
-  needsMcpKey: boolean;
   /** First-run setup: open until the first sign-in. Its code is only ever in the log. */
   setup: { isOpen: boolean; redirectUris: { youtube: string; google: string; github: string } };
   /** How one may sign in: Google once its client is saved, GitHub once its app is. */
@@ -291,10 +310,6 @@ export const CONFIGURATION_PROBLEM_CODES = [
   "binding_missing",
   "encryption_key_weak",
   "key_mismatch",
-  "mcp_key_missing",
-  "mcp_key_weak",
-  "mcp_key_missing",
-  "mcp_key_weak",
 ] as const;
 /** One of CONFIGURATION_PROBLEM_CODES. */
 export type ConfigurationProblemCode = (typeof CONFIGURATION_PROBLEM_CODES)[number];
@@ -372,6 +387,10 @@ export interface ApiRoutes {
   /** Errors: validation, and conflict when the change would remove the caller's own email. */
   "PATCH /api/settings": Route<{ body: SettingsInput; res: Settings }>;
 
+  /** The approval page's decision; the browser then goes to redirectTo, back to the client. Error: validation (expired, used, or another browser). */
+  "POST /api/mcp-consent": Route<{ body: McpConsentInput; res: { redirectTo: string } }>;
+  "GET /api/mcp-clients": Route<{ res: McpClient[] }>;
+  "DELETE /api/mcp-clients/:mcpClientId": Route<{ params: { mcpClientId: McpClientId }; res: NoContent }>;
 }
 
 /** A route key, e.g. "POST /api/posts". */

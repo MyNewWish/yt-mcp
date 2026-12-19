@@ -31,17 +31,17 @@ function runCron(env: FakeEnv) {
 describe("logging configuration problems", () => {
   it("logs a problem once across requests in one isolate, and again on each maintenance run", async () => {
     const env = createFakeEnv();
-    env.MCP_KEY = "short-mcp-key";
+    env.ENCRYPTION_KEY = "short-key";
 
     for (let i = 0; i < 3; i++) await worker.fetch(new Request(`${ORIGIN}/api/setup`), env, createFakeContext());
-    const afterRequests = logs.filter((line) => line.startsWith("yt-mcp config:") && line.includes("MCP_KEY"));
+    const afterRequests = logs.filter((line) => line.startsWith("yt-mcp config:") && line.includes("ENCRYPTION_KEY"));
     await runCron(env);
     await runCron(env);
-    const afterCrons = logs.filter((line) => line.startsWith("yt-mcp config:") && line.includes("MCP_KEY"));
+    const afterCrons = logs.filter((line) => line.startsWith("yt-mcp config:") && line.includes("ENCRYPTION_KEY"));
 
     expect(afterRequests).toHaveLength(1);
     expect(afterCrons).toHaveLength(3);
-    expect(afterCrons.join("\n")).not.toContain("short-mcp-key");
+    expect(afterCrons.join("\n")).not.toContain("short-key");
   });
 
   it("stops the maintenance run early when the database binding is missing", async () => {

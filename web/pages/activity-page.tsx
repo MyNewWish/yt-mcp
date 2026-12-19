@@ -42,6 +42,12 @@ function describeEntry(entry: ActivityEntry): string {
       return Array.isArray(detail.settings) ? `Changed settings: ${detail.settings.join(", ")}` : "Changed settings";
     case "media_upload":
       return "Uploaded Media";
+    case "mcp_client_approve":
+      return `Approved AI client${label}`;
+    case "mcp_client_deny":
+      return `Refused AI client${label}`;
+    case "mcp_client_revoke":
+      return `Revoked AI client${label}`;
   }
 }
 

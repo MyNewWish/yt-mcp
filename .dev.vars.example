@@ -1,6 +1,9 @@
 # Copy to .dev.vars for `npm run dev` (wrangler dev). In Docker, pass these as environment variables instead.
+# Both are optional: yt-mcp starts with no keys.
 #
-# MCP_KEY: AI clients send it as `Authorization: Bearer <MCP_KEY>` to use /mcp. Make one with `npm run generate-key`.
-# ENCRYPTION_KEY (optional): protects saved logins and Connector App secrets. Without it yt-mcp makes one
-# and keeps it in its local database. Once set, keep it: changing it means connecting everything again.
-MCP_KEY="replace with the output of: npm run generate-key"
+# ENCRYPTION_KEY protects saved logins and Connector App secrets. Without it yt-mcp makes one and keeps it
+# in its local database. Once set, keep it: changing it means connecting everything again.
+# ENCRYPTION_KEY="replace with the output of: npm run generate-key"
+#
+# YT_MCP_SETUP="1" reopens first-run setup with a new code from the log; remove it after that start.
+# YT_MCP_SETUP="1"

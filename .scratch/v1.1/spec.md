@@ -64,3 +64,7 @@ Starting yt-mcp means making two keys by hand and keeping them in a `keys.env` f
 
 - The key in the volume protects a copied database, not someone holding the whole volume. That is the same boundary as before, since nothing in the devcontainer can reach the volume.
 - Check early that Claude Code's OAuth callback (a localhost port inside the devcontainer) completes when the browser runs on the host.
+
+## Update 2026-12-19: no sign-in as a choice
+
+The owner chooses at setup how people get in: Google, GitHub, or no sign-in. With no sign-in the dashboard and `/mcp` (HTTP only, no token) are open to anything that can reach the port. That is the v1 behaviour, without the MCP key. See ticket 06.

@@ -1,8 +1,7 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # Copyright (c) 2026 MyNewWish LLC <https://mynewwish.com>
 
-# docker compose --env-file ~/.config/yt-mcp/keys.env up -d
-# The keys file holds ENCRYPTION_KEY=... and MCP_KEY=...; keep it outside this folder.
+# docker compose up -d
 services:
   yt-mcp:
     build: .
@@ -10,7 +9,6 @@ services:
     environment:
       # Optional: without it yt-mcp makes a key and keeps it in the volume.
       ENCRYPTION_KEY: ${ENCRYPTION_KEY:-}
-      MCP_KEY: ${MCP_KEY:?Set MCP_KEY, e.g. with --env-file}
     # This machine only: nothing else on the network reaches the dashboard or /mcp.
     ports:
       - "127.0.0.1:8787:8787"

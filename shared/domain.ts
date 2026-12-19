@@ -21,6 +21,8 @@ export type PostId = Id<"PostId">;
 export type MediaId = Id<"MediaId">;
 /** Identifies a Notification. */
 export type NotificationId = Id<"NotificationId">;
+/** Identifies an MCP client's grant: one approval of one client by one email. */
+export type McpClientId = Id<"McpClientId">;
 /** Identifies an Activity entry. */
 export type ActivityEntryId = Id<"ActivityEntryId">;
 
