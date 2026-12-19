@@ -32,6 +32,7 @@ import { addSecurityHeaders } from "./http/security-headers";
 import { handleMcp } from "./mcp/mcp-handler";
 import { isLocalRequest } from "./http/local-host";
 import { ensureEncryptionKey } from "./config/encryption-key";
+import { reopenSetupIfAsked } from "./auth/setup-store";
 
 export { ConnectionObject } from "./scheduler/connection-object";
 export { PostObject } from "./scheduler/post-object";
@@ -46,13 +47,14 @@ app.use(async (c, next) => {
     try {
       await ensureMigrated(c.env.DB);
       await ensureEncryptionKey(c.env);
+      await reopenSetupIfAsked(c.env);
     } catch (error) {
       console.error("migrations failed", error);
       return createErrorResponse("internal", "The database isn't ready. Try again in a moment.");
     }
     if (c.env.MAINTENANCE) await ensureMaintenance(c.env);
   }
-  if (c.req.path !== "/api/setup") {
+  if (!c.req.path.startsWith("/api/setup")) {
     const refusal = await refuseUntilConfigured(c.env);
     if (refusal) return refusal;
   }

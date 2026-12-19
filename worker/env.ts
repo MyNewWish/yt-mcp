@@ -23,6 +23,8 @@ export interface Env {
 
   /** Encrypts tokens and Connector App secrets; signs media and upload URLs. Never replaced by setup. */
   ENCRYPTION_KEY: string;
+  /** "1" reopens first-run setup with a new code, once per start; nothing saved is lost. */
+  YT_MCP_SETUP?: string;
   /** The MCP endpoint's bearer key; at least 32 characters. */
   MCP_KEY: string;
 }

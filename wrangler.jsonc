@@ -16,7 +16,7 @@
   "observability": { "enabled": true },
   // Optional: .dev.vars or the process environment (as in Docker) overrides these, and nothing else is
   // read from the environment. Without ENCRYPTION_KEY, yt-mcp makes one and keeps it in its database.
-  "vars": { "ENCRYPTION_KEY": "" },
+  "vars": { "ENCRYPTION_KEY": "", "YT_MCP_SETUP": "" },
   "secrets": { "required": ["MCP_KEY"] },
   // Local only (`wrangler dev --persist-to`): no ids, nothing is ever created on Cloudflare.
   "d1_databases": [{ "binding": "DB", "database_name": "yt-mcp", "migrations_dir": "migrations" }],

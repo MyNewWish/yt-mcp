@@ -245,6 +245,21 @@ export interface SetupState {
   needsEncryptionKey: boolean;
   /** True when MCP_KEY is missing or too short, so the setup page offers one. */
   needsMcpKey: boolean;
+  /** First-run setup: open until the first sign-in. Its code is only ever in the log. */
+  setup: { isOpen: boolean; redirectUris: { youtube: string; google: string; github: string } };
+  /** How one may sign in: Google once its client is saved, GitHub once its app is. */
+  signInProviders: SignInProviderId[];
+}
+
+/** A way to sign in to the dashboard and approve MCP clients. */
+export type SignInProviderId = "google" | "github";
+
+/** First-run setup, sent with the code from the log. */
+export interface SetupInput {
+  code: string;
+  google: { clientId: string; clientSecret: string };
+  allowedEmails: string[];
+  github?: { clientId: string; clientSecret: string } | null;
 }
 
 /** How bad a configuration problem is: blocking stops yt-mcp, a warning leaves it running. */
@@ -289,6 +304,10 @@ type RawBytes = "raw_bytes";
 export interface ApiRoutes {
   // public
   "GET /api/setup": Route<{ res: SetupState }>;
+  /** Whether a setup code is right, without saving. Errors: forbidden (wrong), rate_limited, conflict (setup is done). */
+  "POST /api/setup/check": Route<{ body: { code: string }; res: NoContent }>;
+  /** Saves first-run setup. Errors: as the check, and validation. */
+  "PUT /api/setup": Route<{ body: SetupInput; res: NoContent }>;
 
   // dashboard
   "GET /api/bootstrap": Route<{ res: Bootstrap }>;

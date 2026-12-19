@@ -28,7 +28,7 @@ export function App() {
   const setup = useApi("GET /api/setup");
   if (setup.error) return <LoadError />;
   if (!setup.data) return null;
-  if (!setup.data.isReady) return <SetupPage setup={setup.data} />;
+  if (!setup.data.isReady || setup.data.setup.isOpen) return <SetupPage setup={setup.data} />;
   return (
     <Routes>
       <Route element={<Shell />}>
