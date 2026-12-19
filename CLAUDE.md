@@ -13,7 +13,7 @@ yt-mcp: a local, Docker-run YouTube uploader with an MCP, built as a stripped co
 
 ### Issue tracker
 
-Issues and specs live as local markdown files under `.scratch/<feature>/`; v1's spec and tickets are in `.scratch/v1/`. See `docs/agents/issue-tracker.md`.
+Issues and specs live as local markdown files under `.scratch/<feature>/`; v1's spec and tickets are in `.scratch/v1/`, v1.1's (no key files; Google or GitHub sign-in) in `.scratch/v1.1/`. See `docs/agents/issue-tracker.md`.
 
 ### Triage labels
 
