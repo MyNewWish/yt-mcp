@@ -9,7 +9,7 @@ Upload videos to your YouTube channels from an AI assistant (Claude Code or any 
 
 ## 1. Run it
 
-You need only Docker; the image is under 180 MB. Pick one way and keep using it, with its own update command. (Way 1 keeps its data in a different volume from Ways 2 and 3.)
+You need only Docker; the image is about 55 MB to download, about 153 MB (amd64) or 161 MB (arm64) unpacked. Pick one way and keep using it, with its own update command. (Way 1 keeps its data in a different volume from Ways 2 and 3.)
 
 ### Way 1: docker run
 
