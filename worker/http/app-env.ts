@@ -8,8 +8,8 @@ import type { Env } from "../env";
 export interface AppEnv {
   Bindings: Env;
   Variables: {
-    /** The signed-in email; set by requireSession. */
-    email: string;
+    /** The signed-in email, or null with no sign-in; set by requireSession. */
+    email: string | null;
     /** Who is acting and from where, for Activity entries; set by attachActor. */
     actor: Actor;
   };

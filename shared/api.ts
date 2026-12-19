@@ -160,9 +160,15 @@ export interface McpConsentInput {
   decision: "approve" | "deny";
 }
 
+/** How people get in, chosen at setup: signing in with Google or GitHub, or no sign-in at all. */
+export const ACCESS_MODES = ["sign_in", "open"] as const;
+/** One of ACCESS_MODES. With "open", anything that can reach the port can use the dashboard and /mcp. */
+export type AccessMode = (typeof ACCESS_MODES)[number];
+
 /** Instance-wide settings. */
 export interface Settings {
   timezone: string;
+  accessMode: AccessMode;
   /** Who may sign in, lowercased. */
   allowedEmails: string[];
   /** The GitHub sign-in app's client ID; null when there is none. Its secret is never shown. */
@@ -172,6 +178,8 @@ export interface Settings {
 /** A change to Settings; a part left out stays as it is. */
 export interface SettingsInput {
   timezone?: string;
+  /** Switching to "sign_in" needs at least one allowed email. */
+  access?: AccessMode;
   allowedEmails?: string[];
   /** A new or replaced GitHub sign-in app, or null to remove it. */
   github?: { clientId: string; clientSecret: string } | null;
@@ -179,8 +187,8 @@ export interface SettingsInput {
 
 /** Everything the dashboard loads on start. */
 export interface Bootstrap {
-  /** The signed-in user. */
-  user: { email: string };
+  /** The signed-in user; null with no sign-in. */
+  user: { email: string } | null;
   instanceUrl: string;
   settings: Settings;
   connectors: ConnectorSummary[];
@@ -287,6 +295,8 @@ export interface SetupState {
   setup: { isOpen: boolean; redirectUris: { youtube: string; google: string; github: string } };
   /** How one may sign in: Google once its client is saved, GitHub once its app is. */
   signInProviders: SignInProviderId[];
+  /** How people get in; null until setup is saved. */
+  accessMode: AccessMode | null;
 }
 
 /** A way to sign in to the dashboard and approve MCP clients. */
@@ -295,8 +305,11 @@ export type SignInProviderId = "google" | "github";
 /** First-run setup, sent with the code from the log. */
 export interface SetupInput {
   code: string;
+  /** "sign_in" when left out. */
+  access?: AccessMode;
   google: { clientId: string; clientSecret: string };
-  allowedEmails: string[];
+  /** Required with "sign_in". */
+  allowedEmails?: string[];
   github?: { clientId: string; clientSecret: string } | null;
 }
 
@@ -340,7 +353,7 @@ export interface ApiRoutes {
   "GET /api/setup": Route<{ res: SetupState }>;
   /** Whether a setup code is right, without saving. Errors: forbidden (wrong), rate_limited, conflict (setup is done). */
   "POST /api/setup/check": Route<{ body: { code: string }; res: NoContent }>;
-  /** Saves first-run setup. Errors: as the check, and validation. */
+  /** Saves first-run setup; with access "open" it also closes setup. Errors: as the check, and validation. */
   "PUT /api/setup": Route<{ body: SetupInput; res: NoContent }>;
   // GET /auth/:signInProvider/start and /auth/:signInProvider/callback are browser redirects, not JSON.
   "POST /auth/sign-out": Route<{ res: NoContent }>;
@@ -384,7 +397,7 @@ export interface ApiRoutes {
   "GET /api/activity": Route<{ query: { cursor?: string }; res: Page<ActivityEntry> }>;
 
   "GET /api/settings": Route<{ res: Settings }>;
-  /** Errors: validation, and conflict when the change would remove the caller's own email. */
+  /** Errors: validation (also a switch to sign-in with no allowed email), and conflict when the change would remove the caller's own email. */
   "PATCH /api/settings": Route<{ body: SettingsInput; res: Settings }>;
 
   /** The approval page's decision; the browser then goes to redirectTo, back to the client. Error: validation (expired, used, or another browser). */

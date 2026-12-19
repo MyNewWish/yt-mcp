@@ -10,7 +10,7 @@ import type { Env } from "../env";
 import type { AppEnv } from "../http/app-env";
 import { recordInstanceUrl } from "../settings";
 import { endSession, readSessionEmail, startSession } from "./sessions";
-import { closeSetup, isSetupOpen, listSignInProviders, readAllowedEmails } from "./setup-store";
+import { closeSetup, isSetupOpen, listSignInProviders, readAccessMode, readAllowedEmails } from "./setup-store";
 import { isAppRejectionCode, SIGN_IN_APP_CONFIGS, SignInAppCodeError, SignInAppError } from "./sign-in-apps";
 
 /** How long the browser has to come back from GitHub or Google. */
@@ -37,8 +37,9 @@ function buildRedirectUri(origin: string, provider: SignInProviderId): string {
   return `${origin}/auth/${provider}/callback`;
 }
 
-/** The sign-in app's client, if the provider is one this instance offers. */
+/** The sign-in app's client, if the provider is one this instance offers; none with no sign-in. */
 async function readOfferedClient(env: Env, provider: string) {
+  if ((await readAccessMode(env.DB)) === "open") return null;
   const match = (await listSignInProviders(env)).find((p) => p === provider);
   if (!match) return null;
   const client = await SIGN_IN_APP_CONFIGS[match].readClient(env);

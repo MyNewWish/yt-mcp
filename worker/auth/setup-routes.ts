@@ -3,7 +3,7 @@
 
 /** /api/setup: the setup state, and saving first-run setup with the code from the log. */
 import { Hono, type Context } from "hono";
-import type { SetupState } from "../../shared/api";
+import { ACCESS_MODES, type AccessMode, type SetupState } from "../../shared/api";
 import { readConnectorApp, writeConnectorApp } from "../channels/connector-app-store";
 import { readConfigurationProblems } from "../config/configuration-checks";
 import type { AppEnv } from "../http/app-env";
@@ -11,9 +11,12 @@ import { createErrorResponse } from "../http/errors";
 import { readJsonObject } from "../http/field-values";
 import {
   checkSetupCode,
+  closeSetup,
   isSetupOpen,
   listSignInProviders,
   logSetupCode,
+  readAccessMode,
+  writeAccessMode,
   writeAllowedEmails,
   writeGitHubClient,
   type OAuthClient,
@@ -67,6 +70,14 @@ export function parseSignInSetup(body: Record<string, unknown>): SignInSetup {
   };
 }
 
+/** The access mode sent, checked; undefined when it was left out. Throws SetupFieldError. */
+export function parseAccessMode(value: unknown): AccessMode | undefined {
+  if (value === undefined) return undefined;
+  const mode = ACCESS_MODES.find((m) => m === value);
+  if (!mode) throw new SetupFieldError("access", `Choose how people get in: ${ACCESS_MODES.map((m) => `"${m}"`).join(" or ")}.`);
+  return mode;
+}
+
 /** Saves checked sign-in setup. The Google client becomes the YouTube Connector App, keeping its other values. */
 export async function saveSignInSetup(c: Context<AppEnv>, setup: SignInSetup): Promise<void> {
   const env = c.env;
@@ -96,6 +107,7 @@ async function readSetupState(c: Context<AppEnv>): Promise<SetupState> {
       redirectUris: { youtube: `${origin}/oauth/youtube/callback`, google: `${origin}/auth/google/callback`, github: `${origin}/auth/github/callback` },
     },
     signInProviders: hasDb ? await listSignInProviders(env) : [],
+    accessMode: hasDb ? await readAccessMode(env.DB) : null,
   };
 }
 
@@ -123,10 +135,15 @@ setupRoutes.put("/", async (c) => {
   const refusal = await refuseWithoutCode(c, body.code);
   if (refusal) return refusal;
   try {
+    const access = parseAccessMode(body.access) ?? "sign_in";
     const setup = parseSignInSetup(body);
+    // YouTube uploads need the Google client whatever the choice.
     if (!setup.google) throw new SetupFieldError("google.clientId", "Paste the Google client ID.");
-    if (!setup.allowedEmails) throw new SetupFieldError("allowedEmails", "List the emails allowed to sign in.");
+    if (access === "sign_in" && !setup.allowedEmails) throw new SetupFieldError("allowedEmails", "List the emails allowed to sign in.");
     await saveSignInSetup(c, setup);
+    await writeAccessMode(c.env.DB, access).run();
+    // With no sign-in there is no first sign-in to close setup, so saving closes it.
+    if (access === "open") await closeSetup(c.env.DB);
   } catch (error) {
     if (error instanceof SetupFieldError) return createErrorResponse("validation", error.message, error.field);
     throw error;

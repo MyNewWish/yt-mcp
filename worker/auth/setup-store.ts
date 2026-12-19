@@ -6,7 +6,7 @@
  * code kept in the settings table is printed to the log, and only a request carrying it may save. Who
  * can reach the port but not Docker's logs (an AI in a devcontainer) can't take setup over.
  */
-import type { SignInProviderId } from "../../shared/api";
+import type { AccessMode, SignInProviderId } from "../../shared/api";
 import { decryptSaved } from "../config/key-check";
 import { encryptJson, hashSha256 } from "../crypto";
 import type { Env } from "../env";
@@ -89,6 +89,18 @@ export async function readAllowedEmails(db: D1Database): Promise<string[]> {
 
 export function writeAllowedEmails(db: D1Database, emails: readonly string[]): D1PreparedStatement {
   return writeValue(db, "allowed_emails", JSON.stringify(emails));
+}
+
+/** How people get in. Data saved before the choice existed has no row: sign-in when emails are allowed, else nothing chosen yet. */
+export async function readAccessMode(db: D1Database): Promise<AccessMode | null> {
+  const saved = await readValue(db, "access_mode");
+  if (saved === "sign_in" || saved === "open") return saved;
+  return (await readAllowedEmails(db)).length > 0 ? "sign_in" : null;
+}
+
+/** Saves how people get in. */
+export function writeAccessMode(db: D1Database, mode: AccessMode): D1PreparedStatement {
+  return writeValue(db, "access_mode", mode);
 }
 
 /** The GitHub sign-in app, if one was saved. */

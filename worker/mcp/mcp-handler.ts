@@ -3,9 +3,10 @@
 
 /**
  * /mcp: the MCP server over Streamable HTTP, stateless (a fresh server per request, nothing kept
- * between calls). workers-oauth-provider has already checked the bearer token; this checks the email
- * that approved the client is still allowed, and serves the tools. Each call of a tool that isn't
- * read-only records one Activity entry under that email and client.
+ * between calls). With sign-in, workers-oauth-provider has already checked the bearer token; this checks
+ * the email that approved the client is still allowed, and serves the tools. With no sign-in it serves
+ * them to anyone. Each call of a tool that isn't read-only records one Activity entry under that email
+ * (none without sign-in) and client.
  */
 import { createMcpHandler, McpServer } from "@modelcontextprotocol/server";
 import type { NeedsBrowser } from "../../shared/api";
@@ -116,7 +117,22 @@ export const mcpApiHandler = {
     // Only calls that record Activity or sign an upload need the actor, so the grant is read lazily.
     let actor: Promise<Actor> | undefined;
     const readActor = () => (actor ??= (async () => buildActor(request, { clientId, clientName: await readClientName(env, ctx.auth?.userId, clientId) }, email))());
-    const toolContext: ToolContext = { env, origin: new URL(request.url).origin, readActor };
-    return createMcpHandler(() => buildServer(toolContext)).fetch(request);
+    return serveTools(request, env, readActor);
   },
 };
+
+/** Serves one MCP request with every tool bound to this caller. */
+function serveTools(request: Request, env: Env, readActor: ToolContext["readActor"]): Promise<Response> {
+  const toolContext: ToolContext = { env, origin: new URL(request.url).origin, readActor };
+  return createMcpHandler(() => buildServer(toolContext)).fetch(request);
+}
+
+/**
+ * /mcp with no sign-in: no token, so the client is named by its User-Agent's first product
+ * ("claude-code/2.0.1"), and the email is null. The app has already migrated and checked the configuration.
+ */
+export function handleOpenMcp(request: Request, env: Env): Promise<Response> {
+  const clientName = request.headers.get("user-agent")?.split(" ")[0]?.slice(0, 80) || "MCP client";
+  const actor = buildActor(request, { clientId: clientName, clientName });
+  return serveTools(request, env, async () => actor);
+}

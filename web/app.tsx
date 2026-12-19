@@ -3,7 +3,7 @@
 
 /**
  * The dashboard. Until its configuration works, and while first-run setup is open, it is the setup page;
- * signed out it is the sign-in page; signed in it is the shell with the navigation and the pages.
+ * signed out it is the sign-in page; signed in, or with no sign-in, it is the shell with the navigation and the pages.
  */
 import { Navigate, Outlet, Route, Routes, useLocation } from "react-router";
 import type { SetupState } from "../shared/api";
@@ -58,13 +58,14 @@ export function App() {
 /** Loads the bootstrap and wraps every page in the navigation and footer; signed out, shows sign-in instead. */
 function Shell({ setup }: { setup: SetupState }) {
   const bootstrap = useApi("GET /api/bootstrap");
+  // With no sign-in the bootstrap never answers 401, so this page never shows.
   if (bootstrap.error?.code === "unauthenticated") return <SignInPage setup={setup} />;
   if (bootstrap.error) return <LoadError />;
   if (!bootstrap.data) return null;
   return (
     <BootstrapContext.Provider value={{ bootstrap: bootstrap.data, reloadBootstrap: bootstrap.reload }}>
       <div className="flex min-h-screen flex-col">
-        <Nav email={bootstrap.data.user.email} unreadCount={bootstrap.data.unreadNotificationCount} />
+        <Nav email={bootstrap.data.user?.email ?? null} unreadCount={bootstrap.data.unreadNotificationCount} />
         <ConfigurationBanner problems={bootstrap.data.configurationProblems} />
         <main className="flex-1">
           <Outlet />

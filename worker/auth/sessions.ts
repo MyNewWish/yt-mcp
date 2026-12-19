@@ -7,7 +7,7 @@ import { deleteCookie, getCookie, setCookie } from "hono/cookie";
 import { createRandomToken, hashSha256 } from "../crypto";
 import { createErrorResponse } from "../http/errors";
 import type { AppEnv } from "../http/app-env";
-import { readAllowedEmails } from "./setup-store";
+import { readAccessMode, readAllowedEmails } from "./setup-store";
 
 /** The cookie's name; over HTTPS Hono adds the __Host- prefix, which pins it to this origin. */
 export const SESSION_COOKIE = "yt_mcp_session";
@@ -60,9 +60,16 @@ export async function endSession(c: Context<AppEnv>): Promise<void> {
   deleteCookie(c, SESSION_COOKIE, readCookieOptions(c));
 }
 
-/** Middleware for signed-in routes: 401 without a live session of a still-allowed email; sets `email` otherwise. */
+/**
+ * Middleware for signed-in routes: 401 without a live session of a still-allowed email; sets `email`
+ * otherwise. With no sign-in chosen everyone is let in, with a null email.
+ */
 export function requireSession(): MiddlewareHandler<AppEnv> {
   return async (c, next) => {
+    if (c.env.DB && (await readAccessMode(c.env.DB)) === "open") {
+      c.set("email", null);
+      return next();
+    }
     const email = await readSessionEmail(c);
     if (!email) return createErrorResponse("unauthenticated", "Sign in first.");
     c.set("email", email);

@@ -126,8 +126,8 @@ export function postMcp(env: Env, accessToken: string | null, body: unknown, ori
   });
 }
 
-/** Calls one tool over JSON-RPC, as Claude Code would. */
-export async function callMcpTool<T>(env: Env, accessToken: string, name: string, args: Record<string, unknown>, origin = ORIGIN): Promise<ToolAnswer<T>> {
+/** Calls one tool over JSON-RPC, as Claude Code would; with no sign-in, pass a null token. */
+export async function callMcpTool<T>(env: Env, accessToken: string | null, name: string, args: Record<string, unknown>, origin = ORIGIN): Promise<ToolAnswer<T>> {
   const response = await postMcp(env, accessToken, { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } }, origin);
   const text = await response.text();
   // The answer may come as one server-sent event.

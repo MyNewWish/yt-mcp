@@ -9,6 +9,8 @@ import { createDashboardCaller, type ApiCaller } from "./api-client";
 import { createFakeEnv, type FakeEnv } from "./fake-env";
 import { createFakeNetwork, type FakeNetwork } from "./fake-network";
 import { createFakeYouTube, YOUTUBE_START_UPLOAD, type FakeYouTube } from "./fake-youtube";
+import { readAccessMode } from "../auth/setup-store";
+import { ensureMigrated } from "../db/migrate";
 import { authorizeMcpClient, callMcpTool, type ToolAnswer } from "./mcp-client";
 
 /** What a test may set on a posted video; by default a fresh upload titled "Rye day". */
@@ -28,7 +30,7 @@ export interface PostingHarness {
   connectYouTube(): Promise<ChannelSummary[]>;
   /** Uploads a small video. */
   uploadVideo(sizeBytes?: number): Promise<Media>;
-  /** Calls an MCP tool as Claude Code would, with a token the owner approved on the first call. */
+  /** Calls an MCP tool as Claude Code would, with a token the owner approved on the first call; with no sign-in, with none. */
   callTool<T>(name: string, args: Record<string, unknown>): Promise<ToolAnswer<T>>;
   /** Posts a video to one Channel through post_media; fails the test if it's refused. */
   postVideo(channel: ChannelSummary, input?: VideoPostInput): Promise<PostDetail>;
@@ -45,8 +47,10 @@ export async function createPostingHarness(): Promise<PostingHarness> {
   const call = createDashboardCaller(env);
   const youtube = createFakeYouTube();
   for (const [route, handler] of Object.entries(youtube.routes)) network.on(route, handler);
-  let accessToken: Promise<string> | undefined;
+  let accessToken: Promise<string | null> | undefined;
   const callTool = async <T,>(name: string, args: Record<string, unknown>): Promise<ToolAnswer<T>> => {
+    await ensureMigrated(env.DB);
+    if ((await readAccessMode(env.DB)) === "open") return callMcpTool<T>(env, null, name, args);
     accessToken ??= authorizeMcpClient(env).then((client) => client.accessToken);
     return callMcpTool<T>(env, await accessToken, name, args);
   };

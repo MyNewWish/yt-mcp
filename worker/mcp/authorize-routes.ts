@@ -116,6 +116,8 @@ mcpClientRoutes.post("/mcp-consent", async (c) => {
     }
     const approved = await helpers.approveConsent(request, body.handle);
     const email = c.get("email");
+    // With no sign-in there is no /authorize, so no handle; and a grant needs an email.
+    if (!email) return createErrorResponse("conflict", "yt-mcp has no sign-in, so AI clients connect without approval.");
     const { clientName } = await helpers.describeConsent(approved.request);
     const props: McpProps = { email };
     const metadata: McpGrantMetadata = { clientName };

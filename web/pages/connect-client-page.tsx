@@ -80,7 +80,7 @@ export function ConnectClientPage() {
           <Notice tone="warn">This sends access to an app on your computer. Continue only if you just started connecting from it.</Notice>
         ) : null}
         <p className="text-muted m-0 text-sm">
-          It will be able to see your Channels and Posts, and upload videos to YouTube as <b>{bootstrap.user.email}</b>. You can revoke it any time in Settings.
+          It will be able to see your Channels and Posts, and upload videos to YouTube as <b>{bootstrap.user?.email ?? "you"}</b>. You can revoke it any time in Settings.
         </p>
         {error ? (
           <Notice tone="bad" role="alert">

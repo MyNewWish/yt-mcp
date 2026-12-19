@@ -5,7 +5,7 @@
  * The Worker: the API under /api, networks' sign-ins under /oauth, media, MCP at /mcp behind OAuth, and
  * the Durable Object classes (upkeep runs from MaintenanceObject's alarm). It answers only requests
  * addressed to this machine; the dashboard's API and approving MCP clients need a signed-in allowed
- * email (/auth). Static assets are served by Cloudflare before the Worker runs, with the same security
+ * email (/auth), unless no sign-in was chosen at setup: then both are open, with no OAuth. Static assets are served by Cloudflare before the Worker runs, with the same security
  * headers (see web's `_headers`).
  */
 import { Hono } from "hono";
@@ -31,11 +31,11 @@ import { createErrorResponse } from "./http/errors";
 import { requireSameOrigin } from "./http/same-origin";
 import { addSecurityHeaders } from "./http/security-headers";
 import { authorizeRoutes, mcpClientRoutes } from "./mcp/authorize-routes";
-import { mcpApiHandler } from "./mcp/mcp-handler";
-import { serveWithOAuth } from "./mcp/oauth-server";
+import { handleOpenMcp, mcpApiHandler } from "./mcp/mcp-handler";
+import { MCP_PATH, serveWithOAuth } from "./mcp/oauth-server";
 import { isLocalRequest } from "./http/local-host";
 import { ensureEncryptionKey } from "./config/encryption-key";
-import { reopenSetupIfAsked } from "./auth/setup-store";
+import { readAccessMode, reopenSetupIfAsked } from "./auth/setup-store";
 import { requireSession } from "./auth/sessions";
 import { authRoutes } from "./auth/sign-in-routes";
 
@@ -72,6 +72,8 @@ app.route("/media", mediaLinkRoutes);
 app.route("/oauth", connectCallbackRoutes);
 // An MCP client's sign-in starts here; the dashboard asks for approval.
 app.route("/", authorizeRoutes);
+// With no sign-in, /mcp skips the OAuth server and lands here; otherwise it never should.
+app.all(MCP_PATH, async (c) => ((await readAccessMode(c.env.DB)) === "open" ? handleOpenMcp(c.req.raw, c.env) : createErrorResponse("not_found", "No such route.")));
 
 app.use("/api/*", requireSameOrigin());
 app.use("/auth/*", requireSameOrigin());
@@ -102,15 +104,35 @@ app.onError((error) => {
   return createErrorResponse("internal", "Something went wrong.");
 });
 
+/** The paths the MCP OAuth server answers itself, rather than handing them to the app. */
+const OAUTH_SERVER_PATHS = /^\/(mcp(\/|$)|\.well-known\/|authorize$|oauth\/(token|register)$)/;
+
+/** Whether no sign-in was chosen; when the database can't be read, the app is left to say so. */
+async function isOpenAccess(env: Env): Promise<boolean> {
+  if (!env.DB) return false;
+  try {
+    await ensureMigrated(env.DB);
+    return (await readAccessMode(env.DB)) === "open";
+  } catch {
+    return true;
+  }
+}
+
 /**
  * The Worker's entry: Cloudflare requires it as the default export. Requests pass through the MCP OAuth
  * server, which serves discovery, tokens and /mcp, and hands everything else to the app. Without
  * OAUTH_KV the app alone answers, refusing everything but the setup page, which names the binding.
+ * With no sign-in there is no OAuth to offer, so clients don't start one: /mcp goes to the app without a
+ * token and the OAuth paths answer 404.
  */
 export default {
-  fetch(request: Request, env: Env, ctx: ExecutionContext) {
+  async fetch(request: Request, env: Env, ctx: ExecutionContext) {
     if (!isLocalRequest(request)) return createErrorResponse("forbidden", "yt-mcp only answers requests to localhost, 127.0.0.1 or host.docker.internal.");
     if (!env.OAUTH_KV) return app.fetch(request, env, ctx);
+    const { pathname } = new URL(request.url);
+    if (OAUTH_SERVER_PATHS.test(pathname) && (await isOpenAccess(env))) {
+      return pathname === MCP_PATH ? app.fetch(request, env, ctx) : createErrorResponse("not_found", "yt-mcp has no sign-in, so there's no OAuth: connect to /mcp without a token.");
+    }
     return serveWithOAuth(request, env, ctx, app, mcpApiHandler);
   },
 } satisfies ExportedHandler<Env>;

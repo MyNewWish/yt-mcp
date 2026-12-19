@@ -3,7 +3,7 @@
 
 /** Runs first-run setup and signs in through the real Google or GitHub flow, against the fake network. */
 import { vi } from "vitest";
-import type { SignInProviderId } from "../../shared/api";
+import type { AccessMode, SignInProviderId } from "../../shared/api";
 import worker from "../index";
 import { createCookieCaller, ORIGIN, type ApiCaller } from "./api-client";
 import { createFakeContext, type FakeEnv } from "./fake-env";
@@ -14,19 +14,20 @@ export const GOOGLE_CLIENT = { clientId: "123.apps.googleusercontent.com", clien
 export const GITHUB_CLIENT = { clientId: "Iv1.github", clientSecret: "github-secret" };
 
 /** Saves setup with the code from the log, as the owner does on the setup page. */
-export async function completeSetup(env: FakeEnv, input: { allowedEmails?: string[]; hasGitHub?: boolean } = {}): Promise<void> {
+export async function completeSetup(env: FakeEnv, input: { allowedEmails?: string[]; hasGitHub?: boolean; access?: AccessMode } = {}): Promise<void> {
   const log = vi.spyOn(console, "log").mockImplementation(() => {});
   const send = (method: string, path: string, body?: unknown) =>
     worker.fetch(new Request(`${ORIGIN}${path}`, { method, headers: { origin: ORIGIN, "content-type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) }), env, createFakeContext());
   await send("GET", "/api/setup");
   const code = /setup code: (\w+)/.exec(log.mock.calls.flat().join(" "))?.[1];
   log.mockRestore();
-  const saved = await send("PUT", "/api/setup", {
-    code,
-    google: GOOGLE_CLIENT,
-    allowedEmails: input.allowedEmails ?? ["owner@example.com"],
-    ...(input.hasGitHub ? { github: GITHUB_CLIENT } : {}),
-  });
+  const saved = await send(
+    "PUT",
+    "/api/setup",
+    input.access === "open"
+      ? { code, access: "open", google: GOOGLE_CLIENT }
+      : { code, google: GOOGLE_CLIENT, allowedEmails: input.allowedEmails ?? ["owner@example.com"], ...(input.hasGitHub ? { github: GITHUB_CLIENT } : {}) },
+  );
   if (saved.status !== 204) throw new Error(`setup refused: ${await saved.text()}`);
 }
 

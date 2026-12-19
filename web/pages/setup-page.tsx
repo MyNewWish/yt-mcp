@@ -6,7 +6,7 @@
  * code from yt-mcp's log. Keys never go in here: they belong in `.dev.vars` or the container's environment.
  */
 import { useState, type FormEvent } from "react";
-import { MIN_ENCRYPTION_KEY_LENGTH, type ConfigurationProblemCode, type SetupState } from "../../shared/api";
+import { MIN_ENCRYPTION_KEY_LENGTH, type AccessMode, type ConfigurationProblemCode, type SetupState } from "../../shared/api";
 import { callApi, readFormError, type FormError } from "../api";
 import { Footer } from "../components/footer";
 import { INPUT_CLASS } from "../components/field-input";
@@ -49,9 +49,23 @@ function Field({ label, value, onChange, type = "text", hint }: { label: string;
   );
 }
 
-/** First-run setup: the code from the log, the Google client, who may sign in, and optionally GitHub. */
+/** One choice of how people get in. */
+function AccessChoice({ value, current, onChange, title, children }: { value: AccessMode; current: AccessMode; onChange: (value: AccessMode) => void; title: string; children: string }) {
+  return (
+    <label className="border-line flex cursor-pointer gap-3 rounded-xl border p-3 text-[15px] leading-relaxed">
+      <input type="radio" name="access" value={value} checked={current === value} onChange={() => onChange(value)} className="mt-1.5" />
+      <span className="flex flex-col gap-0.5">
+        <b>{title}</b>
+        <span className="text-muted text-sm">{children}</span>
+      </span>
+    </label>
+  );
+}
+
+/** First-run setup: the code from the log, the Google client, how people get in, and with sign-in who may and optionally GitHub. */
 function FirstRunSetup({ setup }: { setup: SetupState }) {
   const [code, setCode] = useState("");
+  const [access, setAccess] = useState<AccessMode>("sign_in");
   const [googleId, setGoogleId] = useState("");
   const [googleSecret, setGoogleSecret] = useState("");
   const [emails, setEmails] = useState("");
@@ -67,10 +81,10 @@ function FirstRunSetup({ setup }: { setup: SetupState }) {
     setError(null);
     setIsSaving(true);
     try {
+      const google = { clientId: googleId, clientSecret: googleSecret };
       const github = githubId.trim() || githubSecret.trim() ? { clientId: githubId, clientSecret: githubSecret } : undefined;
-      await callApi("PUT /api/setup", {
-        body: { code, google: { clientId: googleId, clientSecret: googleSecret }, allowedEmails: emails.split(/[\s,;]+/).filter(Boolean), github },
-      });
+      const body = access === "open" ? { code, access, google } : { code, access, google, allowedEmails: emails.split(/[\s,;]+/).filter(Boolean), github };
+      await callApi("PUT /api/setup", { body });
       setIsSaved(true);
     } catch (caught) {
       setError(readFormError(caught));
@@ -79,6 +93,17 @@ function FirstRunSetup({ setup }: { setup: SetupState }) {
     }
   }
 
+  if (isSaved && access === "open") {
+    return (
+      <Card>
+        <h2 className="font-display text-xl font-bold">Saved</h2>
+        <p className="text-[15px] leading-relaxed">Setup is closed and yt-mcp needs no sign-in. You can turn sign-in on later in Settings.</p>
+        <a className={`${buttonClass("primary")} self-start`} href="/">
+          Open the dashboard
+        </a>
+      </Card>
+    );
+  }
   if (isSaved) {
     return (
       <Card>
@@ -112,19 +137,35 @@ function FirstRunSetup({ setup }: { setup: SetupState }) {
         <Field label="Client secret" value={googleSecret} onChange={setGoogleSecret} type="password" />
       </Card>
       <Card>
-        <h2 className="font-display text-xl font-bold">3. Who may sign in</h2>
-        <p className="text-[15px] leading-relaxed">The emails allowed into the dashboard and to approve AI clients. Separate them with spaces or commas.</p>
-        <Field label="Allowed emails" value={emails} onChange={setEmails} />
+        <h2 className="font-display text-xl font-bold">3. How people get in</h2>
+        <div role="radiogroup" aria-label="How people get in" className="flex flex-col gap-2">
+          <AccessChoice value="sign_in" current={access} onChange={setAccess} title="Sign in with Google or GitHub">
+            Only the emails you list can use the dashboard and approve AI clients. Recommended.
+          </AccessChoice>
+          <AccessChoice value="open" current={access} onChange={setAccess} title="No sign-in">
+            Anything that can reach yt-mcp's port, including an AI in a devcontainer, can use the dashboard and the MCP. AI clients connect without a
+            browser step.
+          </AccessChoice>
+        </div>
       </Card>
-      <Card>
-        <h2 className="font-display text-xl font-bold">4. GitHub sign-in (optional)</h2>
-        <p className="text-[15px] leading-relaxed">
-          To also sign in with GitHub, create an OAuth App under GitHub <b>Settings › Developer settings</b> with this callback URL:
-        </p>
-        <CopyField value={redirectUris.github} />
-        <Field label="Client ID" value={githubId} onChange={setGithubId} />
-        <Field label="Client secret" value={githubSecret} onChange={setGithubSecret} type="password" />
-      </Card>
+      {access === "sign_in" ? (
+        <>
+          <Card>
+            <h2 className="font-display text-xl font-bold">4. Who may sign in</h2>
+            <p className="text-[15px] leading-relaxed">The emails allowed into the dashboard and to approve AI clients. Separate them with spaces or commas.</p>
+            <Field label="Allowed emails" value={emails} onChange={setEmails} />
+          </Card>
+          <Card>
+            <h2 className="font-display text-xl font-bold">5. GitHub sign-in (optional)</h2>
+            <p className="text-[15px] leading-relaxed">
+              To also sign in with GitHub, create an OAuth App under GitHub <b>Settings › Developer settings</b> with this callback URL:
+            </p>
+            <CopyField value={redirectUris.github} />
+            <Field label="Client ID" value={githubId} onChange={setGithubId} />
+            <Field label="Client secret" value={githubSecret} onChange={setGithubSecret} type="password" />
+          </Card>
+        </>
+      ) : null}
       {error ? (
         <Notice tone="bad" role="alert">
           {error.message}
@@ -146,9 +187,9 @@ export function SetupPage({ setup }: { setup: SetupState }) {
           <Logo />
           <div className="flex flex-col gap-2">
             <h1 className="font-display text-4xl leading-tight font-bold">Set up yt-mcp</h1>
-            <p className="text-muted text-base leading-relaxed">Connect your Google client and choose who may sign in. You do this once.</p>
+            <p className="text-muted text-base leading-relaxed">Connect your Google client and choose how people get in. You do this once.</p>
           </div>
-          {setup.signInProviders.length > 0 ? (
+          {setup.accessMode === "sign_in" && setup.signInProviders.length > 0 ? (
             <Notice tone="info">
               Setup was saved already. <a href="/sign-in">Sign in</a> to finish, or save it again below.
             </Notice>
