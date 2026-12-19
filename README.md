@@ -155,7 +155,7 @@ The container talks only to Google: no telemetry, no update checks.
 
 ### Look inside
 
-All data is in the volume: the database `/data/yt-mcp.db` and the uploaded files in `/data/media/`. A file is deleted once every Post using it has uploaded, or 7 days after its upload once no Post is still waiting or uploading it. For a shell: `docker exec -it yt-mcp sh`.
+All data is in the volume: the database `/data/yt-mcp.db` and the uploaded files in `/data/media/`. A video or image is deleted once every Post using it has uploaded, or 7 days after its upload once no Post is still waiting or uploading it; its small preview stays for the dashboard. For a shell: `docker exec -it yt-mcp sh`.
 
 ### Develop
 

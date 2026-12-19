@@ -55,12 +55,15 @@ function refuseUploads(...numbers: number[]) {
   );
 }
 
+/** What stays of a deleted video: the small preview the dashboard shows. */
+const PREVIEW_ONLY = [expect.stringMatching(/\.webp$/)];
+
 function storedKeys(): string[] {
   return listMediaFiles(world.env);
 }
 
 describe("a done Post", () => {
-  it("deletes its video, preview and thumbnail image, and keeps YouTube's link", async () => {
+  it("deletes its video and thumbnail image, and keeps the preview and YouTube's link", async () => {
     const [video, cover] = [await uploadVideo(), await uploadImage()];
     await world.call("PATCH", `/api/channels/${ana.id}`, { fieldSettings: { mandatory: ["title", "thumbnailMediaId"], defaults: {} } });
     const { post } = await world.postVideo(ana, { mediaId: video.id, fields: { title: "Rye day", thumbnailMediaId: cover.id } });
@@ -77,8 +80,9 @@ describe("a done Post", () => {
     expect(world.youtube.thumbnails).toHaveLength(1);
     expect(detail.post.url).toMatch(/^https:\/\/www\.youtube\.com\/watch\?v=/);
     expect(detail.post.mediaDeletedAt).not.toBeNull();
-    expect(storedKeys()).toEqual([]);
+    expect(storedKeys()).toEqual(PREVIEW_ONLY);
     expect(detail.media.map((m) => [m.id, m.url, m.deletedAt !== null]).sort()).toEqual([[cover.id, null, true], [video.id, null, true]].sort());
+    expect(detail.media.find((m) => m.id === video.id)?.thumbnailUrl).not.toBeNull();
     expect(detail.events.map((e) => e.type)).toContain("media_deleted");
   });
 
@@ -96,7 +100,7 @@ describe("a done Post", () => {
 
     expect(keptKeys).toBe(2);
     expect((await world.readPost(failed.id)).post.status).toBe("done");
-    expect(storedKeys()).toEqual([]);
+    expect(storedKeys()).toEqual(PREVIEW_ONLY);
   });
 });
 
@@ -144,7 +148,7 @@ describe("a failed Post", () => {
 
     expect(deleted.status).toBe(200);
     expect(deleted.body.post).toMatchObject({ status: "failed", retryBlock: "media_deleted", mediaDeletedAt: expect.any(Number) });
-    expect(storedKeys()).toEqual([]);
+    expect(storedKeys()).toEqual(PREVIEW_ONLY);
     expect(retry.status).toBe(409);
   });
 
@@ -185,7 +189,7 @@ describe("media no Post needs", () => {
     const detail = await world.readPost(post.id);
 
     expect(before).toBe(2);
-    expect(storedKeys()).toEqual([]);
+    expect(storedKeys()).toEqual(PREVIEW_ONLY);
     expect(detail.media[0]?.deletedAt).not.toBeNull();
     expect(detail.post).toMatchObject({ status: "failed", retryBlock: "media_deleted" });
   });
@@ -207,7 +211,7 @@ describe("media no Post needs", () => {
 
     expect([(await world.readPost(failed.post.id)).post.status, (await world.readPost(done.post.id)).post.status]).toEqual(["failed", "done"]);
     expect(before).toBe(2);
-    expect(storedKeys()).toEqual([]);
+    expect(storedKeys()).toEqual(PREVIEW_ONLY);
     expect((await world.readPost(failed.post.id)).post).toMatchObject({ retryBlock: "media_deleted" });
   });
 

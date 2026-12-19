@@ -24,11 +24,14 @@ const UNFINISHED_MEDIA_IDS =
 const NEEDED_MEDIA_IDS =
   "SELECT media_id FROM posts WHERE status <> 'done' UNION SELECT json_extract(fields, '$.thumbnailMediaId') FROM posts WHERE status <> 'done' AND json_extract(fields, '$.thumbnailMediaId') IS NOT NULL";
 
-/** Deletes these files from the media folder and marks them deleted, saying so on every Post that used them. */
+/**
+ * Deletes these files from the media folder and marks them deleted, saying so on every Post that used them.
+ * The small preview stays, so the dashboard still shows the Post; it goes when the row does.
+ */
 async function deleteFiles(env: Env, rows: MediaRow[], now: Millis): Promise<void> {
   if (rows.length === 0) return;
   const ids = JSON.stringify(rows.map((m) => m.id));
-  await env.MEDIA.delete(rows.flatMap((m) => [m.r2_key, ...(m.thumbnail_key ? [m.thumbnail_key] : [])]));
+  await env.MEDIA.delete(rows.map((m) => m.r2_key));
   const db = env.DB;
   const { results: posts } = await db
     .prepare("SELECT id FROM posts WHERE media_deleted_at IS NULL AND (media_id IN (SELECT value FROM json_each(?1)) OR json_extract(fields, '$.thumbnailMediaId') IN (SELECT value FROM json_each(?1)))")
