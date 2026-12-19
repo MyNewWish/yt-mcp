@@ -6,50 +6,52 @@ Upload videos to your YouTube channels from an AI assistant (Claude Code or any 
 - **You decide what the AI fills in.** For each channel, choose which fields are mandatory (title always is; description, tags, visibility, made for kids, category and custom thumbnail are up to you). The AI sees only those. Everything else takes the channel's defaults.
 - **Pause a channel** to hide it from the AI. Its posts are hidden from the AI too, but stay in the dashboard.
 - **Uploads go straight to YouTube.** They are resumable, so a slow connection or a restart picks up where it stopped. Schedule a release in YouTube Studio if you need one.
+- **Only you get in.** Sign in with Google or GitHub, for the dashboard and for each AI client, or choose no sign-in on a machine where that's fine.
 - **No storage bill.** Videos are kept on your disk, in a Docker volume, only until YouTube has them.
 
-It's a stripped copy of [Fanout](https://github.com/MyNewWish/fanout). The v1 spec and tickets are in [.scratch/v1/](.scratch/v1/).
+It's a stripped copy of [Fanout](https://github.com/MyNewWish/fanout). Specs and tickets are in [.scratch/](.scratch/): v1, and v1.1 (no key files; Google, GitHub or no sign-in).
 
 ## 1. Run it
 
-You need only Docker: no Node and no packages on your machine.
+You need only Docker: no Node, no packages and no keys to make.
 
 ```sh
 git clone <this repo> yt-mcp && cd yt-mcp
-docker build -t yt-mcp .
+docker compose up -d --build
 ```
 
-Make two keys and keep them **outside** the repo folder, where AI tools working in the repo can't read them:
-
-```sh
-mkdir -p ~/.config/yt-mcp
-{ echo "ENCRYPTION_KEY=$(docker run --rm yt-mcp node scripts/generate-key.mjs)"
-  echo "MCP_KEY=$(docker run --rm yt-mcp node scripts/generate-key.mjs)"; } > ~/.config/yt-mcp/keys.env
-chmod 600 ~/.config/yt-mcp/keys.env
-```
-
-- `ENCRYPTION_KEY` encrypts the Google logins and your Google Cloud client secret. Keep a copy: with a different key, saved logins can't be read and you connect again.
-- `MCP_KEY` is the password AI clients send to `/mcp`.
-
-Start it:
-
-```sh
-docker compose --env-file ~/.config/yt-mcp/keys.env up -d
-```
-
-Open http://localhost:8787. The port is published on 127.0.0.1 only, so other machines on your network can't reach it. Everything yt-mcp saves (the database, videos waiting to upload, upload progress) lives in the `yt-mcp-data` volume and survives `docker compose down` and `up`. `docker compose down -v` deletes it.
+Open http://localhost:8787. The port is published on 127.0.0.1 only, so other machines on your network can't reach it. Everything yt-mcp saves (the database, its encryption key, videos waiting to upload, upload progress) lives in the `yt-mcp-data` volume and survives `docker compose down` and `up`. `docker compose down -v` deletes it.
 
 The image is about 650 MB (Node and wrangler's local runtime).
 
 Nothing contacts Cloudflare: there is no `wrangler login`, telemetry is off, and wrangler's update check and Local Explorer are turned off in the image. The only outside service the container talks to is Google, to sign in and upload.
 
-## 2. Set up YouTube
+## 2. Set it up
 
-YouTube uploads go through your own Google Cloud project. It's free and takes about 20 minutes. In the dashboard, open **Connectors › YouTube**: the wizard walks you through it with your URLs filled in. The same steps are in [docs/connectors/youtube.md](docs/connectors/youtube.md). In short:
+The first visit opens the setup page. You do it once.
 
-1. Create a Google Cloud project and enable the **YouTube Data API v3**.
-2. Set up the consent screen as **External**, and add your Google accounts as test users.
-3. Create a **Web application** OAuth client with the redirect URI `http://localhost:8787/oauth/youtube/callback`, and paste its client ID and secret into the wizard.
+1. **The setup code.** yt-mcp printed it to its log. Read it with:
+
+   ```sh
+   docker compose logs yt-mcp | grep "setup code"
+   ```
+
+   Only someone who can read Docker's logs can set yt-mcp up, so an AI that can reach the port can't take setup over.
+
+2. **Your Google OAuth client.** One client serves YouTube uploads and, if you choose it, sign-in. It's free and takes about 20 minutes; the steps are in [docs/connectors/youtube.md](docs/connectors/youtube.md). In short:
+   1. Create a Google Cloud project and enable the **YouTube Data API v3**.
+   2. Set up the consent screen as **External**, and add your Google accounts as test users.
+   3. Create a **Web application** OAuth client with both redirect URIs the setup page shows (`http://localhost:8787/oauth/youtube/callback` and `http://localhost:8787/auth/google/callback`), and paste its client ID and secret.
+
+3. **How people get in.** Choose one:
+   - **Sign in with Google** (and, optionally, **GitHub**: create an OAuth App under GitHub *Settings › Developer settings* with the callback URL the page shows). List the emails allowed in. The dashboard and every AI client then need a sign-in by one of them. **Recommended**, above all when an AI runs in a container that can reach the port.
+   - **No sign-in.** The dashboard and `/mcp` are open to anything that can reach port 8787 on this machine, including an AI in your devcontainer. Choose it only when that's fine with you.
+
+   You can change this later in **Settings**.
+
+yt-mcp makes its own encryption key on first start and keeps it in the volume, where it encrypts your Google logins and client secrets. To keep the key outside the volume instead, set `ENCRYPTION_KEY` in the container's environment (`ENCRYPTION_KEY=... docker compose up -d`, a 32+ character random value) before saving anything, and keep it: a different key later means connecting everything again.
+
+**Locked out?** (a wrong email, a deleted Google client) Start once with `YT_MCP_SETUP=1 docker compose up -d`, read the new code from the log, set up again, then start normally. Nothing saved is lost.
 
 What Google imposes:
 
@@ -77,39 +79,41 @@ yt-mcp offers four MCP tools:
 | `post_media` | Uploads an uploaded video to one channel, right away; returns at once with status `uploading`. To send the same video to another channel, post it again before the first post finishes (the file is deleted once every post using it is done). |
 | `list_posted_media` | Your posts, newest first, with status, YouTube link and errors. |
 
-Add the server to Claude Code with the `MCP_KEY` from your keys file. On your machine:
+Add the server to Claude Code. MCP runs over HTTP only. On your machine:
 
 ```sh
-claude mcp add --transport http yt-mcp http://localhost:8787/mcp --header "Authorization: Bearer <MCP_KEY>"
+claude mcp add --transport http yt-mcp http://localhost:8787/mcp
 ```
 
 From inside a devcontainer or another container, use `host.docker.internal` instead of `localhost`:
 
 ```sh
-claude mcp add --transport http yt-mcp http://host.docker.internal:8787/mcp --header "Authorization: Bearer <MCP_KEY>"
+claude mcp add --transport http yt-mcp http://host.docker.internal:8787/mcp
 ```
 
 On Linux without Docker Desktop, start that container with `--add-host=host.docker.internal:host-gateway`. Upload URLs use the host name the client called, so the assistant's `curl -T video.mp4 <uploadUrl>` works from the container too.
+
+- **With sign-in,** the first tool call makes Claude Code open a browser (run `/mcp` in Claude Code if it doesn't). Sign in on the yt-mcp page with an allowed email and approve the client. Approval happens on `http://localhost:8787` even when Claude Code called `host.docker.internal`. Approved clients are listed in **Settings**, where you can revoke one.
+- **With no sign-in,** there is nothing to approve: the tools work at once.
 
 Then ask, for example: *"Upload ~/videos/rye.mp4 to my Bakery channel, titled 'Rye day'."* The assistant lists the channels, uploads the file, posts it, and can check `list_posted_media` until it's done. Retry a failed post from the dashboard's **Posts** page.
 
 `post_media` returns right away and the upload to YouTube runs inside yt-mcp, so a long upload doesn't hit the MCP client's tool timeout. Only the assistant's own `curl` of the file takes as long as the file needs.
 
-### Keep the keys away from the AI
+### Keep your logins away from the AI
 
-The MCP key lets an assistant post to your channels, and nothing more. The Google logins are encrypted with `ENCRYPTION_KEY` inside the container's volume. They stay out of reach only while:
+With sign-in, an approved AI client can post to your channels, and nothing more. The Google logins are encrypted inside the container's volume, with the key kept there too. They stay out of reach only while:
 
-- the devcontainer (or wherever the assistant runs) has **no Docker socket**: with it, the assistant could read the container's environment or the volume;
-- the volume and `~/.config/yt-mcp/keys.env` are **not mounted** into it.
+- the devcontainer (or wherever the assistant runs) has **no Docker socket**: with it, the assistant could read the container's environment, its logs (and so the setup code) or the volume;
+- the volume is **not mounted** into it.
 
 ## Develop
 
 In a devcontainer with Node 22.22 or newer:
 
 ```sh
-cp .dev.vars.example .dev.vars   # set both keys: npm run generate-key
 npm ci
-npm run dev                      # http://localhost:8787
+npm run dev                      # http://localhost:8787; the setup code is in this output
 npm run check                    # lint, typecheck, tests, build, dry-run bundle
 ```
 

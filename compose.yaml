@@ -9,6 +9,8 @@ services:
     environment:
       # Optional: without it yt-mcp makes a key and keeps it in the volume.
       ENCRYPTION_KEY: ${ENCRYPTION_KEY:-}
+      # YT_MCP_SETUP=1 docker compose up -d reopens setup with a new code; start without it afterwards.
+      YT_MCP_SETUP: ${YT_MCP_SETUP:-}
     # This machine only: nothing else on the network reaches the dashboard or /mcp.
     ports:
       - "127.0.0.1:8787:8787"
