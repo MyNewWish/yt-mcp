@@ -1,5 +1,7 @@
 # yt-mcp
 
+English | [简体中文](README.zh-CN.md)
+
 Upload videos to your YouTube channels from an AI assistant (Claude Code or any MCP client), or from its dashboard. It runs on your machine in Docker: nothing is deployed, nothing is billed, and your Google logins stay inside the container.
 
 - **Several channels, one list,** across as many Google accounts as you like.
