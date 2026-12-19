@@ -77,6 +77,8 @@ export interface Channel {
 export const FIELD_KEYS = ["title", "description", "tags", "privacy", "publishAt", "isMadeForKids", "categoryId", "thumbnailMediaId"] as const;
 /** A post field a Channel can make mandatory. */
 export type FieldKey = (typeof FIELD_KEYS)[number];
+/** Fields that may be left empty even when mandatory: an empty release time posts at once. */
+export const MAY_BE_EMPTY_KEYS: readonly FieldKey[] = ["publishAt"];
 
 /**
  * Per Channel: the fields the AI must send (exposed in the MCP; title always) and what the others get.

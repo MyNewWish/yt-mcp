@@ -60,7 +60,7 @@ const optionsSchema = z.object({
     .datetime({ offset: true, error: "Give the release time as a date and time with its time zone, like 2027-01-31T18:00:00+08:00." })
     .refine((time) => Date.parse(time) > Date.now(), "The release time has passed. Choose a later one.")
     .optional()
-    .meta({ title: "Release at", description: "Uploads it as private now; YouTube makes it public at this time." }),
+    .meta({ title: "Release at", description: "Empty posts it now. Set, it's uploaded as private and YouTube makes it public at this time." }),
   isMadeForKids: z.boolean().default(false).meta({ title: "Made for kids", description: "YouTube requires you to say whether the video is made for children." }),
   tags: z
     .string()

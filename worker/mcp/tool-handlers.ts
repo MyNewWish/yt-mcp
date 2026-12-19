@@ -6,7 +6,7 @@
  * here: never listed, never postable, its Posts never listed.
  */
 import { z } from "zod";
-import type { ChannelId, FieldKey, JsonObject, JsonValue, MediaId } from "../../shared/domain";
+import { MAY_BE_EMPTY_KEYS, type ChannelId, type FieldKey, type JsonObject, type JsonValue, type MediaId } from "../../shared/domain";
 import type { Actor } from "../activity/activity-log";
 import { listChannels } from "../channels/channel-store";
 import type { AnyConnector } from "../connector";
@@ -35,7 +35,8 @@ function describeFields(connector: AnyConnector, mandatory: readonly FieldKey[])
     mandatory.map((key) => {
       if (key === "description") return [key, { type: "string", maxLength: connector.content.maxChars, description: "The video's description." }];
       const schema = connector.options.shape[key];
-      return [key, schema ? (z.toJSONSchema(schema, { io: "input" }) as JsonObject) : {}];
+      const json = schema ? (z.toJSONSchema(schema, { io: "input" }) as JsonObject) : {};
+      return [key, MAY_BE_EMPTY_KEYS.includes(key) ? { ...json, type: [json.type ?? "string", "null"] } : json];
     }),
   );
 }

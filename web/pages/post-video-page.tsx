@@ -5,7 +5,7 @@
 import { useState, type FormEvent } from "react";
 import { Link, useNavigate } from "react-router";
 import type { ChannelSummary } from "../../shared/api";
-import { FIELD_KEYS, type ChannelId, type FieldKey, type JsonObject, type JsonValue, type Media } from "../../shared/domain";
+import { FIELD_KEYS, MAY_BE_EMPTY_KEYS, type ChannelId, type FieldKey, type JsonObject, type JsonValue, type Media } from "../../shared/domain";
 import { callApi, readFormError, type FormError } from "../api";
 import { BackLinkPage } from "../components/back-link-page";
 import { ConnectorOptionsCard, listOptions } from "../components/connector-options";
@@ -37,11 +37,12 @@ export function PostVideoPage() {
   // Paused Channels are hidden; ones that need reconnecting show, but can't be chosen.
   const channels = bootstrap.channels.filter((c) => !c.isPaused);
   const chosen = channels.filter((c) => chosenIds.includes(c.id));
-  const needersOf = (key: FieldKey) => chosen.filter((c) => c.fieldSettings.mandatory.includes(key));
+  // A field that may be empty is never required, even when mandatory (an empty release time posts now).
+  const needersOf = (key: FieldKey) => (MAY_BE_EMPTY_KEYS.includes(key) ? [] : chosen.filter((c) => c.fieldSettings.mandatory.includes(key)));
   /** The line under a field: who must fill it, or what each Channel uses when it's left empty. */
   const forWhom = (key: FieldKey): string | null => {
     const needers = needersOf(key);
-    if (needers.length === chosen.length) return null;
+    if (needers.length === chosen.length || MAY_BE_EMPTY_KEYS.includes(key)) return null;
     const required = needers.length > 0 ? `Required for ${needers.map((c) => c.label).join(", ")}. ` : "";
     const others = chosen.filter((c) => !needers.includes(c));
     const defaults = others.map((c) => `${c.label}: ${describeDefault(c.fieldSettings.defaults[key])}`).join("; ");

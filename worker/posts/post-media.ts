@@ -8,7 +8,7 @@
  */
 import type { ApiErrorCode, PostDetail } from "../../shared/api";
 import { findMediaProblems } from "../../shared/check-media";
-import { FIELD_KEYS, type Channel, type ChannelId, type ConnectorId, type FieldKey, type JsonObject, type JsonValue, type MediaId, type PostId } from "../../shared/domain";
+import { FIELD_KEYS, MAY_BE_EMPTY_KEYS, type Channel, type ChannelId, type ConnectorId, type FieldKey, type JsonObject, type JsonValue, type MediaId, type PostId } from "../../shared/domain";
 import { findChannel } from "../channels/channel-store";
 import { readConnectorApp } from "../channels/connector-app-store";
 import { checkFieldValue } from "../channels/field-settings";
@@ -71,9 +71,11 @@ export async function checkPost(env: Env, input: PostMediaInput): Promise<Checke
   const { mandatory, defaults } = channel.fieldSettings;
   const sent = input.mayOverrideDefaults
     ? Object.fromEntries(Object.entries(input.fields).filter(([key, value]) => (mandatory as string[]).includes(key) || !isEmpty(value)))
-    : input.fields;
+    : { ...input.fields };
+  // A field that may be empty and is empty is simply not set (an empty release time posts at once).
+  for (const key of MAY_BE_EMPTY_KEYS) if (key in sent && isEmpty(sent[key])) delete sent[key];
   const given = Object.keys(sent);
-  const missing = mandatory.filter((key) => sent[key] === undefined || sent[key] === null || sent[key] === "");
+  const missing = mandatory.filter((key) => !MAY_BE_EMPTY_KEYS.includes(key) && isEmpty(sent[key]));
   const allowed: readonly string[] = input.mayOverrideDefaults ? FIELD_KEYS : mandatory;
   const extra = given.filter((key) => !allowed.includes(key));
   if (missing.length > 0 || extra.length > 0) {

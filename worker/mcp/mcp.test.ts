@@ -7,7 +7,7 @@
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ActivityEntry, ChannelSummary, McpClient, Page } from "../../shared/api";
-import type { Media } from "../../shared/domain";
+import type { Media, PostId } from "../../shared/domain";
 import { writeAllowedEmails } from "../auth/setup-store";
 import { ORIGIN, OWNER_EMAIL } from "../testing/api-client";
 import { fetchApp, listMediaFiles } from "../testing/fake-env";
@@ -390,6 +390,26 @@ describe("post_media", () => {
 
     expect(missing).toEqual({ isError: true, value: expect.stringContaining("missing tags") });
     expect(extra).toEqual({ isError: true, value: expect.stringContaining("not asked for privacy") });
+  });
+
+  it("posts at once when a mandatory release time is left out, null or empty, and schedules one that's given", async () => {
+    await patchChannel(channel.id, { fieldSettings: { mandatory: ["title", "publishAt"], defaults: {} } });
+    const releaseAt = new Date(Date.now() + 86_400_000).toISOString();
+    const fieldsOf = async (answer: { value: unknown }) => (await world.readPost((answer.value as { postId: PostId }).postId)).post.fields;
+
+    const answers = [await postMedia(channel.id, { title: "Rye" }), await postMedia(channel.id, { title: "Rye", publishAt: null }), await postMedia(channel.id, { title: "Rye", publishAt: "" })];
+    const scheduled = await postMedia(channel.id, { title: "Rye", publishAt: releaseAt });
+
+    for (const answer of answers) expect(await fieldsOf(answer)).not.toHaveProperty("publishAt");
+    expect(await fieldsOf(scheduled)).toMatchObject({ publishAt: releaseAt });
+  });
+
+  it("tells the AI a mandatory release time may be null", async () => {
+    await patchChannel(channel.id, { fieldSettings: { mandatory: ["title", "publishAt"], defaults: {} } });
+
+    const listed = await listMcpChannels(await connectMcp());
+
+    expect(listed.find((c) => c.id === channel.id)!.fields.publishAt).toMatchObject({ type: ["string", "null"], description: expect.stringContaining("Empty posts it now") });
   });
 
   it("refuses a field that breaks YouTube's rules, naming it", async () => {
