@@ -15,3 +15,5 @@
 
 - From 04: remove the dashboard's "automatic tries" text (always 0 now), and drop the unused `posts` columns `state`, `run_at` and `auto_retry_count` in a new migration (never edit a released one).
 - From 02: drop the empty `ASSETS` binding and its check, the per-request migration check, and silence workers-oauth-provider's misleading `wrangler.jsonc` warning at start.
+- From 06: housekeeping still runs the migration and configuration checks on every run; trim to what's still needed once the binding check is gone.
+- From 05: the thumbnail wait reuses the upload's access token, so a login that expires during a long upload plus wait only gets a "thumbnail wasn't set" note. Fetch a fresh token (through the Connection's renewal) before `thumbnails.set`.
