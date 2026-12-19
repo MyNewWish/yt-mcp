@@ -6,6 +6,12 @@
 
 **Status:** ready-for-agent
 
-- [ ] No doc mentions wrangler, Durable Objects, D1, R2, KV or resumable uploads as current behaviour (history in `.scratch/v1*` stays)
-- [ ] The README has the upgrading note and the restart behaviour
-- [ ] GLOSSARY, CLAUDE.md and CODING_STANDARDS match the code
+- [x] No doc mentions wrangler, Durable Objects, D1, R2, KV or resumable uploads as current behaviour (history in `.scratch/v1*` stays)
+- [x] The README has the upgrading note and the restart behaviour
+- [x] GLOSSARY, CLAUDE.md and CODING_STANDARDS match the code
+
+## Comments
+
+- Done: README (features line, image size, Upgrading from v1, Look inside with the data layout and `docker exec -it yt-mcp sh`, Develop with dev/check/start), CLAUDE.md (seams, migration runner wording, runs-only-locally rule, `.scratch/v2/`), CODING_STANDARDS (Step, StepResult, StepContext, RETRY_POLICY, runAt, D1 and "Worker entry" gone), GLOSSARY ("yt-mcp has one" Connector; Step, Attempt, Media and Configuration problem were already done in 04/07). `docs/connectors/youtube.md` is generated and already says nothing of resuming; `docs/agents/` doesn't mention Workers.
+- Open: the README says "under 180 MB" from the spec's target; replace with 08's measured size once the image is built.
+- Open: `.gitignore` still lists `.dev.vars` (harmless). Activity's IP still comes from `cf-connecting-ip` (07's open note).

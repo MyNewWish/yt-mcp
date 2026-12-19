@@ -1,6 +1,6 @@
 # Coding standards
 
-One style for the whole project: Worker, dashboard, MCP server and every Connector. Code review checks these rules. Where a rule says "never", there is no exception unless the rule lists one.
+One style for the whole project: server, dashboard, MCP server and every Connector. Code review checks these rules. Where a rule says "never", there is no exception unless the rule lists one.
 
 ## 1. Vocabulary
 
@@ -9,7 +9,7 @@ Use only the terms in `GLOSSARY.md` in identifiers, comments, API paths, UI text
 - Say **Connector**, never "provider", "platform" or "integration", for the module that talks to an outside service. "Network" is allowed only in prose about the outside service ("the network's API").
 - Say **Channel** for one YouTube channel, never "account" or "profile".
 - Say **Connection** for one Google sign-in, never "account" or "login" as an identifier.
-- Say **Post** for one video sent to one Channel, and **Step** for one alarm run of it. There is no Delivery.
+- Say **Post** for one video sent to one Channel, and **Attempt** for one try at it. There is no Delivery.
 
 ## 2. Names
 
@@ -20,7 +20,7 @@ Use only the terms in `GLOSSARY.md` in identifiers, comments, API paths, UI text
 | Types, interfaces, classes | PascalCase noun | `PostDetail`, `ConnectorError` |
 | Functions, methods | camelCase, starts with a verb | `buildMcpTools`, `exchangeCode` |
 | Variables, fields, parameters | camelCase noun | `createdAt`, `channelIds` |
-| Module-level constant values | SCREAMING_SNAKE | `RETRY_POLICY`, `MAX_UPLOAD_BYTES` |
+| Module-level constant values | SCREAMING_SNAKE | `MEDIA_RETENTION_MS`, `MAX_UPLOAD_BYTES` |
 | String values of enums and codes | lower snake_case | `"manual_retry"`, `"needs_reconnect"` |
 | Files | kebab-case, one concept per file | `rate-limit.ts` |
 | MCP tool names | snake_case `verb_noun` (MCP convention) | `create_post` |
@@ -39,7 +39,7 @@ A boolean reads as a yes/no question and starts with one of `is`, `has`, `can`, 
 
 ### Units
 
-- Times are epoch milliseconds (`Millis`) and end in `At`: `createdAt`, `runAt`, `reconnectAt`.
+- Times are epoch milliseconds (`Millis`) and end in `At`: `createdAt`, `publishedAt`, `reconnectAt`.
 - Durations end in their unit: `Ms` by default (`windowMs`, `retryAfterMs`). A whole user-facing unit is spelled out (`reconnectInDays`, `estimatedMinutes`).
 - Sizes end in `Bytes`: `sizeBytes`, `maxBytes`.
 - URLs end in `Url`: `callbackUrl`, `thumbnailUrl`.
@@ -62,9 +62,9 @@ Each suffix means one thing. Don't invent others such as `Info`, `Data` or `DTO`
 | `Summary` | One item in a list response: `PostSummary`. |
 | `Detail` | The response for one entity with its related data: `PostDetail`. |
 | `Input` | What a caller sends to create or change something: `PostInput`. |
-| `Context` | Values handed to a Connector method: `ConnectorContext`, `StepContext`. |
+| `Context` | Values handed to a Connector method: `ConnectorContext`. |
 | `Schema` | A Zod schema value: `fieldSettingsSchema`. Its type is `z.output<typeof fieldSettingsSchema>`. |
-| `Row` | A D1 row exactly as stored (snake_case columns, JSON as text): `PostRow`. Server only; never sent to a client. |
+| `Row` | A database row exactly as stored (snake_case columns, JSON as text): `PostRow`. Server only; never sent to a client. |
 
 ## 3. Shapes
 
@@ -87,9 +87,9 @@ Each suffix means one thing. Don't invent others such as `Info`, `Data` or `DTO`
 
 ## 5. Connectors
 
-- A Connector talks only to its network. Retries, budgets, refresh timing, the never-post-twice journal and media cleanup belong to the Post runner.
+- A Connector talks only to its network. Budgets, refresh timing, claiming a Post so it never uploads twice, and media cleanup belong to the upload queue (`worker/scheduler/`). There are no automatic retries.
 - Every network call goes through the `fetch` in the context, never the global `fetch`.
-- A Connector reports a known failure by returning an error `StepResult` or throwing `ConnectorError`. Any other thrown error counts as retryable.
+- A Connector reports a known failure by throwing `ConnectorError`. Any other thrown error counts as a network failure.
 - A field a Channel marks mandatory has **no default**: the MCP schema requires it, the dashboard never pre-fills it, and the server rejects a Post that leaves it empty. Every other field takes the Channel's default.
 
 ## 6. Comments and docs
@@ -100,7 +100,7 @@ Each suffix means one thing. Don't invent others such as `Info`, `Data` or `DTO`
 
 ## 7. Modules
 
-- Named exports only, no default exports, except where a tool requires one: the Worker entry (`worker/index.ts`), the Vite and Vitest configs, and module declarations for bundled files (`*.sql`).
+- Named exports only, no default exports, except where a tool requires one: the app entry (`worker/index.ts`), the Vite and Vitest configs, and module declarations for bundled files (`*.sql`).
 - `import type` for imports used only as types.
 - No barrel re-exports except one `index.ts` per package.
 - A file that changes for two unrelated reasons is split.

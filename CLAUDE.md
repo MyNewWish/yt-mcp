@@ -4,16 +4,16 @@ yt-mcp: a local, Docker-run YouTube uploader with an MCP, built as a stripped co
 
 - Follow [CODING_STANDARDS.md](CODING_STANDARDS.md) and use the words in [GLOSSARY.md](GLOSSARY.md). Every source file starts with the license header (standards section 8).
 - `npm run check` must pass before a commit: license headers, typecheck, tests, the dashboard build and the server bundle.
-- Tests sit next to the code. They go through two seams only: the Worker boundary (`worker/index.ts` with the doubles in `worker/testing/`) and the Connector contract suite.
+- Tests sit next to the code. They go through two seams only: the app's fetch (`fetchApp` in `worker/testing/fake-env.ts`) on a real SQLite database and a temporary data folder, with the fake networks in `worker/testing/`; and the Connector contract suite.
 - A new migration is a new numbered file in `migrations/` plus a line in `worker/db/migration-list.ts`. Never edit a released migration.
-  The Worker splits files more strictly than wrangler: each statement ends with `;` at the end of its line, `--` comments take whole lines, and no statement contains `;` (so no triggers).
-- It runs only locally, in Docker under `wrangler dev`. Never add a Cloudflare deploy, `wrangler login` or anything billed.
+  The migration runner splits files strictly: each statement ends with `;` at the end of its line, `--` comments take whole lines, and no statement contains `;` (so no triggers).
+- It runs only locally, as a Node server in Docker. Never add a cloud deploy, a Cloudflare service or anything billed.
 
 ## Agent skills
 
 ### Issue tracker
 
-Issues and specs live as local markdown files under `.scratch/<feature>/`; v1's spec and tickets are in `.scratch/v1/`, v1.1's (no key files; Google or GitHub sign-in) in `.scratch/v1.1/`. See `docs/agents/issue-tracker.md`.
+Issues and specs live as local markdown files under `.scratch/<feature>/`; v1's spec and tickets are in `.scratch/v1/`, v1.1's (no key files; Google or GitHub sign-in) in `.scratch/v1.1/`, v2's (a Node server instead of a Worker) in `.scratch/v2/`. See `docs/agents/issue-tracker.md`.
 
 ### Triage labels
 
