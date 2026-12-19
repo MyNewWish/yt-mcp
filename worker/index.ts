@@ -4,7 +4,7 @@
 /**
  * The Worker: the API under /api, networks' sign-ins under /oauth, media, MCP at /mcp, and the Durable
  * Object classes (upkeep runs from MaintenanceObject's alarm). It answers only requests addressed to
- * this machine, and has no sign-in. Static assets are served by Cloudflare
+ * this machine; the dashboard's API needs a signed-in allowed email (/auth). Static assets are served by Cloudflare
  * before the Worker runs, with the same security headers (see web's `_headers`).
  */
 import { Hono } from "hono";
@@ -33,6 +33,8 @@ import { handleMcp } from "./mcp/mcp-handler";
 import { isLocalRequest } from "./http/local-host";
 import { ensureEncryptionKey } from "./config/encryption-key";
 import { reopenSetupIfAsked } from "./auth/setup-store";
+import { requireSession } from "./auth/sessions";
+import { authRoutes } from "./auth/sign-in-routes";
 
 export { ConnectionObject } from "./scheduler/connection-object";
 export { PostObject } from "./scheduler/post-object";
@@ -67,12 +69,16 @@ app.route("/media", mediaLinkRoutes);
 app.route("/oauth", connectCallbackRoutes);
 
 app.use("/api/*", requireSameOrigin());
+app.use("/auth/*", requireSameOrigin());
+// Sign-in with Google or GitHub, and sign-out.
+app.route("/auth", authRoutes);
 app.route("/api", publicRoutes);
 
-/** The dashboard's API; records Activity under the dashboard. */
+/** The dashboard's API: needs a session; records Activity under the dashboard and the signed-in email. */
 const dashboard = new Hono<AppEnv>();
+dashboard.use(requireSession());
 dashboard.use(attachActor());
-dashboard.get("/bootstrap", async (c) => c.json(await buildBootstrap(c.env, new URL(c.req.url).origin)));
+dashboard.get("/bootstrap", async (c) => c.json(await buildBootstrap(c.env, c.get("email"), new URL(c.req.url).origin)));
 dashboard.route("/connectors", connectorRoutes);
 dashboard.route("/channels", channelRoutes);
 dashboard.route("/connections", connectionRoutes);

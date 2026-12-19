@@ -145,10 +145,24 @@ export interface PostDetail {
 /** Instance-wide settings. */
 export interface Settings {
   timezone: string;
+  /** Who may sign in, lowercased. */
+  allowedEmails: string[];
+  /** The GitHub sign-in app's client ID; null when there is none. Its secret is never shown. */
+  githubClientId: string | null;
+}
+
+/** A change to Settings; a part left out stays as it is. */
+export interface SettingsInput {
+  timezone?: string;
+  allowedEmails?: string[];
+  /** A new or replaced GitHub sign-in app, or null to remove it. */
+  github?: { clientId: string; clientSecret: string } | null;
 }
 
 /** Everything the dashboard loads on start. */
 export interface Bootstrap {
+  /** The signed-in user. */
+  user: { email: string };
   instanceUrl: string;
   settings: Settings;
   connectors: ConnectorSummary[];
@@ -168,6 +182,9 @@ export interface Page<T> {
 
 /** Every action an Activity entry can record. */
 export const ACTIVITY_ACTIONS = [
+  "sign_in",
+  "sign_in_refused",
+  "sign_out",
   "post_create",
   "post_delete",
   "post_retry",
@@ -200,6 +217,8 @@ export type ActivityOutcome = (typeof ACTIVITY_OUTCOMES)[number];
 
 /** How an action arrived and from where: the same for every entry one request writes. */
 export interface ActivitySource {
+  /** Who was signed in; null for an AI client until MCP sign-in names one. */
+  email: string | null;
   via: ActivityVia;
   /** The AI client's id and name, from its User-Agent; null for the dashboard. */
   clientId: string | null;
@@ -308,6 +327,8 @@ export interface ApiRoutes {
   "POST /api/setup/check": Route<{ body: { code: string }; res: NoContent }>;
   /** Saves first-run setup. Errors: as the check, and validation. */
   "PUT /api/setup": Route<{ body: SetupInput; res: NoContent }>;
+  // GET /auth/:signInProvider/start and /auth/:signInProvider/callback are browser redirects, not JSON.
+  "POST /auth/sign-out": Route<{ res: NoContent }>;
 
   // dashboard
   "GET /api/bootstrap": Route<{ res: Bootstrap }>;
@@ -348,7 +369,8 @@ export interface ApiRoutes {
   "GET /api/activity": Route<{ query: { cursor?: string }; res: Page<ActivityEntry> }>;
 
   "GET /api/settings": Route<{ res: Settings }>;
-  "PATCH /api/settings": Route<{ body: { timezone?: string }; res: Settings }>;
+  /** Errors: validation, and conflict when the change would remove the caller's own email. */
+  "PATCH /api/settings": Route<{ body: SettingsInput; res: Settings }>;
 
 }
 

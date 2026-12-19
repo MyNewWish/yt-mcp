@@ -8,7 +8,7 @@ import type { Connection } from "../../shared/domain";
 import worker from "../index";
 import { createFakeContext, createFakeEnv, TEST_MCP_KEY, type FakeEnv } from "../testing/fake-env";
 import { createFakeNetwork, type FakeNetwork } from "../testing/fake-network";
-import { ORIGIN } from "../testing/api-client";
+import { createOwnerCookie, ORIGIN } from "../testing/api-client";
 import { createFakeYouTube, YOUTUBE_TOKEN, type FakeYouTube } from "../testing/fake-youtube";
 
 const CLIENT_SECRET = "GOCSPX-secret";
@@ -16,6 +16,7 @@ const CLIENT_SECRET = "GOCSPX-secret";
 let network: FakeNetwork;
 let env: FakeEnv;
 let youtube: FakeYouTube;
+let cookie: string;
 
 beforeEach(async () => {
   network = createFakeNetwork();
@@ -23,11 +24,12 @@ beforeEach(async () => {
   env = createFakeEnv();
   youtube = createFakeYouTube();
   for (const [route, handler] of Object.entries(youtube.routes)) network.on(route, handler);
+  cookie = await createOwnerCookie(env);
 });
 afterEach(() => vi.unstubAllGlobals());
 
 async function call(method: string, path: string, body?: unknown): Promise<Response> {
-  const headers: Record<string, string> = { origin: ORIGIN };
+  const headers: Record<string, string> = { origin: ORIGIN, cookie };
   if (body !== undefined) headers["content-type"] = "application/json";
   return worker.fetch(new Request(`${ORIGIN}${path}`, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) }), env, createFakeContext());
 }
@@ -265,7 +267,7 @@ describe("Connections", () => {
     const size = 4096;
     const media = (await (
       await worker.fetch(
-        new Request(`${ORIGIN}/api/media`, { method: "POST", headers: { origin: ORIGIN, "content-type": "video/mp4", "content-length": String(size), "x-filename": "rye.mp4" }, body: new Uint8Array(size) }),
+        new Request(`${ORIGIN}/api/media`, { method: "POST", headers: { origin: ORIGIN, cookie, "content-type": "video/mp4", "content-length": String(size), "x-filename": "rye.mp4" }, body: new Uint8Array(size) }),
         env,
         createFakeContext(),
       )

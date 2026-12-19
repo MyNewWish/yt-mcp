@@ -10,7 +10,16 @@ CREATE TABLE settings (
   updated_at INTEGER NOT NULL
 );
 
--- Single-use OAuth states for connecting through a network's sign-in.
+-- Dashboard sessions, kept server-side so sign-out and removing an email end them at once.
+-- id is the SHA-256 of the cookie's token; the token itself is never stored.
+CREATE TABLE sessions (
+  id TEXT PRIMARY KEY,
+  email TEXT NOT NULL,
+  created_at INTEGER NOT NULL,
+  expires_at INTEGER NOT NULL
+);
+
+-- Single-use OAuth states for dashboard sign-in and for connecting through a network's sign-in.
 CREATE TABLE oauth_states (
   state TEXT PRIMARY KEY,
   kind TEXT NOT NULL,
@@ -162,6 +171,7 @@ CREATE TABLE network_allowances (
 CREATE TABLE activity (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   at INTEGER NOT NULL,
+  email TEXT,
   via TEXT NOT NULL,
   client_id TEXT,
   client_name TEXT,

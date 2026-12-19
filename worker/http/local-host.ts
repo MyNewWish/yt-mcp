@@ -2,7 +2,7 @@
 // Copyright (c) 2026 MyNewWish LLC <https://mynewwish.com>
 
 /**
- * yt-mcp has no sign-in, so it only answers requests addressed to this machine. A web page can't reach
+ * Besides sign-in, yt-mcp only answers requests addressed to this machine. A web page can't reach
  * it through DNS rebinding either: such a request carries the attacker's host name, which isn't here.
  */
 

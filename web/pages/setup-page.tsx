@@ -84,8 +84,8 @@ function FirstRunSetup({ setup }: { setup: SetupState }) {
       <Card>
         <h2 className="font-display text-xl font-bold">Saved</h2>
         <p className="text-[15px] leading-relaxed">Sign in with one of the emails you listed. The first sign-in closes setup, and its code stops working.</p>
-        <a className={`${buttonClass("primary")} self-start`} href="/">
-          Continue
+        <a className={`${buttonClass("primary")} self-start`} href="/sign-in">
+          Sign in
         </a>
       </Card>
     );
@@ -148,6 +148,11 @@ export function SetupPage({ setup }: { setup: SetupState }) {
             <h1 className="font-display text-4xl leading-tight font-bold">Set up yt-mcp</h1>
             <p className="text-muted text-base leading-relaxed">Connect your Google client and choose who may sign in. You do this once.</p>
           </div>
+          {setup.signInProviders.length > 0 ? (
+            <Notice tone="info">
+              Setup was saved already. <a href="/sign-in">Sign in</a> to finish, or save it again below.
+            </Notice>
+          ) : null}
           <FirstRunSetup setup={setup} />
         </main>
         <Footer />

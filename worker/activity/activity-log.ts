@@ -36,6 +36,7 @@ export interface ActivityInput {
 interface ActivityRow {
   id: number;
   at: number;
+  email: string | null;
   via: ActivityVia;
   client_id: string | null;
   client_name: string | null;
@@ -55,11 +56,12 @@ interface ActivityRow {
 
 /**
  * The actor for a request that came from the dashboard or an AI client: the IP, country and user agent
- * come from the request's headers. For MCP, pass the client.
+ * come from the request's headers. For MCP, pass the client; pass the signed-in email when there is one.
  */
-export function buildActor(request: Request, client: { clientId: string; clientName: string | null } | null = null): Actor {
+export function buildActor(request: Request, client: { clientId: string; clientName: string | null } | null = null, email: string | null = null): Actor {
   const cf = (request as { cf?: { country?: unknown } }).cf;
   return {
+    email,
     via: client ? "mcp" : "dashboard",
     clientId: client?.clientId ?? null,
     clientName: client?.clientName ?? null,
@@ -69,10 +71,10 @@ export function buildActor(request: Request, client: { clientId: string; clientN
   };
 }
 
-/** Middleware for dashboard routes: sets `actor` to the dashboard. */
+/** Middleware for dashboard routes, after requireSession: sets `actor` to the dashboard and the session's email. */
 export function attachActor(): MiddlewareHandler<AppEnv> {
   return async (c, next) => {
-    c.set("actor", buildActor(c.req.raw));
+    c.set("actor", buildActor(c.req.raw, null, c.get("email")));
     await next();
   };
 }
@@ -85,11 +87,12 @@ export async function recordActivity(db: D1Database, actor: Actor, input: Activi
   try {
     await db
       .prepare(
-        `INSERT INTO activity (at, via, client_id, client_name, action, target_kind, target_id, target_label, detail, ip, country, user_agent, outcome, failure)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO activity (at, email, via, client_id, client_name, action, target_kind, target_id, target_label, detail, ip, country, user_agent, outcome, failure)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .bind(
         now,
+        actor.email,
         actor.via,
         actor.clientId,
         actor.clientName,
@@ -121,6 +124,7 @@ function toActivityEntry(row: ActivityRow): ActivityEntry {
   return {
     id: String(row.id) as ActivityEntryId,
     at: row.at,
+    email: row.email,
     via: row.via,
     clientId: row.client_id,
     clientName: row.client_name,

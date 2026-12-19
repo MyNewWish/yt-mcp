@@ -14,6 +14,12 @@ function describeEntry(entry: ActivityEntry): string {
   const detail = entry.detail ?? {};
   const label = entry.target?.label ? ` ${entry.target.label}` : "";
   switch (entry.action) {
+    case "sign_in":
+      return `Signed in with ${detail.signInProvider === "github" ? "GitHub" : "Google"}`;
+    case "sign_in_refused":
+      return "Sign-in refused";
+    case "sign_out":
+      return "Signed out";
     case "post_create":
       return "Posted a video";
     case "post_delete":
@@ -114,6 +120,7 @@ export function ActivityPage() {
                 {entry.outcome === "failed" && entry.failure ? <span className="text-bad text-sm">{entry.failure}</span> : null}
                 <span className="text-muted text-[13px]">
                   {formatWhen(entry.at, timezone)} · {entry.via === "mcp" ? (entry.clientName ?? "AI client") : "Dashboard"}
+                  {entry.email ? ` · ${entry.email}` : ""}
                   {entry.ip ? ` · ${entry.ip}` : ""}
                   {entry.country ? ` (${entry.country})` : ""}
                 </span>

@@ -5,7 +5,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ActivityEntry, Page } from "../../shared/api";
 import worker from "../index";
-import { createDashboardCaller, ORIGIN, type ApiCaller } from "../testing/api-client";
+import { createDashboardCaller, createOwnerCookie, ORIGIN, OWNER_EMAIL, type ApiCaller } from "../testing/api-client";
 import { createFakeContext, createFakeEnv, TEST_MCP_KEY, type FakeEnv } from "../testing/fake-env";
 import { createFakeNetwork } from "../testing/fake-network";
 import { runUpkeep } from "../testing/run-upkeep";
@@ -54,11 +54,11 @@ async function uploadOverMcp(ip: string): Promise<Response> {
 }
 
 describe("where an entry came from", () => {
-  it("records a dashboard change with the IP address, country and a shortened user agent", async () => {
+  it("records a dashboard change with the signed-in email, the IP address, country and a shortened user agent", async () => {
     const userAgent = `Mozilla/5.0 ${"x".repeat(300)}`;
     const request = new Request(`${ORIGIN}/api/settings`, {
       method: "PATCH",
-      headers: { origin: ORIGIN, "content-type": "application/json", "cf-connecting-ip": "203.0.113.7", "user-agent": userAgent },
+      headers: { origin: ORIGIN, cookie: await createOwnerCookie(env), "content-type": "application/json", "cf-connecting-ip": "203.0.113.7", "user-agent": userAgent },
       body: JSON.stringify({ timezone: "Europe/Lisbon" }),
     });
     // Cloudflare sets the country on request.cf.
@@ -67,7 +67,7 @@ describe("where an entry came from", () => {
     await worker.fetch(request, env, createFakeContext());
 
     expect((await readActivity()).items).toEqual([
-      expect.objectContaining({ action: "settings_update", via: "dashboard", clientId: null, clientName: null, ip: "203.0.113.7", country: "NZ", userAgent: userAgent.slice(0, 200) }),
+      expect.objectContaining({ action: "settings_update", email: OWNER_EMAIL, via: "dashboard", clientId: null, clientName: null, ip: "203.0.113.7", country: "NZ", userAgent: userAgent.slice(0, 200) }),
     ]);
   });
 });

@@ -3,12 +3,14 @@
 
 /**
  * /oauth/:connectorId/callback: where a network's sign-in returns the browser after the user approved
- * yt-mcp. Signed in (the session cookie travels on this top-level navigation); answers with redirects.
+ * yt-mcp. Its single-use state proves a signed-in start; the session cookie, which travels on this
+ * top-level navigation, names who for Activity. Answers with redirects.
  */
 import { Hono } from "hono";
 import { buildActor, recordChannelsConnected } from "../activity/activity-log";
 import { saveConnectedChannels } from "../channels/channel-store";
 import { readConnectorApp } from "../channels/connector-app-store";
+import { readSessionEmail } from "../auth/sessions";
 import type { AppEnv } from "../http/app-env";
 import { ConnectorError } from "../connector";
 import { findConnector } from "../connectors/registry";
@@ -55,7 +57,7 @@ connectCallbackRoutes.get("/:connectorId/callback", async (c) => {
     });
     if (connected.length === 0) return fail(`${connector.name} found no channel to connect.`);
     const channels = await saveConnectedChannels(c.env, connector, connected);
-    await recordChannelsConnected(c.env.DB, buildActor(c.req.raw), connector.id, channels);
+    await recordChannelsConnected(c.env.DB, buildActor(c.req.raw, null, await readSessionEmail(c)), connector.id, channels);
     return c.redirect(`${setupPath}?connected=${encodeURIComponent(channels.map((a) => a.label).join(", "))}`);
   } catch (error) {
     if (error instanceof ConnectorError) return fail(error.message);

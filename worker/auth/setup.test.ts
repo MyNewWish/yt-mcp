@@ -54,8 +54,8 @@ describe("while setup is open", () => {
       isOpen: true,
       redirectUris: {
         youtube: `${ORIGIN}/oauth/youtube/callback`,
-        google: `${ORIGIN}/auth/callback/google`,
-        github: `${ORIGIN}/auth/callback/github`,
+        google: `${ORIGIN}/auth/google/callback`,
+        github: `${ORIGIN}/auth/github/callback`,
       },
     });
     expect(readLoggedCode()).toMatch(/^[A-Z0-9]{8}$/);

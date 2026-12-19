@@ -2,10 +2,11 @@
 // Copyright (c) 2026 MyNewWish LLC <https://mynewwish.com>
 
 /**
- * The dashboard. Until its configuration works it is the setup page; then it is the shell with the
- * navigation and the pages.
+ * The dashboard. Until its configuration works, and while first-run setup is open, it is the setup page;
+ * signed out it is the sign-in page; signed in it is the shell with the navigation and the pages.
  */
-import { Navigate, Outlet, Route, Routes } from "react-router";
+import { Navigate, Outlet, Route, Routes, useLocation } from "react-router";
+import type { SetupState } from "../shared/api";
 import { useApi } from "./api";
 import { ConfigurationBanner } from "./components/configuration-banner";
 import { Footer } from "./components/footer";
@@ -21,17 +22,20 @@ import { ConnectorsPage } from "./pages/connectors-page";
 import { NotificationsPage } from "./pages/notifications-page";
 import { SettingsPage } from "./pages/settings-page";
 import { SetupPage } from "./pages/setup-page";
+import { SignInPage } from "./pages/sign-in-page";
 import { BootstrapContext } from "./session";
 
-/** The root: picks setup or the app. */
+/** The root: picks setup, sign-in or the signed-in app. */
 export function App() {
   const setup = useApi("GET /api/setup");
+  const { pathname } = useLocation();
   if (setup.error) return <LoadError />;
   if (!setup.data) return null;
-  if (!setup.data.isReady || setup.data.setup.isOpen) return <SetupPage setup={setup.data} />;
+  // Setup stays open until the first sign-in, so /sign-in must be reachable while it is.
+  if (!setup.data.isReady || (setup.data.setup.isOpen && pathname !== "/sign-in")) return <SetupPage setup={setup.data} />;
   return (
     <Routes>
-      <Route element={<Shell />}>
+      <Route element={<Shell setup={setup.data} />}>
         <Route path="/" element={<Navigate to="/posts" replace />} />
         <Route path="/posts" element={<PostsPage />} />
         <Route path="/posts/:postId" element={<PostDetailPage />} />
@@ -42,21 +46,23 @@ export function App() {
         <Route path="/settings" element={<SettingsPage />} />
         <Route path="/notifications" element={<NotificationsPage />} />
         <Route path="/activity" element={<ActivityPage />} />
+        <Route path="/sign-in" element={<Navigate to="/" replace />} />
         <Route path="*" element={<ComingSoon />} />
       </Route>
     </Routes>
   );
 }
 
-/** Loads the bootstrap and wraps every page in the navigation and footer. */
-function Shell() {
+/** Loads the bootstrap and wraps every page in the navigation and footer; signed out, shows sign-in instead. */
+function Shell({ setup }: { setup: SetupState }) {
   const bootstrap = useApi("GET /api/bootstrap");
+  if (bootstrap.error?.code === "unauthenticated") return <SignInPage setup={setup} />;
   if (bootstrap.error) return <LoadError />;
   if (!bootstrap.data) return null;
   return (
     <BootstrapContext.Provider value={{ bootstrap: bootstrap.data, reloadBootstrap: bootstrap.reload }}>
       <div className="flex min-h-screen flex-col">
-        <Nav unreadCount={bootstrap.data.unreadNotificationCount} />
+        <Nav email={bootstrap.data.user.email} unreadCount={bootstrap.data.unreadNotificationCount} />
         <ConfigurationBanner problems={bootstrap.data.configurationProblems} />
         <main className="flex-1">
           <Outlet />

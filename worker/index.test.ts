@@ -56,7 +56,7 @@ describe("the Worker", () => {
     await worker.fetch(buildRequest("/api/setup"), env, createFakeContext());
     env.DB.failNext = /d1_migrations/;
 
-    const response = await worker.fetch(buildRequest("/api/bootstrap"), env, createFakeContext());
+    const response = await worker.fetch(buildRequest("/api/setup"), env, createFakeContext());
 
     expect(response.status).toBe(200);
     expect(env.DB.failNext).not.toBeNull();
@@ -67,7 +67,7 @@ describe("the Worker", () => {
     const isolates = [await loadWorker(), await loadWorker(), await loadWorker()];
     const requests = isolates.flatMap((worker) => [
       worker.fetch(buildRequest("/api/setup"), env, createFakeContext()),
-      worker.fetch(buildRequest("/api/bootstrap"), env, createFakeContext()),
+      worker.fetch(buildRequest("/api/setup"), env, createFakeContext()),
     ]);
 
     const responses = await Promise.all(requests);

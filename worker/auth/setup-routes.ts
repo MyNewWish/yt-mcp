@@ -94,7 +94,7 @@ async function readSetupState(c: Context<AppEnv>): Promise<SetupState> {
     needsMcpKey: codes.includes("mcp_key_missing") || codes.includes("mcp_key_weak"),
     setup: {
       isOpen,
-      redirectUris: { youtube: `${origin}/oauth/youtube/callback`, google: `${origin}/auth/callback/google`, github: `${origin}/auth/callback/github` },
+      redirectUris: { youtube: `${origin}/oauth/youtube/callback`, google: `${origin}/auth/google/callback`, github: `${origin}/auth/github/callback` },
     },
     signInProviders: hasDb ? await listSignInProviders(env) : [],
   };
