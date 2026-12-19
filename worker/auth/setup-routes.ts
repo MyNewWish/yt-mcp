@@ -82,10 +82,12 @@ export function parseAccessMode(value: unknown): AccessMode | undefined {
 export async function saveSignInSetup(c: Context<AppEnv>, setup: SignInSetup): Promise<void> {
   const env = c.env;
   if (setup.google) await writeConnectorApp(env, "youtube", { ...((await readConnectorApp(env, "youtube")) ?? {}), ...setup.google });
-  await env.DB.batch([
+  const statements = [
     ...(setup.allowedEmails ? [writeAllowedEmails(env.DB, setup.allowedEmails)] : []),
     ...(setup.github !== undefined ? [await writeGitHubClient(env, setup.github)] : []),
-  ]);
+  ];
+  // D1 refuses an empty batch; with no sign-in there may be nothing to save here.
+  if (statements.length > 0) await env.DB.batch(statements);
 }
 
 /** Whether yt-mcp can run yet, setup's state, and the blocking problems if any. */

@@ -77,6 +77,8 @@ export class FakeD1 {
 
   /** Like D1: all statements in one transaction, rolled back together on any error. */
   async batch(statements: FakeStatement[]): Promise<FakeResult[]> {
+    // As real D1 does: an empty batch is an error, not a no-op.
+    if (statements.length === 0) throw new Error("D1_ERROR: No SQL statements detected.");
     this.sqlite.exec("BEGIN");
     try {
       const out = statements.map((s) => this.execute(s));
