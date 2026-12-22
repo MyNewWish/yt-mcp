@@ -106,11 +106,30 @@ it("uploads the video with the fields the agent sent and the Channel's defaults 
     [
       {
         snippet: { title: "Rye day", description: "Baked in Leeds.", tags: ["rye", "sourdough"], categoryId: "26" },
-        status: { privacyStatus: "unlisted", selfDeclaredMadeForKids: true },
+        status: { privacyStatus: "unlisted", selfDeclaredMadeForKids: true, containsSyntheticMedia: true },
       },
       4096,
     ],
   ]);
+});
+
+it("declares altered or synthetic content as the Channel's default says", async () => {
+  await setFieldSettings(["title"], { hasSyntheticMedia: false });
+
+  await world.postVideo(channel, { mediaId: video.id, fields: { title: "Rye day" } });
+  await world.env.UPLOADS.run();
+
+  expect(fakeYouTube.videos[0]?.metadata).toMatchObject({ status: { containsSyntheticMedia: false } });
+});
+
+it("declares altered or synthetic content for a Channel whose Field settings predate the field", async () => {
+  const before = { mandatory: ["title"], defaults: { privacy: "public", isMadeForKids: false } };
+  await world.env.DB.prepare("UPDATE channels SET field_settings = ? WHERE id = ?").bind(JSON.stringify(before), channel.id).run();
+
+  await world.postVideo(channel, { mediaId: video.id, fields: { title: "Rye day" } });
+  await world.env.UPLOADS.run();
+
+  expect(fakeYouTube.videos[0]?.metadata).toMatchObject({ status: { containsSyntheticMedia: true } });
 });
 
 describe("the custom thumbnail", () => {

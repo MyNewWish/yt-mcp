@@ -99,19 +99,19 @@ describe("YouTube specifics", () => {
     expect(tokens).toMatchObject({ accessToken: "ya29.renewed", refreshToken: "1//refresh", refreshExpiresAt: channel.tokens.refreshExpiresAt });
   });
 
-  it("sends the title, description, tags, visibility, made-for-kids and category", async () => {
+  it("sends the title, description, tags, visibility, made-for-kids, AI content and category", async () => {
     const { ctx } = createContext();
 
     const result = await publish(ctx, {
       text: "Our weekend bake",
       media: [createTestMedia({ type: "video/mp4" })],
-      options: { title: "Rye day", tags: "bread, rye ,, baking", privacy: "unlisted", isMadeForKids: true, categoryId: "26" },
+      options: { title: "Rye day", tags: "bread, rye ,, baking", privacy: "unlisted", isMadeForKids: true, hasSyntheticMedia: false, categoryId: "26" },
     });
 
     expect(result).toMatchObject({ platformPostId: fakeYouTube.videos[0]?.id, url: `https://www.youtube.com/watch?v=${fakeYouTube.videos[0]?.id}`, spent: { upload: 1 } });
     expect(fakeYouTube.videos[0]?.metadata).toEqual({
       snippet: { title: "Rye day", description: "Our weekend bake", tags: ["bread", "rye", "baking"], categoryId: "26" },
-      status: { privacyStatus: "unlisted", selfDeclaredMadeForKids: true },
+      status: { privacyStatus: "unlisted", selfDeclaredMadeForKids: true, containsSyntheticMedia: false },
     });
   });
 
@@ -121,7 +121,7 @@ describe("YouTube specifics", () => {
 
     await publish(ctx, { text: "", media: [createTestMedia({ type: "video/mp4" })], options: { title: "Rye day", privacy: "public", publishAt: releaseAt } });
 
-    expect(fakeYouTube.videos[0]?.metadata.status).toEqual({ privacyStatus: "private", publishAt: releaseAt, selfDeclaredMadeForKids: false });
+    expect(fakeYouTube.videos[0]?.metadata.status).toEqual({ privacyStatus: "private", publishAt: releaseAt, selfDeclaredMadeForKids: false, containsSyntheticMedia: true });
   });
 
   it("refuses a release time that isn't a date and time with its zone, or that has passed", () => {
@@ -135,7 +135,7 @@ describe("YouTube specifics", () => {
     expect(youtubeConnector.options.safeParse({}).success).toBe(false);
     expect(youtubeConnector.options.safeParse({ title: "x".repeat(101) }).success).toBe(false);
     expect(youtubeConnector.options.safeParse({ title: "a <b>" }).success).toBe(false);
-    expect(youtubeConnector.options.parse({ title: "Rye" })).toMatchObject({ privacy: "public", isMadeForKids: false });
+    expect(youtubeConnector.options.parse({ title: "Rye" })).toMatchObject({ privacy: "public", isMadeForKids: false, hasSyntheticMedia: true });
   });
 
   it("streams the whole video in one upload", async () => {

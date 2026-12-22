@@ -59,7 +59,7 @@ describe("posting from the dashboard", () => {
     expect(world.youtube.videos.map((v) => v.metadata)).toEqual([
       {
         snippet: { title: "Rye day", description: "How we shape rye", tags: ["rye", "sourdough"], categoryId: "26" },
-        status: { privacyStatus: "private", selfDeclaredMadeForKids: true },
+        status: { privacyStatus: "private", selfDeclaredMadeForKids: true, containsSyntheticMedia: true },
       },
     ]);
   });

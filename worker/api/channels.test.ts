@@ -295,8 +295,8 @@ describe("Channel settings", () => {
     return { status: response.status, body: (await response.json()) as ChannelSummary & ApiError };
   }
 
-  it("starts unpaused, asking only for the title, public and not made for kids", () => {
-    expect(channel).toMatchObject({ isPaused: false, fieldSettings: { mandatory: ["title"], defaults: { privacy: "public", isMadeForKids: false } } });
+  it("starts unpaused, asking only for the title, public, not made for kids and declaring AI content", () => {
+    expect(channel).toMatchObject({ isPaused: false, fieldSettings: { mandatory: ["title"], defaults: { privacy: "public", isMadeForKids: false, hasSyntheticMedia: true } } });
   });
 
   it("pauses and resumes a channel, and the dashboard still lists it while paused", async () => {
@@ -317,7 +317,7 @@ describe("Channel settings", () => {
     expect(saved.status).toBe(200);
     expect((await listChannels()).find((c) => c.id === channel.id)?.fieldSettings).toEqual({
       mandatory: ["title", "tags"],
-      defaults: { description: "Baked daily.", privacy: "unlisted", categoryId: "26", isMadeForKids: false },
+      defaults: { description: "Baked daily.", privacy: "unlisted", categoryId: "26", isMadeForKids: false, hasSyntheticMedia: true },
     });
   });
 
@@ -333,6 +333,7 @@ describe("Channel settings", () => {
     ["tags over 500 characters", { tags: "rye,".repeat(126) }, "tags"],
     ["a visibility YouTube doesn't have", { privacy: "secret" }, "privacy"],
     ["made for kids that isn't true or false", { isMadeForKids: "no" }, "isMadeForKids"],
+    ["altered or synthetic content that isn't true or false", { hasSyntheticMedia: "yes" }, "hasSyntheticMedia"],
     ["an unknown category", { categoryId: "999" }, "categoryId"],
     ["a description over 5,000 characters", { description: "a".repeat(5001) }, "description"],
     ["a field YouTube doesn't have", { duration: 3 }, "duration"],
@@ -341,7 +342,7 @@ describe("Channel settings", () => {
 
     expect(status).toBe(400);
     expect(body.error).toMatchObject({ code: "validation", field: `fieldSettings.defaults.${key}` });
-    expect((await listChannels())[0]?.fieldSettings.defaults).toEqual({ privacy: "public", isMadeForKids: false });
+    expect((await listChannels())[0]?.fieldSettings.defaults).toEqual({ privacy: "public", isMadeForKids: false, hasSyntheticMedia: true });
   });
 
   it("records the change in the Activity, saying whether it paused", async () => {

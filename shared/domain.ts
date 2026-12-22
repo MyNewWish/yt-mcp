@@ -74,7 +74,7 @@ export interface Channel {
 }
 
 /** A post field a Channel can make mandatory: the YouTube options plus the description. */
-export const FIELD_KEYS = ["title", "description", "tags", "privacy", "publishAt", "isMadeForKids", "categoryId", "thumbnailMediaId"] as const;
+export const FIELD_KEYS = ["title", "description", "tags", "privacy", "publishAt", "isMadeForKids", "hasSyntheticMedia", "categoryId", "thumbnailMediaId"] as const;
 /** A post field a Channel can make mandatory. */
 export type FieldKey = (typeof FIELD_KEYS)[number];
 /** Fields that may be left empty even when mandatory: an empty release time posts at once. */
@@ -89,8 +89,8 @@ export interface FieldSettings {
   defaults: Partial<Record<FieldKey, JsonValue>>;
 }
 
-/** A new Channel's Field settings: only the title asked for, public, not made for kids. */
-export const DEFAULT_FIELD_SETTINGS: FieldSettings = { mandatory: ["title"], defaults: { privacy: "public", isMadeForKids: false } };
+/** A new Channel's Field settings: only the title asked for, public, not made for kids, declaring altered or synthetic content. */
+export const DEFAULT_FIELD_SETTINGS: FieldSettings = { mandatory: ["title"], defaults: { privacy: "public", isMadeForKids: false, hasSyntheticMedia: true } };
 
 /** A Channel's login, stored encrypted; only Connectors and the scheduler see it. */
 export interface Tokens {

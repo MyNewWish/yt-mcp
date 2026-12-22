@@ -62,6 +62,10 @@ const optionsSchema = z.object({
     .optional()
     .meta({ title: "Release at", description: "Empty posts it now. Set, it's uploaded as private and YouTube makes it public at this time." }),
   isMadeForKids: z.boolean().default(false).meta({ title: "Made for kids", description: "YouTube requires you to say whether the video is made for children." }),
+  hasSyntheticMedia: z
+    .boolean()
+    .default(true)
+    .meta({ title: "Altered or synthetic content", description: "Whether the video has realistic content made or changed with AI or other tools. YouTube labels it." }),
   tags: z
     .string()
     .max(500, "YouTube allows 500 characters of tags in all.")
@@ -152,8 +156,8 @@ async function insertVideo(ctx: ConnectorContext, video: MediaHandle, descriptio
         snippet: { title: options.title, description, ...(tags?.length ? { tags } : {}), categoryId: options.categoryId ?? "22" },
         // YouTube takes a release time only on a private video, and makes it public then.
         status: options.publishAt
-          ? { privacyStatus: "private", publishAt: options.publishAt, selfDeclaredMadeForKids: options.isMadeForKids }
-          : { privacyStatus: options.privacy, selfDeclaredMadeForKids: options.isMadeForKids },
+          ? { privacyStatus: "private", publishAt: options.publishAt, selfDeclaredMadeForKids: options.isMadeForKids, containsSyntheticMedia: options.hasSyntheticMedia }
+          : { privacyStatus: options.privacy, selfDeclaredMadeForKids: options.isMadeForKids, containsSyntheticMedia: options.hasSyntheticMedia },
       },
       media: { mimeType: video.type, body },
     }),
