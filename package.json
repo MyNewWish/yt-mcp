@@ -1,6 +1,6 @@
 {
   "name": "yt-mcp",
-  "version": "2.1.0",
+  "version": "2.2.0",
   "private": true,
   "description": "yt-mcp: a local YouTube uploader for several channels, driven from a dashboard or an AI assistant over MCP. Runs in Docker as a Node server.",
   "license": "AGPL-3.0-only",
